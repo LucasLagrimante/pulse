@@ -224,7 +224,9 @@ button:disabled {
 .sidebar {
   background: var(--neu-surface) !important;
   border-right: var(--neu-border-subtle) !important;
-  box-shadow: 2px 0 14px rgba(0, 0, 0, 0.03);
+  /* A sidebar encosta na borda da janela: a sombra projetada morria no recorte do
+     app-shell. O relevo vem do bisel interno, que nao e cortado por ninguem. */
+  box-shadow: inset 0 1px 0 var(--neu-bevel-light), inset -1px 0 0 var(--neu-bevel-dark);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -5109,4 +5111,14 @@ body:has(.tray-flyout-container),
   min-height: 0;
   padding: 12px;
   overflow: hidden;
+}
+
+/* O painel completo empilha telemetria, áudio, periféricos, cotas e processos: com
+   10px entre cartões a coluna passava dos 740px por 12px, o rodapé (raised-sm) caía
+   a 4px da borda e a sombra morria reta. 8px fazem a coluna caber; em janelas
+   compactas o painel rola em vez de cortar seções. */
+.tray-flyout-container {
+  gap: 8px !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
 }

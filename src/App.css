@@ -1368,7 +1368,27 @@ h1 {
 .storage-module {
   min-height: 0;
   height: 100%;
-  overflow: hidden;
+  /* Os paineis usam --neu-shadow-raised (8+18): o recorte precisa de ar. */
+  overflow: clip;
+  overflow-clip-margin: 28px;
+}
+
+/* Subview de Armazenamento (analise, recentes, limpeza): antes era style inline
+   com overflow hidden, que cortava a sombra dos paineis na primeira linha. */
+.storage-subview {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  overflow: clip;
+  overflow-clip-margin: 28px;
+}
+
+/* A subview inativa usa o atributo `hidden`: some do layout e da arvore de
+   acessibilidade, e o teste de modulo continua enxergando o mesmo DOM. */
+.storage-subview[hidden] {
+  display: none;
 }
 
 .storage-module .recent-panel {
@@ -3706,6 +3726,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   gap: 5px;
   background: #1b1e22;
   border: 1px solid #2c3630;
+  overflow: visible;
   container-type: inline-size;
 }
 
@@ -4120,10 +4141,10 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   min-height: 0;
   height: 100%;
   gap: 12px;
-  /* Mesma regra do .workspace: os painéis têm sombra raised-sm (4+10) e gap de
+  /* Mesma regra do .workspace: os painéis têm sombra raised (8+18) e gap de
      12px entre eles; o clip-margin deixa o degradê terminar sem corte reto. */
   overflow: clip;
-  overflow-clip-margin: 20px;
+  overflow-clip-margin: 28px;
 }
 
 .disk-workspace.mode-split {
