@@ -161,6 +161,16 @@ if exist "%USERPROFILE%\.cargo\bin\cargo.exe" set "PATH=%USERPROFILE%\.cargo\bin
 where cargo >nul 2>&1 || (echo cargo nao encontrado no PATH do Windows & exit /b 4)
 call "C:\Program Files (x86)\Microsoft Visual Studio\2019\BuildTools\VC\Auxiliary\Build\vcvars64.bat" >nul || exit /b 2
 cd /d "$STAGING_WIN\src-tauri" || exit /b 3
+rem Processo de voz do assistente: crate separado (sherpa-onnx em DLL), target
+rem próprio e absoluto (o build script do sherpa grava LIBPATH absoluto).
+echo === pulse-assistant-host (voz local, sherpa-onnx) ===
+set "CARGO_TARGET_DIR=$WIN_BUILD_WIN\target-assistant"
+cargo build --release --locked --manifest-path "$STAGING_WIN\src-tauri\assistant-host\Cargo.toml" || exit /b 5
+if not exist "$STAGING_WIN\src-tauri\resources\assistant" mkdir "$STAGING_WIN\src-tauri\resources\assistant"
+for %%F in (pulse-assistant-host.exe onnxruntime.dll onnxruntime_providers_shared.dll sherpa-onnx-c-api.dll sherpa-onnx-cxx-api.dll) do (
+  copy /Y "%CARGO_TARGET_DIR%\release\%%F" "$STAGING_WIN\src-tauri\resources\assistant\" >nul || exit /b 6
+)
+set "CARGO_TARGET_DIR=$TARGET_DIR_WIN"
 echo === tauri build (Rust release + bundler NSIS) ===
 chcp 65001 >nul
 node "$STAGING_WIN\node_modules\@tauri-apps\cli\tauri.js" build --bundles nsis -- --locked

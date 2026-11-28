@@ -1,0 +1,32 @@
+[package]
+name = "pulse-assistant-host"
+version = "1.6.0"
+description = "Processo de voz local do Pulse Assistente (VAD, STT, TTS e embeddings)"
+authors = ["Lucas Lagrimante"]
+license = "MIT"
+edition = "2021"
+publish = false
+
+# Crate separado do app: o sherpa-onnx é linkado como DLL (o pré-compilado
+# estático exige o STL do MSVC 2022) e essas DLLs não podem virar dependência
+# de carga do executável principal. Ver src-tauri/src/assistant/host.rs.
+[workspace]
+
+[[bin]]
+name = "pulse-assistant-host"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# 1.13.x é a última linha com espeak-ng embutido (as vozes Piper dependem dele;
+# a 2.0 removeu o fonemizador).
+sherpa-onnx = { version = "=1.13.8", default-features = false, features = ["shared"] }
+cpal = "0.15"
+model2vec-rs = { version = "0.5.1", default-features = false, features = ["fancy-regex"] }
+
+[profile.release]
+lto = "thin"
+opt-level = 3
+panic = "abort"
+strip = true
