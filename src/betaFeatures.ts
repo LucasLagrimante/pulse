@@ -18,22 +18,22 @@ export const TOP_BAR_WIDGET_CATALOG: {
   {
     id: "cpu",
     label: "CPU",
-    description: "Uso total de processador em tempo real.",
+    description: "Uso total de processador em tempo real. Clique abre os apps que mais consomem CPU; duplo clique abre Desempenho.",
   },
   {
     id: "ram",
     label: "RAM",
-    description: "Percentual de memória RAM em uso.",
+    description: "Percentual de memória RAM em uso. Clique abre os apps que mais consomem memória; duplo clique abre Desempenho.",
   },
   {
     id: "gpu",
     label: "GPU",
-    description: "Uso de GPU e temperatura quando suportado pelo driver.",
+    description: "Uso de GPU e temperatura quando suportado pelo driver. Clique abre os apps que mais consomem GPU; duplo clique abre Desempenho.",
   },
   {
     id: "network",
     label: "Rede",
-    description: "Taxa agregada de download e upload das interfaces ativas.",
+    description: "Taxa agregada de download e upload das interfaces ativas. Clique abre os apps com mais conexões; duplo clique abre Desempenho.",
   },
   {
     id: "peripherals",

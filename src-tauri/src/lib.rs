@@ -26,6 +26,7 @@ pub mod process_identity;
 pub mod process_usage;
 pub mod quota_history;
 pub mod recent_files;
+pub mod resource_usage;
 pub mod security_audit;
 pub mod self_update;
 pub mod services;
@@ -186,6 +187,7 @@ pub fn run() {
             self_update::check_self_update,
             system_overview::get_system_overview,
             system_overview::terminate_process,
+            resource_usage::get_resource_processes,
             performance::get_performance_details,
             performance_devices::get_performance_devices,
             hardware_telemetry::get_hardware_telemetry,

@@ -35,6 +35,8 @@ sha2 = "0.10"
 bzip2 = "0.6"
 tar = { version = "0.4", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# Ranking ao vivo de processos por recurso nos popups da Barra Superior.
+sysinfo = "0.37"
 
 # APIs Win32 só existem no Windows: declaradas por alvo para que o mesmo
 # código compile no Linux (e futuramente no macOS) com backends próprios.
@@ -58,6 +60,8 @@ windows = { version = "0.61.3", features = [
     "Win32_Devices_Properties",
     "Win32_Foundation",
     "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
     "Win32_Graphics_Direct2D_Common",
     "Win32_Graphics_DirectWrite",
     "Win32_Graphics_Dwm",
@@ -101,7 +105,6 @@ windows-numerics = "0.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-sysinfo = "0.37"
 
 [profile.release]
 lto = "thin"

@@ -2648,6 +2648,60 @@ describe("Pulse application shell", () => {
     expect(invoke).toHaveBeenCalledWith("show_main_window");
   });
 
+  it("abre o painel de CPU quando a Barra Superior pede o modo cpu", async () => {
+    const invokeMock = vi.mocked(invoke);
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_current_window_label") return Promise.resolve("tray-flyout") as never;
+      if (command === "is_current_window_foreground") return Promise.resolve(true) as never;
+      if (command === "get_system_overview") {
+        return Promise.resolve({
+          cpuPercent: 20,
+          memoryUsedGb: 6,
+          memoryTotalGb: 16,
+          diskUsedGb: 100,
+          diskTotalGb: 500,
+          startupItemCount: 1,
+          topProcesses: [],
+        }) as never;
+      }
+      if (command === "get_resource_processes") {
+        return Promise.resolve({
+          kind: "cpu",
+          processes: [
+            {
+              name: "code.exe",
+              id: 101,
+              processIds: [101],
+              processCount: 1,
+              displayName: "Visual Studio Code",
+              cpuPercent: 24.5,
+              memoryMb: 900,
+            },
+          ],
+          unavailableReason: null,
+          measuring: false,
+          collectedAtUnixMs: Date.now(),
+        }) as never;
+      }
+      return Promise.resolve() as never;
+    });
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("complementary", { name: "Painel rápido do tray" })).toBeInTheDocument();
+      expect(registeredEventListeners["pulse://flyout-mode"]).toBeDefined();
+    });
+
+    act(() => {
+      registeredEventListeners["pulse://flyout-mode"]({ payload: "cpu" });
+    });
+
+    expect(await screen.findByRole("region", { name: "Aplicativos por CPU" })).toBeInTheDocument();
+    expect(await screen.findByText("Visual Studio Code")).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("get_resource_processes", { kind: "cpu" });
+  });
+
   it("renders tray-flyout with dollar balance, audio selectors and top processes", async () => {
     vi.mocked(invoke).mockImplementation((command: string) => {
       if (command === "get_current_window_label") return Promise.resolve("tray-flyout") as never;

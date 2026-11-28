@@ -9,6 +9,11 @@ import "./DataTable.css";
 import { ActivityProcessTable } from "./ActivityProcessTable";
 import { PulseMark, ModuleIcon, PulseLoading, FileIcon, ProcessFallbackIcon } from "./Identity";
 import {
+  ResourceProcessPanel,
+  type ResourceKind,
+  type ResourceProcess,
+} from "./ResourceProcessPanel";
+import {
   MiniCapacityBar,
   MiniUsageBar,
   SparklineChart,
@@ -246,6 +251,23 @@ export function sortProcesses(
 
 function isWslHostProcess(process: TopProcess) {
   return process.name.replace(/\.exe$/i, "").toLowerCase() === "vmmemwsl";
+}
+
+function resourceProcessToTopProcess(process: ResourceProcess): TopProcess {
+  return {
+    name: process.name,
+    id: process.id,
+    memoryMb: process.memoryMb ?? 0,
+    processIds: process.processIds,
+    processCount: process.processCount,
+    displayName: process.displayName ?? null,
+    publisher: process.publisher ?? null,
+    cpuPercent: process.cpuPercent ?? null,
+    gpuPercent: process.gpuPercent ?? null,
+    icon: process.icon ?? null,
+    path: process.path ?? null,
+    systemKind: process.systemKind ?? null,
+  };
 }
 export type SystemOverview = {
   cpuPercent: number | null;
@@ -1310,7 +1332,8 @@ export function TrayFlyout({
   }, []);
   const [peripheralBatteryEnabled, setPeripheralBatteryEnabled] = useState(false);
   const [customDockEnabled, setCustomDockEnabled] = useState(false);
-  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "quotas" | "clock" | "peripherals">("full");
+  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "quotas" | "clock" | "peripherals" | ResourceKind>("full");
+  const [resourceRefreshToken, setResourceRefreshToken] = useState(0);
   const [peripheralSnapshot, setPeripheralSnapshot] = useState<PeripheralBatterySnapshot | null>(null);
   const flyoutContainerRef = useRef<HTMLElement | null>(null);
 
@@ -1349,7 +1372,17 @@ export function TrayFlyout({
     listen<string>("pulse://flyout-mode", event => {
       if (disposed) return;
       const mode = event.payload;
-      if (mode === "audio" || mode === "quotas" || mode === "clock" || mode === "peripherals" || mode === "full") {
+      if (
+        mode === "audio" ||
+        mode === "quotas" ||
+        mode === "clock" ||
+        mode === "peripherals" ||
+        mode === "cpu" ||
+        mode === "ram" ||
+        mode === "gpu" ||
+        mode === "network" ||
+        mode === "full"
+      ) {
         setFlyoutMode(mode);
         if (mode === "audio") {
           setMixerOpen(true);
@@ -2172,6 +2205,7 @@ export function TrayFlyout({
         topProcesses: previous.topProcesses.filter(process => process.id !== processToClose.id),
       } : previous);
       setProcessToClose(null);
+      setResourceRefreshToken(value => value + 1);
       void loadData();
     } catch (error) {
       setProcessError(typeof error === "string" ? error : `${currentPlatformCopy().osSubject} não permitiu fechar este aplicativo.`);
@@ -2179,6 +2213,9 @@ export function TrayFlyout({
       setTerminatingId(null);
     }
   };
+
+  const isResourcePanel =
+    flyoutMode === "cpu" || flyoutMode === "ram" || flyoutMode === "gpu" || flyoutMode === "network";
 
   const flyoutSubtitle =
     flyoutMode === "audio"
@@ -2189,7 +2226,15 @@ export function TrayFlyout({
           ? "DATA E HORA"
           : flyoutMode === "peripherals"
             ? "PERIFÉRICOS"
-            : "PAINEL RÁPIDO";
+            : flyoutMode === "cpu"
+              ? "CPU · APLICATIVOS"
+              : flyoutMode === "ram"
+                ? "RAM · APLICATIVOS"
+                : flyoutMode === "gpu"
+                  ? "GPU · APLICATIVOS"
+                  : flyoutMode === "network"
+                    ? "REDE · APLICATIVOS"
+                    : "PAINEL RÁPIDO";
 
   const showMetricsSection = flyoutMode === "full" && !customDockEnabled;
   const showAudioSection = flyoutMode === "full" || flyoutMode === "audio";
@@ -2279,6 +2324,23 @@ export function TrayFlyout({
           <Suspense fallback={<PulseLoading />}>
             <ShellClockPopup />
           </Suspense>
+        )}
+
+        {isResourcePanel && (
+          <ResourceProcessPanel
+            key={flyoutMode}
+            kind={flyoutMode as ResourceKind}
+            isForeground={isForeground}
+            closingId={terminatingId}
+            refreshToken={resourceRefreshToken}
+            onRequestClose={process => {
+              setProcessError("");
+              setProcessToClose(resourceProcessToTopProcess(process));
+            }}
+            onOpenPerformance={() => {
+              void invoke("show_main_module", { module: "Desempenho" }).catch(() => undefined);
+            }}
+          />
         )}
 
         {showMetricsSection && (
@@ -3045,22 +3107,24 @@ export function TrayFlyout({
         </section>
         )}
 
-        <footer className="flyout-actions">
-          <button
-            aria-label="Abrir interface completa"
-            className="flyout-btn-primary"
-            onClick={onOpenMain}
-          >
-            ABRIR INTERFACE COMPLETA ↗
-          </button>
-          <button
-            aria-label="Sair do aplicativo"
-            className="flyout-btn-danger"
-            onClick={() => void handleExit()}
-          >
-            SAIR
-          </button>
-        </footer>
+        {!isResourcePanel && (
+          <footer className="flyout-actions">
+            <button
+              aria-label="Abrir interface completa"
+              className="flyout-btn-primary"
+              onClick={onOpenMain}
+            >
+              ABRIR INTERFACE COMPLETA ↗
+            </button>
+            <button
+              aria-label="Sair do aplicativo"
+              className="flyout-btn-danger"
+              onClick={() => void handleExit()}
+            >
+              SAIR
+            </button>
+          </footer>
+        )}
         {processToClose && (
           <div className="process-confirmation" role="dialog" aria-modal="true" aria-label="Confirmar encerramento do processo">
             <p>Fechar <strong>{processToClose.displayName || processToClose.name}</strong>?</p>

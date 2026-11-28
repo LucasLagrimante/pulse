@@ -113,6 +113,11 @@ const WM_APP_SHUTDOWN: u32 = WM_APP + 64;
 
 const TIMER_CLOCK_ID: usize = 1;
 const TIMER_RECONCILE_ID: usize = 2;
+const TIMER_WIDGET_CLICK_ID: usize = 3;
+/// Janela de espera para distinguir um clique de um duplo clique. Curta o
+/// bastante para o painel parecer imediato; o duplo clique típico acontece
+/// dentro dela, e aí o painel nem chega a piscar.
+const WIDGET_CLICK_DELAY_MS: u32 = 220;
 const RECONCILE_MS: u32 = 1500;
 
 const MENU_OPEN_PULSE: u32 = 2001;
@@ -367,6 +372,11 @@ struct TopBarState {
     drag_source: Option<(HitAction, f32)>,
     dragging: bool,
     drag_x: f32,
+    /// Clique pendente em widget de recurso: só vira painel se não virar
+    /// duplo clique antes do timer.
+    pending_widget_click: Option<(String, i32, i32)>,
+    /// O WM_LBUTTONUP que fecha um duplo clique não deve reabrir o painel.
+    suppress_next_click: bool,
 }
 
 impl TopBarState {
@@ -1209,8 +1219,10 @@ impl TopBarState {
                     None => "CPU —".to_owned(),
                 };
                 let tip = match self.telemetry.cpu_percent {
-                    Some(v) => format!("Uso total de CPU: {v:.1}% (clique para Desempenho)"),
-                    None => "CPU: aguardando leitura (clique para Desempenho)".to_owned(),
+                    Some(v) => {
+                        format!("CPU: {v:.1}% · clique: apps · duplo: Desempenho")
+                    }
+                    None => "CPU: aguardando leitura · clique: apps · duplo: Desempenho".to_owned(),
                 };
                 (text, tip, 0)
             }
@@ -1223,7 +1235,8 @@ impl TopBarState {
                     .telemetry
                     .ram_detail
                     .clone()
-                    .unwrap_or_else(|| "Memória RAM (clique para Desempenho)".to_owned());
+                    .map(|detail| format!("{detail} · clique: apps · duplo: Desempenho"))
+                    .unwrap_or_else(|| "Memória RAM · clique: apps · duplo: Desempenho".to_owned());
                 (text, tip, 0)
             }
             "gpu" => {
@@ -1232,8 +1245,10 @@ impl TopBarState {
                     None => "GPU —".to_owned(),
                 };
                 let tip = match self.telemetry.gpu_percent {
-                    Some(v) => format!("Uso de GPU: {v:.1}% (clique para Desempenho)"),
-                    None => "GPU: telemetria indisponível neste adaptador".to_owned(),
+                    Some(v) => {
+                        format!("GPU: {v:.1}% · clique: apps · duplo: Desempenho")
+                    }
+                    None => "GPU: telemetria indisponível neste adaptador · clique: apps · duplo: Desempenho".to_owned(),
                 };
                 (text, tip, 0)
             }
@@ -1246,11 +1261,11 @@ impl TopBarState {
                 };
                 let tip = match (self.telemetry.net_rx_bps, self.telemetry.net_tx_bps) {
                     (Some(rx), Some(tx)) => format!(
-                        "Rede ativa — Download: {}/s · Upload: {}/s",
+                        "Rede — Download: {}/s · Upload: {}/s · clique: apps · duplo: Desempenho",
                         format_rate_compact(rx),
                         format_rate_compact(tx)
                     ),
-                    _ => "Rede: aguardando delta das interfaces ativas".to_owned(),
+                    _ => "Rede: aguardando delta das interfaces ativas · clique: apps · duplo: Desempenho".to_owned(),
                 };
                 (text, tip, 0)
             }
@@ -1304,6 +1319,32 @@ impl TopBarState {
         }
     }
 
+    fn clear_pending_widget_click(&mut self) {
+        self.pending_widget_click = None;
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_WIDGET_CLICK_ID);
+        }
+    }
+
+    /// Widgets de recurso abrem um painel no clique simples e o módulo
+    /// Desempenho no duplo clique. O modo é estático porque
+    /// `toggle_shell_popup_at` usa a própria string como chave.
+    fn resource_widget_mode(&self, x: f32) -> Option<(&'static str, i32, i32)> {
+        let hit = self.hit_at(x)?;
+        let mode = match &hit.action {
+            HitAction::Widget(id) => match id.as_str() {
+                "cpu" => "cpu",
+                "ram" => "ram",
+                "gpu" => "gpu",
+                "network" => "network",
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let center_x = self.bar_rect.left + ((hit.left + hit.right) * 0.5).round() as i32;
+        Some((mode, center_x, self.bar_rect.bottom))
+    }
+
     fn handle_left_click(&mut self, x: f32) {
         let Some(hit) = self.hit_at(x) else {
             return;
@@ -1319,7 +1360,18 @@ impl TopBarState {
             }
             HitAction::FilesButton => super::open_standalone_files_window(),
             HitAction::Widget(id) => match id.as_str() {
-                "cpu" | "ram" | "gpu" | "network" => super::open_main_module("Desempenho"),
+                "cpu" | "ram" | "gpu" | "network" => super::toggle_shell_popup_at(
+                    match id.as_str() {
+                        "cpu" => "cpu",
+                        "ram" => "ram",
+                        "gpu" => "gpu",
+                        _ => "network",
+                    },
+                    center_x,
+                    bottom_y,
+                    self.monitor,
+                    self.scale,
+                ),
                 "peripherals" => super::toggle_shell_popup_at(
                     "peripherals",
                     center_x,
@@ -1397,6 +1449,13 @@ impl TopBarState {
     }
 
     fn handle_double_click(&mut self, x: f32) {
+        if self.resource_widget_mode(x).is_some() {
+            self.clear_pending_widget_click();
+            self.suppress_next_click = true;
+            super::hide_shell_popup();
+            super::open_main_module("Desempenho");
+            return;
+        }
         let Some(hit) = self.hit_at(x) else {
             return;
         };
@@ -1414,6 +1473,9 @@ impl TopBarState {
     }
 
     fn start_drag_candidate(&mut self, x: f32) {
+        // Um novo botão pressionado cancela o clique simples pendente: pode
+        // ser o segundo toque de um duplo clique ou o início de um arraste.
+        self.clear_pending_widget_click();
         let Some(hit) = self.hit_at(x) else {
             self.drag_source = None;
             self.dragging = false;
@@ -1444,11 +1506,31 @@ impl TopBarState {
             let _ = ReleaseCapture();
         }
 
+        if self.suppress_next_click {
+            self.suppress_next_click = false;
+            return;
+        }
+
         if was_dragging {
             if let Some((src_action, _)) = source {
                 self.commit_drag_drop(src_action, x);
             }
             self.build_layout_and_render();
+            return;
+        }
+
+        // Adia só o clique dos widgets de recurso. O duplo clique chega antes
+        // do timer e cancela a abertura do painel, sem piscar na tela.
+        if let Some((mode, center_x, bottom_y)) = self.resource_widget_mode(x) {
+            self.pending_widget_click = Some((mode.to_owned(), center_x, bottom_y));
+            unsafe {
+                let _ = SetTimer(
+                    Some(self.hwnd),
+                    TIMER_WIDGET_CLICK_ID,
+                    WIDGET_CLICK_DELAY_MS,
+                    None,
+                );
+            }
             return;
         }
 
@@ -1870,6 +1952,8 @@ fn run_topbar_loop(
         drag_source: None,
         dragging: false,
         drag_x: 0.0,
+        pending_widget_click: None,
+        suppress_next_click: false,
     });
 
     state.update_fonts();
@@ -1917,6 +2001,7 @@ fn run_topbar_loop(
     unsafe {
         let _ = KillTimer(Some(hwnd), TIMER_CLOCK_ID);
         let _ = KillTimer(Some(hwnd), TIMER_RECONCILE_ID);
+        let _ = KillTimer(Some(hwnd), TIMER_WIDGET_CLICK_ID);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         let mut boxed = Box::from_raw(state_ptr);
         if let Some(space) = boxed.appbar_space.take() {
@@ -2083,6 +2168,25 @@ unsafe extern "system" fn topbar_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: L
         WM_TIMER => {
             match wp.0 {
                 TIMER_CLOCK_ID => state.refresh_clock(),
+                TIMER_WIDGET_CLICK_ID => {
+                    let _ = KillTimer(Some(hwnd), TIMER_WIDGET_CLICK_ID);
+                    if let Some((mode, center_x, bottom_y)) = state.pending_widget_click.take() {
+                        let mode = match mode.as_str() {
+                            "cpu" => "cpu",
+                            "ram" => "ram",
+                            "gpu" => "gpu",
+                            "network" => "network",
+                            _ => return LRESULT(0),
+                        };
+                        super::toggle_shell_popup_at(
+                            mode,
+                            center_x,
+                            bottom_y,
+                            state.monitor,
+                            state.scale,
+                        );
+                    }
+                }
                 TIMER_RECONCILE_ID => {
                     state.refresh_foreground_app();
                     let on = super::dock_window::is_foreground_fullscreen_on_primary(state.hwnd);

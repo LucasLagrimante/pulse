@@ -4869,6 +4869,124 @@ body:has(.tray-flyout-container),
   min-height: 0 !important;
 }
 
+/* Painéis por recurso (CPU, RAM, GPU, Rede) abertos pelos widgets da Barra
+   Superior. A lista é curta e cabe inteira: sem rolagem escondida. */
+.flyout-resource {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.flyout-resource-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.flyout-resource-eyebrow {
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .52rem;
+  letter-spacing: .1em;
+}
+
+.flyout-resource-head h3 {
+  margin: 1px 0 0;
+  color: var(--neu-text-title);
+  font-size: .92rem;
+  font-weight: 600;
+}
+
+.flyout-resource-head p {
+  margin: 2px 0 0;
+  color: var(--neu-text-secondary);
+  font-size: .64rem;
+  line-height: 1.35;
+}
+
+.flyout-resource-refresh {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: var(--neu-border);
+  border-radius: 8px;
+  background: var(--neu-surface);
+  color: var(--neu-text-secondary);
+  cursor: pointer;
+}
+
+.flyout-resource-refresh:hover {
+  background: var(--neu-surface-hover);
+  color: var(--neu-accent);
+}
+
+.flyout-resource-summary {
+  margin: 0;
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .58rem;
+}
+
+.flyout-resource-empty {
+  margin: 0;
+  padding: 14px 10px;
+  border: var(--neu-border);
+  border-radius: 10px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-text-secondary);
+  font-size: .66rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.flyout-resource-list {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.flyout-resource-list li {
+  height: 30px;
+  min-height: 30px;
+  background: var(--neu-surface-sunken) !important;
+  border: var(--neu-border) !important;
+}
+
+.flyout-resource-list li.is-closing {
+  opacity: .55;
+}
+
+.flyout-resource-value {
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.flyout-resource-performance {
+  align-self: stretch;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--neu-accent);
+  color: var(--neu-on-accent);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .6rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  cursor: pointer;
+}
+
+.flyout-resource-performance:hover {
+  background: var(--neu-accent-hover);
+}
+
 .flyout-peripherals-dedicated {
   flex: 0 0 auto;
   max-height: 460px;
