@@ -4564,16 +4564,7 @@ function App() {
                   </button>
                 </nav>
 
-                <div
-                  style={{
-                    display: storageSubTab === "analyzer" ? "flex" : "none",
-                    flexDirection: "column",
-                    flex: 1,
-                    minHeight: 0,
-                    height: "auto",
-                    overflow: "hidden",
-                  }}
-                >
+                <div className="storage-subview" hidden={storageSubTab !== "analyzer"}>
                   <Suspense fallback={<PulseLoading compact />}>
                     <DiskAnalyzer
                       overviewDiskUsedGb={overview?.diskUsedGb}
@@ -4582,16 +4573,7 @@ function App() {
                   </Suspense>
                 </div>
 
-                <div
-                  style={{
-                    display: storageSubTab === "recent" ? "flex" : "none",
-                    flexDirection: "column",
-                    flex: 1,
-                    minHeight: 0,
-                    height: "auto",
-                    overflow: "hidden",
-                  }}
-                >
+                <div className="storage-subview" hidden={storageSubTab !== "recent"}>
                   <ScanFoldersBar
                     customFolders={customFolders}
                     newFolderPath={newFolderPath}
@@ -4614,16 +4596,7 @@ function App() {
                   />
                 </div>
 
-                <div
-                  style={{
-                    display: storageSubTab === "cleanup" ? "flex" : "none",
-                    flexDirection: "column",
-                    flex: 1,
-                    minHeight: 0,
-                    height: "auto",
-                    overflow: "hidden",
-                  }}
-                >
+                <div className="storage-subview" hidden={storageSubTab !== "cleanup"}>
                   <Suspense fallback={<PulseLoading compact />}>
                     <DiskCleanup />
                   </Suspense>

@@ -72,6 +72,30 @@
   --neu-scroll-thumb: #b8c7d9;
   --neu-scroll-track: #e0e7f1;
 
+  /* Escala neutra densa (tabelas, consola de cotas, árvore de disco).
+     Substitui a paleta legada de App.css: os blocos de dados deixam de ter
+     hex próprio e passam a acompanhar o tema. */
+  --neu-surface-raised: #ebf2fa;
+  --neu-line: rgba(26, 35, 50, 0.12);
+  --neu-line-strong: rgba(26, 35, 50, 0.22);
+
+  /* Cores de marca dos provedores de cota (usadas em gráficos e flanges) */
+  --provider-claude: #b4442a;
+  --provider-codex: #0f766e;
+  --provider-antigravity: #4338ca;
+  --provider-openrouter: #15803d;
+  --provider-opencode: #b45309;
+  --provider-default: #1d4ed8;
+
+  /* Escala do treemap de disco (dado, não superfície: fixa nos dois temas) */
+  --viz-depth-0: #283530;
+  --viz-depth-1: #34463f;
+  --viz-depth-2: #41584f;
+  --viz-depth-3: #4d695e;
+  --viz-depth-4: #5a7b6e;
+  --viz-depth-5: #688d7f;
+  --viz-depth-6: #77a090;
+
   /* Contrato semântico para componentes e temas futuros */
   --theme-surface-page: var(--neu-bg);
   --theme-surface-panel: var(--neu-surface);
@@ -151,6 +175,19 @@
   --neu-scroll-thumb: #333a44;
   --neu-scroll-track: #15171b;
 
+  /* Escala neutra densa (ver bloco do tema claro) */
+  --neu-surface-raised: #20242a;
+  --neu-line: rgba(255, 255, 255, 0.10);
+  --neu-line-strong: rgba(255, 255, 255, 0.22);
+
+  /* Cores de marca dos provedores de cota */
+  --provider-claude: #e9876b;
+  --provider-codex: #34c6a1;
+  --provider-antigravity: #7f9eff;
+  --provider-openrouter: #8ec9a3;
+  --provider-opencode: #f2b66d;
+  --provider-default: #83a9c4;
+
   /* Contrato semântico para componentes e temas futuros */
   --theme-surface-page: var(--neu-bg);
   --theme-surface-panel: var(--neu-surface);
@@ -224,7 +261,9 @@ button:disabled {
 .sidebar {
   background: var(--neu-surface) !important;
   border-right: var(--neu-border-subtle) !important;
-  box-shadow: 2px 0 14px rgba(0, 0, 0, 0.03);
+  /* A sidebar encosta na borda da janela: a sombra projetada morria no recorte do
+     app-shell. O relevo vem do bisel interno, que nao e cortado por ninguem. */
+  box-shadow: inset 0 1px 0 var(--neu-bevel-light), inset -1px 0 0 var(--neu-bevel-dark);
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -1736,7 +1775,7 @@ select:focus {
   background: var(--neu-accent) !important;
   /* Texto escuro sobre âmbar: mesma regra do .flyout-btn-primary — branco
      sobre #f59e0b (dark) tem contraste ~2:1. #141619 passa em ambos os temas. */
-  color: #141619 !important;
+  color: var(--neu-on-accent) !important;
   border: 0 !important;
   border-radius: 14px !important;
   box-shadow: var(--neu-accent-raised) !important;
@@ -1749,7 +1788,7 @@ select:focus {
 
 .btn-primary.disk-scan-btn:hover {
   background: var(--neu-accent-hover) !important;
-  color: #141619 !important;
+  color: var(--neu-on-accent) !important;
   transform: translateY(-1px);
 }
 
@@ -1914,9 +1953,9 @@ select:focus {
   gap: 3px;
   padding: 2px 7px;
   border-radius: 999px;
-  background: rgba(84, 180, 114, 0.16);
-  border: 1px solid rgba(84, 180, 114, 0.35);
-  color: #54b472;
+  background: color-mix(in srgb, var(--neu-success) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--neu-success) 35%, transparent);
+  color: var(--neu-success);
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: .62rem;
   font-weight: 700;
@@ -2167,7 +2206,7 @@ select:focus {
   background: var(--neu-accent) !important;
   /* Texto escuro sobre âmbar: branco sobre #f59e0b (dark) tem contraste
      ~2:1 e o hover #fbbf24 piora. #141619 passa em ambos os temas. */
-  color: #141619 !important;
+  color: var(--neu-on-accent) !important;
   font-size: 0.64rem !important;
   font-weight: 700;
   font-family: "Cascadia Mono", Consolas, monospace;
@@ -2179,7 +2218,7 @@ select:focus {
 
 .flyout-btn-primary:hover {
   background: var(--neu-accent-hover) !important;
-  color: #141619 !important;
+  color: var(--neu-on-accent) !important;
   transform: translateY(-1px);
 }
 
@@ -3020,8 +3059,8 @@ select:focus {
 }
 
 [data-theme] .quota-icon-btn.is-danger {
-  color: #b4574a !important;
-  border-color: color-mix(in srgb, #b4574a 42%, var(--neu-divider)) !important;
+  color: var(--neu-danger) !important;
+  border-color: color-mix(in srgb, var(--neu-danger) 42%, var(--neu-divider)) !important;
 }
 
 [data-theme] .quota-drag-handle {
@@ -3926,14 +3965,9 @@ body:has(.tray-flyout-container),
   color: var(--neu-text-title) !important;
 }
 
-[data-theme="light"] .flyout-quota-plan {
-  color: #334155 !important;
-  background: rgba(51, 65, 85, 0.12) !important;
-}
-
-[data-theme="dark"] .flyout-quota-plan {
-  color: #94a3b8 !important;
-  background: rgba(255, 255, 255, 0.08) !important;
+[data-theme] .flyout-quota-plan {
+  color: var(--neu-text-secondary) !important;
+  background: color-mix(in srgb, var(--neu-text-secondary) 12%, transparent) !important;
 }
 
 .flyout-quota-badges {
@@ -3966,74 +4000,44 @@ body:has(.tray-flyout-container),
   border: 1px solid color-mix(in srgb, var(--neu-warning) 32%, transparent);
 }
 
-[data-theme="light"] .flyout-quota-window-label {
-  color: #475569 !important;
-  font-weight: 700 !important;
-}
-
-[data-theme="dark"] .flyout-quota-window-label {
-  color: #94a3b8 !important;
+[data-theme] .flyout-quota-window-label {
+  color: var(--neu-text-secondary) !important;
   font-weight: 700 !important;
 }
 
 /* Barras de progresso das cotas */
-[data-theme="light"] .flyout-quota-bar {
-  background: #e2e8f0 !important;
-  border-color: #cbd5e1 !important;
+[data-theme] .flyout-quota-bar {
+  background: var(--neu-track-bg) !important;
+  border-color: var(--neu-line-strong) !important;
 }
 
-[data-theme="dark"] .flyout-quota-bar {
-  background: #0f1216 !important;
-  border-color: #2d3748 !important;
-}
-
-[data-theme="light"] .flyout-quota-bar i {
-  background: #0284c7 !important;
-}
-
-[data-theme="dark"] .flyout-quota-bar i {
-  background: #f59e0b !important;
+[data-theme] .flyout-quota-bar i {
+  background: var(--neu-accent) !important;
 }
 
 [data-theme] .flyout-quota-bar i.is-warning {
-  background: #eab308 !important;
+  background: var(--neu-warning) !important;
 }
 
 [data-theme] .flyout-quota-bar i.is-critical {
-  background: #ef4444 !important;
+  background: var(--neu-danger) !important;
 }
 
 /* Porcentagens: máxima legibilidade e alto contraste em ambos os temas */
-[data-theme="light"] .flyout-quota-value,
-[data-theme="light"] .flyout-quota-progress span {
-  color: #0f172a !important;
+[data-theme] .flyout-quota-value,
+[data-theme] .flyout-quota-progress span {
+  color: var(--neu-text-title) !important;
   font-weight: 800 !important;
   text-shadow: none !important;
 }
 
-[data-theme="dark"] .flyout-quota-value,
-[data-theme="dark"] .flyout-quota-progress span {
-  color: #ffffff !important;
-  font-weight: 800 !important;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95) !important;
-}
-
 /* Saldos OpenRouter no flyout */
-[data-theme="light"] .flyout-quota-usd span {
-  color: #475569 !important;
+[data-theme] .flyout-quota-usd span {
+  color: var(--neu-text-secondary) !important;
 }
 
-[data-theme="light"] .flyout-quota-usd strong {
-  color: #15803d !important;
-  font-weight: 800 !important;
-}
-
-[data-theme="dark"] .flyout-quota-usd span {
-  color: #94a3b8 !important;
-}
-
-[data-theme="dark"] .flyout-quota-usd strong {
-  color: #4ade80 !important;
+[data-theme] .flyout-quota-usd strong {
+  color: var(--neu-success) !important;
   font-weight: 800 !important;
 }
 
@@ -4353,7 +4357,7 @@ body:has(.tray-flyout-container),
 [data-theme] .modal-actions button.button-primary {
   background: var(--neu-accent) !important;
   border-color: var(--neu-accent) !important;
-  color: #ffffff !important;
+  color: var(--neu-on-accent) !important;
 }
 
 [data-theme] .modal-actions button.button-primary:hover {
@@ -4520,7 +4524,7 @@ body:has(.tray-flyout-container),
 [data-theme] .quota-key-actions button {
   background: var(--neu-accent) !important;
   border-color: var(--neu-accent) !important;
-  color: #ffffff !important;
+  color: var(--neu-on-accent) !important;
   border-radius: 6px;
 }
 
@@ -5109,4 +5113,14 @@ body:has(.tray-flyout-container),
   min-height: 0;
   padding: 12px;
   overflow: hidden;
+}
+
+/* O painel completo empilha telemetria, áudio, periféricos, cotas e processos: com
+   10px entre cartões a coluna passava dos 740px por 12px, o rodapé (raised-sm) caía
+   a 4px da borda e a sombra morria reta. 8px fazem a coluna caber; em janelas
+   compactas o painel rola em vez de cortar seções. */
+.tray-flyout-container {
+  gap: 8px !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
 }

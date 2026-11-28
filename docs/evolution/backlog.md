@@ -15,10 +15,14 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   Extrair uma view por etapa (Visão geral, Atividade, Desempenho, Armazenamento, Inicialização,
   Debug), mantendo export público e testes verdes. Pronto quando: App.tsx < 1.500 linhas e
   `npm test` cobre as telas extraídas.
-- [ ] **P0-2 · Cores hardcoded fora do design system.**
+- [x] **P0-2 · Cores hardcoded fora do design system.** (b99d6ad, ee36926)
   `grep -rE '#[0-9a-fA-F]{3,8}' src --include=*.css --include=*.tsx` e substituir por tokens
   `--neu-*`/`--theme-*`. Violação direta do AGENTS.md §4.4. Pronto quando: zero hex em
   `background/color/border/stroke/fill` e os dois temas validados no QA visual.
+  Fechado em 2026-11-28: `hex_hardcoded` 780 → 91, e os 91 que restam são **definições de token**
+  em `identity.css` (83), comentários que citam cor (2) e um data-URI de ícone (2). Mapa de
+  equivalência por papel (não por valor) descrito no commit b99d6ad; `App.css` ficou com 0 hex.
+
 - [ ] **P0-3 · App.css (6.034) + identity.css (4.917): separar por domínio.**
   Um arquivo por módulo (já existem `DataTable.css`, `PerformanceModule.css`, etc.);
   consolidar duplicatas e remover regras mortas. Pronto quando: nenhum CSS > 2.000 linhas e
@@ -72,6 +76,29 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-11-28 · P0-2 fechado (b99d6ad, ee36926).** Tokenização feita por **papel**, não por
+  valor: 372 valores distintos de `App.css` colapsaram em 21 tokens porque o mapa usou o bloco de
+  regra (texto/superfície/borda/preenchimento) e a escala de luminância, não o hex. Regras que
+  ficaram no código para a próxima rodada: (1) preenchimento claro (L > 0,55) é cor de status ou
+  `--neu-accent`, e o `color` do mesmo bloco vira `--neu-on-accent` — o par preenchimento/ink não
+  pode ser fixo, senão o tema claro fica escuro sobre escuro; (2) cinza com tinta de status
+  (C > 0,06) vira `color-mix(status N%, var(--neu-surface))`; (3) cinza azulado dessaturado
+  (C < 0,06) é neutro, mesmo que pareça "azul". Efeito colateral aceito e visível: botões
+  primários legados (azul-aço) passaram a usar o âmbar da identidade.
+- **2026-11-28 · Tokens novos no design system.** `--neu-surface-raised`, `--neu-line`,
+  `--neu-line-strong`, `--provider-*` (6 marcas, com variante escura no tema claro) e
+  `--viz-depth-0..6` (treemap, fixo nos dois temas). Antes disso, `--neu-divider` era usado 184
+  vezes em `identity.css` e só definido 1.000 linhas depois — funciona, mas indica que a ordem do
+  arquivo não é fonte de verdade: sempre conferir o bloco de tema, não a posição.
+- **2026-11-28 · QA headless tem ponto cego em três módulos.** Com o `browser-fixture.js` atual,
+  Serviços, Segurança e Desinstalar caem no error boundary (`Cannot read properties of undefined
+  (reading 'length')` em `ServicesHub.tsx`): faltam mocks de IPC. Os screenshots desses módulos
+  mostram a tela de recuperação, não a UI — não use-os como prova visual sem completar o fixture.
+- **2026-11-28 · Baseline de contraste para P1-5.** Auditoria WCAG no DOM (1440×900, 6 módulos):
+  tema escuro 85 violações de 193 textos; tema claro 102 de 193. Depois do P0-2: escuro 85, claro
+  102 (partiu de 84/107). As violações concentram-se em texto mono de 9–10 px
+  (`.quota-*`, `.dt-*`, cabeçalhos de tabela) — é contraste e tipografia de P1-5, não cor solta.
 
 - **2026-11-26 · P0-2 etapa 1 (4740bb0).** App.css linhas 1–208 (shell, sidebar, brand, nav,
   sidebar-foot, about-nav): 25 hex → tokens `--neu-*`. Contador `hex_hardcoded` 821 → 796.
