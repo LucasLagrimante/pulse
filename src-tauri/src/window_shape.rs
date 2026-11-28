@@ -82,6 +82,7 @@ pub fn apply_to_known_window(window: &tauri::WebviewWindow) {
     match window.label() {
         "launcher" => apply_rounded(window, 20.0),
         "tray-flyout" => apply_rounded(window, 20.0),
+        "assistant-overlay" => apply_rounded(window, 18.0),
         _ => {}
     }
 }

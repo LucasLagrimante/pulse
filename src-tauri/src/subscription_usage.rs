@@ -1755,7 +1755,7 @@ fn keyring_secret(service: &str, account: &str) -> Option<Value> {
         .ok()
         .or_else(|| Some(Value::String(text.to_owned())))
 }
-fn openrouter_key() -> Option<String> {
+pub(crate) fn openrouter_key() -> Option<String> {
     keyring::Entry::new(OPENROUTER_SERVICE, OPENROUTER_ACCOUNT)
         .ok()?
         .get_password()

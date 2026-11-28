@@ -49,6 +49,8 @@ pub struct BetaFeaturesConfig {
     pub pulse_runner: bool,
     /// Intercepta toque isolado na tecla Windows para abrir o Pulse Runner (preserva Win+E/R/V/L/D).
     pub pulse_runner_win_key: bool,
+    /// Pulse Assistente: voz local + OpenRouter + Obsidian (atalho global, overlay sem foco).
+    pub pulse_assistant: bool,
     /// Recolhe a dock automaticamente e revela ao encostar na borda inferior.
     pub dock_auto_hide: bool,
     /// Mantido no JSON por retrocompatibilidade; internamente sempre espelha `custom_dock`.
@@ -79,6 +81,7 @@ impl Default for BetaFeaturesConfig {
             custom_dock: false,
             pulse_runner: false,
             pulse_runner_win_key: true,
+            pulse_assistant: false,
             dock_auto_hide: false,
             dock_hide_native_taskbar: false,
             dock_magnification: true,
@@ -374,6 +377,15 @@ pub async fn set_beta_feature_enabled(
             "pulseRunnerWinKey" => {
                 config.pulse_runner_win_key = enabled;
             }
+            "pulseAssistant" => {
+                if enabled && !crate::assistant::platform_supported() {
+                    return Err(
+                        "O Pulse Assistente está disponível apenas no Windows por enquanto."
+                            .to_owned(),
+                    );
+                }
+                config.pulse_assistant = enabled;
+            }
             other => {
                 return Err(format!("Recurso Beta desconhecido: {other}"));
             }
@@ -402,6 +414,22 @@ pub async fn set_beta_feature_enabled(
             let _ = crate::custom_dock::apply_config(&cfg_apply);
         })
         .await;
+    } else if feature == "pulseAssistant" {
+        let res = tauri::async_runtime::spawn_blocking(move || crate::assistant::apply(enabled))
+            .await
+            .map_err(|e| format!("Falha ao aplicar o Pulse Assistente: {e}"))?;
+        crate::debug::record_result(
+            "assistant_toggle",
+            0,
+            &res,
+            "Não foi possível aplicar o Pulse Assistente",
+        );
+        // O recurso fica ligado mesmo se o atalho falhar (ex.: já em uso):
+        // o usuário troca o atalho na tela do assistente.
+        if let Err(err) = res {
+            let _ = app.emit("pulse://beta-features-changed", &updated);
+            return Err(err);
+        }
     } else if feature == "pulseRunner" || feature == "pulseRunnerWinKey" {
         let hook_active = updated.pulse_runner && updated.pulse_runner_win_key;
         let _ = tauri::async_runtime::spawn_blocking(move || {
@@ -473,6 +501,7 @@ mod tests {
         let cfg = BetaFeaturesConfig::default();
         assert!(!cfg.peripheral_battery);
         assert!(!cfg.custom_dock);
+        assert!(!cfg.pulse_assistant);
         assert!(!cfg.dock_hide_native_taskbar);
         assert!(cfg.dock_magnification);
         assert_eq!(cfg.dock_icon_size, DEFAULT_DOCK_ICON_SIZE);

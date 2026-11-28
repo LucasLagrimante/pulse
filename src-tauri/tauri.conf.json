@@ -49,6 +49,19 @@
         "shadow": false
       },
       {
+        "label": "assistant-overlay",
+        "title": "Pulse Assistente",
+        "width": 64,
+        "height": 64,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "visible": false,
+        "focus": false,
+        "shadow": false
+      },
+      {
         "label": "files",
         "title": "Pulse Arquivos",
         "width": 1120,

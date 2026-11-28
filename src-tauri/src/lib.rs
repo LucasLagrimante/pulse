@@ -2,6 +2,7 @@ pub mod ai_disk_advisor;
 pub mod ai_services_advisor;
 pub mod app_icons;
 pub mod app_updates;
+pub mod assistant;
 pub mod audio;
 pub mod beta_features;
 pub mod cleanup_os;
@@ -112,6 +113,7 @@ pub fn run() {
             self_update::init(app.handle().clone());
             custom_dock::init(app.handle().clone());
             launcher::init(app.handle().clone());
+            assistant::init(app.handle().clone());
             {
                 let beta = beta_features::load();
                 if beta.pulse_runner && beta.pulse_runner_win_key {
@@ -132,7 +134,10 @@ pub fn run() {
                     } else {
                         let _ = window.emit("pulse://close-requested", ());
                     }
-                } else if matches!(window.label(), "tray-flyout" | "launcher" | "files") {
+                } else if matches!(
+                    window.label(),
+                    "tray-flyout" | "launcher" | "files" | "assistant-overlay"
+                ) {
                     api.prevent_close();
                     let _ = window.emit("pulse://foreground-changed", false);
                     let _ = window.hide();
@@ -270,6 +275,28 @@ pub fn run() {
             launcher::win_key_admin::win_key_admin_status,
             launcher::win_key_admin::win_key_admin_enable,
             launcher::win_key_admin::win_key_admin_disable,
+            assistant::assistant_get_status,
+            assistant::assistant_save_config,
+            assistant::assistant_download_model,
+            assistant::assistant_remove_model,
+            assistant::assistant_list_models,
+            assistant::assistant_usage_summary,
+            assistant::assistant_detect_vaults,
+            assistant::assistant_vault_reindex,
+            assistant::assistant_vault_open_note,
+            assistant::assistant_set_brave_key,
+            assistant::assistant_clear_brave_key,
+            assistant::assistant_overlay_resize,
+            assistant::assistant_overlay_dismiss,
+            assistant::assistant_toggle_listening,
+            assistant::assistant_new_conversation,
+            assistant::assistant_calibrate_wake,
+            assistant::assistant_calibrate_cancel,
+            assistant::assistant_history,
+            assistant::assistant_clear_history,
+            assistant::assistant_overlay_state,
+            assistant::assistant_ask_text,
+            assistant::assistant_test_voice,
             custom_dock::get_dock_status,
             custom_dock::restore_windows_taskbar,
             custom_dock::list_dock_candidates,
@@ -305,6 +332,7 @@ pub fn run() {
             // nativa e área útil restauradas.
             if let tauri::RunEvent::Exit = event {
                 launcher::shutdown();
+                assistant::shutdown();
                 let shell = custom_dock::status();
                 if shell.running || shell.native_taskbar_hidden {
                     custom_dock::shutdown();

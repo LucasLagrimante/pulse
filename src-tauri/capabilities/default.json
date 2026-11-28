@@ -1,12 +1,13 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for main, tray-flyout, launcher and files windows",
+  "description": "Capability for main, tray-flyout, launcher, files and assistant-overlay windows",
   "windows": [
     "main",
     "tray-flyout",
     "launcher",
-    "files"
+    "files",
+    "assistant-overlay"
   ],
   "permissions": [
     "core:default",
