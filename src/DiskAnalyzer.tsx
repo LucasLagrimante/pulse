@@ -58,16 +58,17 @@ export function formatElapsedSince(timestampMs: number, nowMs = Date.now()): str
   return `há ${days} ${days === 1 ? "dia" : "dias"}`;
 }
 
-// Paleta industrial com alto contraste para níveis de profundidade
+// Paleta industrial de profundidade do treemap. Os valores vêm do design system
+// (identity.css) para que nenhum hex fique solto no componente.
 const DEPTH_COLORS = [
-  "#283530", // Nível 0
-  "#34463f", // Nível 1
-  "#41584f", // Nível 2
-  "#4d695e", // Nível 3
-  "#5a7b6e", // Nível 4
-  "#688d7f", // Nível 5
-  "#77a090", // Nível 6
-  "#dda76d", // Destaque para níveis profundos ou itens massivos
+  "var(--viz-depth-0)",
+  "var(--viz-depth-1)",
+  "var(--viz-depth-2)",
+  "var(--viz-depth-3)",
+  "var(--viz-depth-4)",
+  "var(--viz-depth-5)",
+  "var(--viz-depth-6)",
+  "var(--neu-accent)", // Destaque para níveis profundos ou itens massivos
 ];
 
 type Rect = {
