@@ -618,3 +618,10 @@
 .beta-pin-btn:hover:not(:disabled) {
   background: var(--neu-surface-hover);
 }
+
+.beta-card-note {
+  margin: 0;
+  color: var(--neu-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.5;
+}

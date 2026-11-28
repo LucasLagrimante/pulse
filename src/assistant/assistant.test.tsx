@@ -1,0 +1,464 @@
+import "@testing-library/jest-dom/vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_BETA_FEATURES } from "../betaFeatures";
+import { AssistantHub, hotkeyIsUsable, recommendedVoicePack } from "./AssistantHub";
+import { AssistantFab } from "./AssistantFab";
+import { AssistantOverlay, liveTail, overlayShowsCard, smoothLevel } from "./AssistantOverlay";
+import {
+  CONTEXT_LIMIT,
+  formatBytes,
+  formatContext,
+  formatCost,
+  parseList,
+  sanitizeHistory,
+  sanitizeOverlayState,
+  sanitizeUsageSummary,
+  type AssistantStatus,
+} from "./assistantApi";
+import { parseBlocks, tokenizeInline } from "./MiniMarkdown";
+import { UsagePanel } from "./UsagePanel";
+import { AssistantHistory, suggestedStt, WakeTraining } from "./VoiceSettings";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => {})) }));
+
+function baseStatus(overrides: Partial<AssistantStatus> = {}): AssistantStatus {
+  return {
+    enabled: true,
+    platformSupported: true,
+    hostAvailable: true,
+    hostRunning: false,
+    hostError: null,
+    keyConfigured: true,
+    braveConfigured: false,
+    listeningReady: false,
+    voiceReady: false,
+    hotkeyLabel: "Ctrl + Alt + Espaço",
+    config: {
+      hotkey: { ctrl: true, alt: true, shift: false, win: false, key: 0x20 },
+      wakeWord: false,
+      wakeName: "Pulse",
+      wakeSamples: [],
+      speakAnswers: true,
+      followUp: true,
+      speechRate: 1.05,
+      voice: "supertonic-3",
+      voiceSid: -1,
+      sttModel: "",
+      speechLanguage: "pt",
+      model: "anthropic/claude-haiku-5.5",
+      visionModel: "",
+      privacy: {
+        zeroDataRetention: true,
+        denyDataCollection: true,
+        allowedProviders: [],
+        blockedProviders: [],
+        allowFallbacks: true,
+      },
+      webSearch: "openrouter",
+      dailyBudgetUsd: 0.5,
+      monthlyBudgetUsd: 5,
+      vault: { path: "", outputFolder: "Pulse", excludedFolders: [] },
+      cardSeconds: 8,
+      conversationIdleMinutes: 10,
+      compactContext: true,
+    },
+    models: [
+      { id: "silero-vad", kind: "vad", label: "Silero VAD", description: "Detecta fala", bytes: 2_000_000, installed: true },
+      { id: "parakeet-ultra-int8", kind: "stt", label: "Ultra int8", description: "STT", bytes: 670_000_000, installed: false },
+      { id: "parakeet-ultra-fp32", kind: "stt", label: "Ultra", description: "STT", bytes: 2_500_000_000, installed: false },
+      { id: "supertonic-3", kind: "tts", label: "Supertonic 3", description: "Voz", bytes: 129_000_000, installed: false },
+    ],
+    downloads: [],
+    vault: { configured: false, path: "", exists: false, indexing: false, lastReport: null, lastSyncMs: null, error: null },
+    budget: null,
+    ...overrides,
+  };
+}
+
+describe("assistantApi helpers", () => {
+  it("sanitizes overlay state from partial or broken payloads", () => {
+    const s = sanitizeOverlayState({ phase: "weird", level: Number.NaN, chips: ["a", 3], costUsd: null });
+    expect(s.phase).toBe("idle");
+    expect(s.level).toBe(0);
+    expect(s.chips).toEqual(["a"]);
+    expect(s.costUsd).toBeNull();
+    expect(sanitizeOverlayState({ phase: "answer", level: 4 }).level).toBe(1);
+  });
+
+  it("keeps unknown costs as null instead of zero", () => {
+    const u = sanitizeUsageSummary({
+      todayUsd: 0.01,
+      avgPerQuestionUsd: null,
+      byDay: [{ key: "2026-11-27", costUsd: Number.NaN, requests: 1 }, { key: "2026-11-28", costUsd: 0.02, requests: 2 }],
+      recent: [{ tsMs: 1, model: "m", costUsd: null, promptTokens: undefined }],
+    });
+    expect(u.avgPerQuestionUsd).toBeNull();
+    expect(u.byDay).toHaveLength(1);
+    expect(u.recent[0].costUsd).toBeNull();
+    expect(u.recent[0].promptTokens).toBeNull();
+    expect(formatCost(null)).toBe("Indisponível");
+    expect(formatCost(Number.NaN)).toBe("Indisponível");
+    expect(formatCost(0.00042)).toContain("0,0004");
+  });
+
+  it("formats sizes and parses lists", () => {
+    expect(formatBytes(null)).toBe("Indisponível");
+    expect(formatBytes(64 * 1024 * 1024)).toBe("64 MB");
+    expect(parseList(" anthropic, google-vertex\nanthropic ,, ")).toEqual(["anthropic", "google-vertex"]);
+  });
+
+  it("requires a modifier unless the key is a function key", () => {
+    expect(hotkeyIsUsable({ ctrl: false, alt: false, shift: false, win: false, key: 0x20 })).toBe(false);
+    expect(hotkeyIsUsable({ ctrl: false, alt: false, shift: false, win: false, key: 0x7a })).toBe(true);
+    expect(hotkeyIsUsable({ ctrl: true, alt: false, shift: false, win: false, key: 0x41 })).toBe(true);
+  });
+});
+
+describe("MiniMarkdown", () => {
+  it("tokenizes inline marks without HTML", () => {
+    expect(tokenizeInline("a **b** *c* `d` [e](https://x.y) <i>")).toEqual([
+      { type: "text", value: "a " },
+      { type: "strong", value: "b" },
+      { type: "text", value: " " },
+      { type: "em", value: "c" },
+      { type: "text", value: " " },
+      { type: "code", value: "d" },
+      { type: "text", value: " " },
+      { type: "link", value: "e", href: "https://x.y" },
+      { type: "text", value: " <i>" },
+    ]);
+  });
+
+  it("groups paragraphs and short lists", () => {
+    expect(parseBlocks("Um\ndois\n\n- a\n- b\n\n## Fim")).toEqual([
+      { type: "p", text: "Um dois" },
+      { type: "ul", items: ["a", "b"] },
+      { type: "p", text: "**Fim**" },
+    ]);
+  });
+});
+
+describe("AssistantOverlay", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("smooths the voice level and keeps the tail of the live transcript", () => {
+    expect(smoothLevel(0, 0.25)).toBeCloseTo(0.6);
+    expect(smoothLevel(1, 0)).toBeCloseTo(0.75);
+    expect(smoothLevel(0, Number.POSITIVE_INFINITY)).toBeLessThanOrEqual(1);
+    expect(liveTail("curto")).toBe("curto");
+    expect(liveTail("a".repeat(60) + " fim", 10)).toBe("…aaaaa fim");
+  });
+
+  it("keeps the card while a conversation is going on", () => {
+    const listening = sanitizeOverlayState({
+      phase: "listening",
+      followUp: true,
+      thread: [{ question: "q", answer: "a" }, { bad: 1 }],
+    });
+    expect(listening.thread).toEqual([{ question: "q", answer: "a" }]);
+    expect(overlayShowsCard(listening)).toBe(true);
+    expect(overlayShowsCard({ ...listening, phase: "idle" })).toBe(false);
+  });
+
+  it("shows the pill while listening and the card for answers", () => {
+    const listening = sanitizeOverlayState({ phase: "listening" });
+    expect(overlayShowsCard(listening)).toBe(false);
+    expect(overlayShowsCard({ ...listening, phase: "thinking", transcript: "abre o spotify" })).toBe(true);
+    expect(overlayShowsCard({ ...listening, phase: "answer" })).toBe(true);
+    expect(overlayShowsCard({ ...listening, phase: "error" })).toBe(true);
+  });
+
+  it("renders the answer, chips and an unavailable cost honestly", async () => {
+    let handler: ((e: { payload: unknown }) => void) | undefined;
+    vi.mocked(listen).mockImplementation((_name, cb) => {
+      handler = cb as typeof handler;
+      return Promise.resolve(() => {});
+    });
+    vi.mocked(invoke).mockResolvedValue({ phase: "idle" });
+    render(<AssistantOverlay />);
+    await waitFor(() => expect(handler).toBeDefined());
+    act(() =>
+      handler?.({
+        payload: {
+          phase: "answer",
+          transcript: "olha minha tela",
+          chips: ["📷 tela enviada"],
+          display: "Use o **escudo**.",
+          costUsd: null,
+          note: "Pulse/Manual.md",
+        },
+      }),
+    );
+    expect(screen.getByText("“olha minha tela”")).toBeInTheDocument();
+    expect(screen.getByText("📷 tela enviada")).toBeInTheDocument();
+    expect(screen.getByText("escudo").tagName).toBe("STRONG");
+    expect(screen.getByText("Custo indisponível")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Abrir no Obsidian" }));
+    expect(invoke).toHaveBeenCalledWith("assistant_vault_open_note", { path: "Pulse/Manual.md" });
+    fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
+    expect(invoke).toHaveBeenCalledWith("assistant_overlay_dismiss");
+  });
+});
+
+describe("AssistantHub", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(() => {}));
+  });
+
+  it("explains unsupported platforms instead of pretending", async () => {
+    vi.mocked(invoke).mockResolvedValue(baseStatus({ platformSupported: false, enabled: false }));
+    render(<AssistantHub betaConfig={DEFAULT_BETA_FEATURES} onBetaConfigChange={() => {}} />);
+    expect(await screen.findByText(/Indisponível nesta plataforma/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Ativar Pulse Assistente" })).toBeDisabled();
+  });
+
+  it("toggles the beta flag and downloads a local model", async () => {
+    const onChange = vi.fn();
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "set_beta_feature_enabled") return Promise.resolve({ ...DEFAULT_BETA_FEATURES, pulseAssistant: true });
+      if (cmd === "assistant_download_model") return Promise.resolve(baseStatus());
+      return Promise.resolve(baseStatus({ enabled: false }));
+    });
+    render(<AssistantHub betaConfig={DEFAULT_BETA_FEATURES} onBetaConfigChange={onChange} />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Ativar Pulse Assistente" }));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ pulseAssistant: true })));
+    expect(invoke).toHaveBeenCalledWith("set_beta_feature_enabled", { feature: "pulseAssistant", enabled: true });
+  });
+
+  it("guides the setup: one click downloads the recommended voice pack", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "assistant_download_model") return Promise.resolve(baseStatus());
+      return Promise.resolve(baseStatus());
+    });
+    render(<AssistantHub betaConfig={{ ...DEFAULT_BETA_FEATURES, pulseAssistant: true }} onBetaConfigChange={() => {}} />);
+    const step = await screen.findByRole("button", { name: /Voz no seu computador/ });
+    expect(step).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByRole("button", { name: /Testar/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: /Baixar pacote recomendado/ }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_download_model", { id: expect.stringMatching(/^parakeet-ultra/) }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_download_model", { id: "supertonic-3" }));
+    expect(invoke).not.toHaveBeenCalledWith("assistant_download_model", { id: "silero-vad" });
+  });
+
+  it("picks the installed VAD, STT and the chosen voice for the pack", () => {
+    expect(recommendedVoicePack(baseStatus(), 12, 8).map(m => m.id)).toEqual(["silero-vad", "parakeet-ultra-fp32", "supertonic-3"]);
+    expect(recommendedVoicePack(baseStatus(), 4, 8).map(m => m.id)).toEqual(["silero-vad", "parakeet-ultra-int8", "supertonic-3"]);
+  });
+
+  it("saves privacy changes through the config command", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === "assistant_save_config") {
+        const config = (args as { config: AssistantStatus["config"] }).config;
+        return Promise.resolve(baseStatus({ config }));
+      }
+      return Promise.resolve(baseStatus());
+    });
+    render(<AssistantHub betaConfig={{ ...DEFAULT_BETA_FEATURES, pulseAssistant: true }} onBetaConfigChange={() => {}} />);
+    fireEvent.click(await screen.findByText("Privacidade e busca na web"));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Retenção zero de dados" }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        "assistant_save_config",
+        expect.objectContaining({
+          config: expect.objectContaining({ privacy: expect.objectContaining({ zeroDataRetention: false }) }),
+        }),
+      ),
+    );
+  });
+});
+
+describe("AssistantFab", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("calls the assistant like the global hotkey and shows failures", async () => {
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(() => {}));
+    vi.mocked(invoke).mockRejectedValueOnce("Ative o Pulse Assistente primeiro.");
+    render(<AssistantFab />);
+    fireEvent.click(screen.getByRole("button", { name: "Falar com o assistente" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_toggle_listening"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Ative o Pulse Assistente primeiro.");
+  });
+});
+
+describe("UsagePanel", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("shows an empty state instead of zeroed KPIs when nothing was used", async () => {
+    vi.mocked(invoke).mockResolvedValue({ todayUsd: 0, requests30: 0, recent: [], byDay: [] });
+    render(<UsagePanel config={baseStatus().config} budget={null} busy={false} onSave={() => {}} />);
+    expect(await screen.findByText(/Nenhuma pergunta registrada/)).toBeInTheDocument();
+    expect(screen.queryByText("HOJE")).not.toBeInTheDocument();
+  });
+
+  it("reports average cost as unavailable and counts unknown costs separately", async () => {
+    vi.mocked(invoke).mockResolvedValue({
+      todayUsd: 0.012,
+      monthUsd: 0.2,
+      last7Usd: 0.1,
+      last30Usd: 0.2,
+      questions30: 3,
+      requests30: 5,
+      unknownCost30: 2,
+      avgPerQuestionUsd: null,
+      byDay: [],
+      byModel: [{ key: "anthropic/claude-haiku-5.5", costUsd: 0.2, requests: 5 }],
+      byKind: [{ key: "vision", costUsd: 0.05, requests: 1 }],
+      recent: [{ tsMs: Date.now(), model: "anthropic/claude-haiku-5.5", kind: "chat", costUsd: null, ok: true, latencyMs: 1200 }],
+    });
+    render(<UsagePanel config={baseStatus().config} budget={{ blocked: false, warning: true, message: "80% do orçamento" }} busy={false} onSave={() => {}} />);
+    expect(await screen.findByText("POR PERGUNTA (MÉDIA)")).toBeInTheDocument();
+    expect(screen.getAllByText("Indisponível").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/2 requisição\(ões\) sem custo/)).toBeInTheDocument();
+    expect(screen.getByText("Visão (print)")).toBeInTheDocument();
+    expect(screen.getByText("80% do orçamento")).toBeInTheDocument();
+  });
+});
+
+describe("Contexto, voz e treino do nome", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(() => {}));
+  });
+
+  it("formats and sanitizes the context budget without inventing usage", () => {
+    expect(formatContext(12_345, 32_000, false)).toBe("12,3 mil / 32 mil tokens");
+    expect(formatContext(800, 32_000, true)).toBe("~800 / 32 mil tokens");
+    const s = sanitizeOverlayState({ phase: "answer", contextTokens: "x", contextLimit: null });
+    expect(s.contextTokens).toBe(0);
+    expect(s.contextLimit).toBe(CONTEXT_LIMIT);
+    expect(s.compacted).toBe(false);
+  });
+
+  it("shows the context meter and starts a new conversation from the card", async () => {
+    let emit: ((e: { payload: unknown }) => void) | undefined;
+    vi.mocked(listen).mockImplementation((_name, cb) => {
+      emit = cb as typeof emit;
+      return Promise.resolve(() => {});
+    });
+    vi.mocked(invoke).mockResolvedValue({ phase: "idle" });
+    render(<AssistantOverlay />);
+    await waitFor(() => expect(emit).toBeDefined());
+    act(() =>
+      emit?.({
+        payload: {
+          phase: "answer",
+          display: "Pronto.",
+          thread: [{ question: "oi", answer: "olá" }],
+          contextTokens: 26_000,
+          contextLimit: 32_000,
+        },
+      }),
+    );
+    expect(await screen.findByText(/26 mil \/ 32 mil tokens/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Nova conversa" }));
+    expect(invoke).toHaveBeenCalledWith("assistant_new_conversation");
+  });
+
+  it("suggests full-precision recognition only on machines with 8+ cores", () => {
+    expect(suggestedStt(12)).toBe("parakeet-ultra-fp32");
+    expect(suggestedStt(4)).toBe("parakeet-ultra-int8");
+    expect(suggestedStt(null)).toBe("parakeet-ultra-int8");
+    expect(suggestedStt(16, 4)).toBe("parakeet-ultra-int8");
+  });
+
+  it("learns the name variants from recordings and saves only the text", async () => {
+    const onSave = vi.fn();
+    vi.mocked(invoke).mockResolvedValue({ text: "Rei Paus", alias: "paus", recognized: false });
+    render(<WakeTraining config={baseStatus().config} busy={false} ready onSave={onSave} />);
+    fireEvent.click(screen.getByRole("button", { name: /Gravar 1 de/ }));
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledWith({ wakeSamples: [{ text: "Rei Paus", alias: "paus" }] }),
+    );
+    expect(invoke).toHaveBeenCalledWith("assistant_calibrate_wake");
+  });
+
+  it("lists saved recordings literally and deletes one at a time", () => {
+    const onSave = vi.fn();
+    const config = {
+      ...baseStatus().config,
+      wakeSamples: [
+        { text: "Rei Pulse.", alias: "pulse" },
+        { text: "Paus.", alias: "paus" },
+      ],
+    };
+    render(<WakeTraining config={config} busy={false} ready onSave={onSave} />);
+    expect(screen.getByText("Rei Pulse.")).toBeInTheDocument();
+    expect(screen.getByText(/também vale “paus”/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apagar a gravação 1" }));
+    expect(onSave).toHaveBeenCalledWith({ wakeSamples: [{ text: "Paus.", alias: "paus" }] });
+  });
+});
+
+describe("Resposta completa e histórico", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(() => {}));
+  });
+
+  it("keeps history entries only when question and answer are text", () => {
+    const entries = sanitizeHistory([
+      { atMs: 1000, question: "oi", answer: "olá" },
+      { atMs: 2000, question: 3, answer: "x" },
+      null,
+    ]);
+    expect(entries).toEqual([{ atMs: 1000, question: "oi", answer: "olá" }]);
+    expect(sanitizeHistory("nope")).toEqual([]);
+    expect(sanitizeOverlayState({ fullDisplay: 42 }).fullDisplay).toBe("");
+  });
+
+  it("offers the full answer only when the card is cut, and toggles it", async () => {
+    let emit: ((e: { payload: unknown }) => void) | undefined;
+    vi.mocked(listen).mockImplementation((_name, cb) => {
+      emit = cb as typeof emit;
+      return Promise.resolve(() => {});
+    });
+    vi.mocked(invoke).mockResolvedValue({ phase: "idle" });
+    const { container } = render(<AssistantOverlay />);
+    await waitFor(() => expect(emit).toBeDefined());
+    const full = "Primeiro parágrafo.\n\nSegundo.\n\nTerceiro, só na versão completa.";
+    act(() =>
+      emit?.({ payload: { phase: "answer", display: "Primeiro parágrafo.\n\nSegundo.", fullDisplay: full } }),
+    );
+    const toggle = await screen.findByRole("button", { name: "Ver completa" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/só na versão completa/)).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(screen.getByRole("button", { name: "Resumir" })).toHaveAttribute("aria-expanded", "true");
+    expect(container.querySelector(".assistant-card-body.is-expanded")).not.toBeNull();
+    expect(screen.getByText(/só na versão completa/)).toBeInTheDocument();
+  });
+
+  it("does not offer expansion when the answer was not cut", async () => {
+    let emit: ((e: { payload: unknown }) => void) | undefined;
+    vi.mocked(listen).mockImplementation((_name, cb) => {
+      emit = cb as typeof emit;
+      return Promise.resolve(() => {});
+    });
+    vi.mocked(invoke).mockResolvedValue({ phase: "idle" });
+    render(<AssistantOverlay />);
+    await waitFor(() => expect(emit).toBeDefined());
+    act(() => emit?.({ payload: { phase: "answer", display: "Curta.", fullDisplay: "Curta." } }));
+    expect(await screen.findByText("Curta.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Ver completa" })).not.toBeInTheDocument();
+  });
+
+  it("lists the session history with full answers and clears it", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "assistant_history")
+        return Promise.resolve([{ atMs: 0, question: "abre o Spotify", answer: "Abri o Spotify." }]);
+      return Promise.resolve(undefined);
+    });
+    render(<AssistantHistory />);
+    fireEvent.click(screen.getByText("Histórico desta sessão"));
+    expect(await screen.findByText("abre o Spotify")).toBeInTheDocument();
+    expect(screen.getByText("Abri o Spotify.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Apagar histórico" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_clear_history"));
+    expect(await screen.findByText("Nenhuma pergunta nesta sessão ainda.")).toBeInTheDocument();
+  });
+});

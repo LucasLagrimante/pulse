@@ -42,6 +42,9 @@ const SecurityHub = lazy(() => import("./SecurityHub").then(module => ({ default
 const BetaHub = lazy(() => import("./BetaHub").then(module => ({ default: module.BetaHub })));
 const LauncherWindow = lazy(() => import("./LauncherWindow").then(module => ({ default: module.LauncherWindow })));
 const PeripheralBattery = lazy(() => import("./PeripheralBattery").then(module => ({ default: module.PeripheralBattery })));
+const AssistantHub = lazy(() => import("./assistant/AssistantHub").then(module => ({ default: module.AssistantHub })));
+const AssistantFab = lazy(() => import("./assistant/AssistantFab").then(module => ({ default: module.AssistantFab })));
+const AssistantOverlay = lazy(() => import("./assistant/AssistantOverlay").then(module => ({ default: module.AssistantOverlay })));
 const ShellClockPopup = lazy(() => import("./ShellClockPopup").then(module => ({ default: module.ShellClockPopup })));
 import type { PeripheralBatterySnapshot, PeripheralKind } from "./PeripheralBattery";
 import { DEFAULT_BETA_FEATURES, type BetaFeaturesConfig } from "./betaFeatures";
@@ -70,6 +73,7 @@ export const ALL_NAVIGATION_ITEMS = [
   "Segurança",
   "Rede e segurança",
   "Cotas de IA",
+  "Assistente",
   "Debug",
 ] as const;
 
@@ -470,6 +474,11 @@ const copy: Record<string, ModuleCopy> = {
     title: "Assinatura — limites disponíveis",
     intro: "Cotas registradas localmente pelas ferramentas de IA, sem expor credenciais.",
   },
+  Assistente: {
+    eyebrow: "PULSE ASSISTENTE",
+    title: "Assistente de voz sem roubar o foco",
+    intro: "Voz e índice do vault rodam localmente; o raciocínio usa o OpenRouter com a sua chave, o seu modelo e as suas regras de privacidade.",
+  },
   Debug: {
     eyebrow: "DEBUG / AUDITORIA",
     title: "Rastro técnico do Pulse.",
@@ -558,6 +567,7 @@ const debugCategoryLabel = (category?: string) => ({
   storage: "Armazenamento",
   interface: "Interface",
   system_action: "Ação no sistema",
+  assistant: "Assistente",
   application: "Aplicativo",
 }[category ?? "application"] ?? category ?? "Aplicativo");
 
@@ -3237,9 +3247,12 @@ function App() {
       ALL_NAVIGATION_ITEMS.filter(
         // "Arquivos" saiu do menu: o gerenciador é janela própria (`files`) e
         // abriria a mesma tela duas vezes dentro do painel.
-        item => (item !== "Debug" || debugEnabled) && item !== "Arquivos",
+        item =>
+          (item !== "Debug" || debugEnabled) &&
+          (item !== "Assistente" || betaFeatures.pulseAssistant) &&
+          item !== "Arquivos",
       ),
-    [debugEnabled],
+    [debugEnabled, betaFeatures.pulseAssistant],
   );
 
   const filteredDebugLog = useMemo(() => {
@@ -4145,6 +4158,16 @@ function App() {
     );
   }
 
+  if (windowLabel === "assistant-overlay") {
+    return (
+      <CrashBoundary onRecover={() => void invoke("assistant_overlay_dismiss").catch(() => undefined)}>
+        <Suspense fallback={null}>
+          <AssistantOverlay />
+        </Suspense>
+      </CrashBoundary>
+    );
+  }
+
   if (windowLabel === "launcher") {
     return (
       <CrashBoundary onRecover={() => void invoke("launcher_hide").catch(() => undefined)}>
@@ -4240,11 +4263,15 @@ function App() {
                 onClick={() => setActiveArea("Recursos Beta")}
               >
                 <span aria-hidden="true" className="beta-mark">β</span>
-                {(betaFeatures.peripheralBattery || betaFeatures.customDock || betaFeatures.pulseRunner) && (
+                {(betaFeatures.peripheralBattery ||
+                  betaFeatures.customDock ||
+                  betaFeatures.pulseRunner ||
+                  betaFeatures.pulseAssistant) && (
                   <small className="beta-nav-count">
                     {Number(betaFeatures.peripheralBattery) +
                       Number(betaFeatures.customDock) +
-                      Number(betaFeatures.pulseRunner)}
+                      Number(betaFeatures.pulseRunner) +
+                      Number(betaFeatures.pulseAssistant)}
                   </small>
                 )}
               </button>
@@ -4850,6 +4877,12 @@ function App() {
               </Suspense>
             )}
 
+            {activeArea === "Assistente" && (
+              <Suspense fallback={<PulseLoading compact />}>
+                <AssistantHub betaConfig={betaFeatures} onBetaConfigChange={setBetaFeatures} />
+              </Suspense>
+            )}
+
             {activeArea === "Recursos Beta" && (
               <Suspense fallback={<PulseLoading compact />}>
                 <BetaHub config={betaFeatures} onConfigChange={setBetaFeatures} />
@@ -5141,6 +5174,12 @@ function App() {
               </div>
             </div>
           </div>
+        )}
+
+        {betaFeatures.pulseAssistant && (
+          <Suspense fallback={null}>
+            <AssistantFab />
+          </Suspense>
         )}
 
         <ToastNotification toast={toast} onDismiss={() => setToast(null)} />

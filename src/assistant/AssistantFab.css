@@ -1,0 +1,148 @@
+/* Botão flutuante do assistente na janela principal. Só tokens --neu-*. */
+
+@property --fab-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes assistant-fab-spin {
+  to {
+    --fab-angle: 360deg;
+  }
+}
+
+@keyframes assistant-fab-ping {
+  0% {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+.assistant-fab-wrap {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.assistant-fab {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised);
+  cursor: pointer;
+  pointer-events: auto;
+  transition:
+    transform 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.assistant-fab:hover {
+  transform: translateY(-2px) scale(1.04);
+  box-shadow: var(--neu-shadow-raised-lg);
+}
+
+.assistant-fab:active {
+  transform: scale(0.96);
+  box-shadow: var(--neu-shadow-raised-sm);
+}
+
+.assistant-fab:focus-visible {
+  outline: none;
+  box-shadow:
+    var(--neu-shadow-raised),
+    var(--neu-shadow-focus);
+}
+
+.assistant-fab-ring {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from var(--fab-angle),
+    var(--neu-accent),
+    var(--neu-signal-secondary),
+    var(--neu-accent-glow),
+    var(--neu-accent)
+  );
+  opacity: 0.85;
+  animation: assistant-fab-spin 6s linear infinite;
+}
+
+.assistant-fab.is-listening .assistant-fab-ring,
+.assistant-fab.is-thinking .assistant-fab-ring,
+.assistant-fab.is-transcribing .assistant-fab-ring {
+  opacity: 1;
+  animation-duration: 1s;
+}
+
+.assistant-fab.is-listening::after {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--neu-accent-glow);
+  content: "";
+  animation: assistant-fab-ping 1.2s ease-out infinite;
+}
+
+.assistant-fab.is-error .assistant-fab-ring {
+  background: var(--neu-danger);
+  animation: none;
+}
+
+.assistant-fab-core {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--neu-surface);
+  color: var(--neu-accent);
+}
+
+.assistant-fab-core .pulse-mark {
+  width: 26px;
+  height: 26px;
+}
+
+.assistant-fab-error {
+  max-width: 280px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-sm);
+  color: var(--neu-danger);
+  font-size: 12.5px;
+  pointer-events: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-fab-ring,
+  .assistant-fab.is-listening::after {
+    animation: none;
+  }
+}
+
+/* O toast do app usa o mesmo canto: sobe acima do botão. */
+.app-shell:has(.assistant-fab-wrap) .pulse-toast {
+  bottom: 96px;
+}

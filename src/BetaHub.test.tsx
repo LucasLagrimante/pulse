@@ -94,7 +94,7 @@ describe("BetaHub", () => {
     fireEvent.click(screen.getByRole("tab", { name }));
   };
 
-  it("organiza os três módulos em abas com estado visível e um painel por vez", async () => {
+  it("organiza os quatro módulos em abas com estado visível e um painel por vez", async () => {
     vi.mocked(invoke).mockImplementation((command: string) => {
       if (command === "get_dock_status") {
         return Promise.resolve({
@@ -117,7 +117,7 @@ describe("BetaHub", () => {
     });
 
     const tabs = screen.getAllByRole("tab");
-    expect(tabs).toHaveLength(3);
+    expect(tabs).toHaveLength(4);
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     expect(tabs[0].textContent).toContain("INATIVO");
     expect(tabs[2].textContent).toContain("ATIVO");

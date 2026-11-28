@@ -7,6 +7,7 @@ import {
   BatteryMedium,
   FlaskConical,
   GripVertical,
+  MessageCircle,
   PanelBottom,
   Pin,
   PinOff,
@@ -66,7 +67,7 @@ function appDisplayNameFromPath(exePath: string): string {
   return file.replace(/\.(exe|lnk)$/i, "") || trimmed;
 }
 
-type BetaTabId = "peripheral" | "dock" | "runner";
+type BetaTabId = "peripheral" | "dock" | "runner" | "assistant";
 
 const BETA_TABS: { id: BetaTabId; label: string; fullLabel: string; Icon: LucideIcon }[] = [
   {
@@ -86,6 +87,12 @@ const BETA_TABS: { id: BetaTabId; label: string; fullLabel: string; Icon: Lucide
     label: "PULSE RUNNER",
     fullLabel: "Pulse Runner (Launcher Rápido)",
     Icon: FlaskConical,
+  },
+  {
+    id: "assistant",
+    label: "ASSISTENTE",
+    fullLabel: "Pulse Assistente (voz + OpenRouter + Obsidian)",
+    Icon: MessageCircle,
   },
 ];
 
@@ -297,7 +304,7 @@ export function BetaHub({
   );
 
   const handleToggleFeature = async (
-    feature: "peripheralBattery" | "customDock" | "pulseRunner" | "pulseRunnerWinKey",
+    feature: "peripheralBattery" | "customDock" | "pulseRunner" | "pulseRunnerWinKey" | "pulseAssistant",
     enabled: boolean,
   ) => {
     setBusyKey(feature);
@@ -315,6 +322,12 @@ export function BetaHub({
           enabled
             ? "Pulse Shell (Barra Superior + Dock) iniciado e área útil reservada."
             : "Pulse Shell encerrado e barra de tarefas nativa do Windows restaurada.",
+        );
+      } else if (feature === "pulseAssistant") {
+        setStatusMessage(
+          enabled
+            ? "Pulse Assistente ativado. Configure voz, modelo e privacidade no módulo Assistente do menu."
+            : "Pulse Assistente desativado: atalho liberado e processo de voz encerrado.",
         );
       } else if (feature === "pulseRunner") {
         setStatusMessage(
@@ -438,6 +451,7 @@ export function BetaHub({
     peripheral: config.peripheralBattery,
     dock: config.customDock,
     runner: config.pulseRunner,
+    assistant: config.pulseAssistant,
   };
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -1141,6 +1155,53 @@ export function BetaHub({
                   Abrir Pulse Arquivos (janela independente)
                 </button>
               </div>
+            </div>
+          </article>
+        </div>
+      )}
+
+      {/* ---------------- Módulo Beta 4: Pulse Assistente ---------------- */}
+      {activeTab === "assistant" && (
+        <div
+          role="tabpanel"
+          id="beta-panel-assistant"
+          aria-labelledby="beta-tab-assistant"
+          className="beta-panel"
+        >
+          <article className="beta-card" aria-labelledby="beta-assistant-title">
+            <header className="beta-card-header">
+              <div className="beta-card-identity">
+                <span className="beta-card-icon">
+                  <MessageCircle size={18} aria-hidden="true" />
+                </span>
+                <div>
+                  <div className="beta-title-row">
+                    <h3 id="beta-assistant-title">Pulse Assistente</h3>
+                    <span className="beta-badge">BETA · WINDOWS</span>
+                  </div>
+                  <p>
+                    Assistente de voz chamado por atalho, sem tirar o foco do jogo ou da janela atual. Pesquisa na
+                    web, abre programas, olha a tela quando você pede e escreve no seu vault do Obsidian. Voz e índice
+                    rodam localmente; o raciocínio usa o OpenRouter com a sua chave e as suas regras de privacidade.
+                  </p>
+                </div>
+              </div>
+              <label className="beta-switch">
+                <input
+                  type="checkbox"
+                  aria-label="Ativar Pulse Assistente"
+                  checked={config.pulseAssistant}
+                  disabled={busyKey === "pulseAssistant"}
+                  onChange={e => void handleToggleFeature("pulseAssistant", e.target.checked)}
+                />
+                <span>{config.pulseAssistant ? "ATIVADO" : "DESATIVADO"}</span>
+              </label>
+            </header>
+            <div className="beta-card-body">
+              <p className="beta-card-note">
+                Desligado, não há processo, atalho nem microfone. Ligado, o módulo <strong>Assistente</strong> aparece no
+                menu para baixar os modelos de voz e escolher o modelo, a privacidade e o orçamento.
+              </p>
             </div>
           </article>
         </div>

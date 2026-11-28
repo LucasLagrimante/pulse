@@ -68,6 +68,7 @@ export type BetaFeaturesConfig = {
   customDock: boolean;
   pulseRunner: boolean;
   pulseRunnerWinKey: boolean;
+  pulseAssistant: boolean;
   dockAutoHide: boolean;
   dockHideNativeTaskbar: boolean;
   dockMagnification: boolean;
@@ -103,6 +104,7 @@ export const DEFAULT_BETA_FEATURES: BetaFeaturesConfig = {
   customDock: false,
   pulseRunner: false,
   pulseRunnerWinKey: true,
+  pulseAssistant: false,
   dockAutoHide: false,
   dockHideNativeTaskbar: false,
   dockMagnification: true,
