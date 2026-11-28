@@ -272,6 +272,216 @@ describe("BetaHub", () => {
     });
   });
 
+  it("allows pinning individual quota windows with provider and duration", async () => {
+    let state: BetaFeaturesConfig = {
+      ...DEFAULT_BETA_FEATURES,
+      customDock: true,
+      dockHideNativeTaskbar: true,
+      topBarQuotaWindows: [],
+    };
+    const onConfigChange = vi.fn((next: BetaFeaturesConfig) => {
+      state = next;
+    });
+
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "get_dock_status") {
+        return Promise.resolve({
+          supported: true,
+          running: true,
+          nativeTaskbarHidden: true,
+          watchdogActive: true,
+          itemCount: 2,
+          engine: "Win32 + Direct2D (Shell)",
+          unavailableReason: null,
+          lastError: null,
+        }) as never;
+      }
+      if (command === "list_dock_candidates") {
+        return Promise.resolve([]) as never;
+      }
+      if (command === "get_subscription_usage") {
+        return Promise.resolve({
+          providers: [
+            {
+              id: "claude",
+              provider: "Claude Code",
+              plan: "Max",
+              status: "available",
+              disabled: false,
+              windows: [
+                {
+                  id: "session",
+                  label: "Sessão",
+                  windowMinutes: 300,
+                  remainingPercent: 65,
+                  resetsAtUnixSeconds: null,
+                  unavailableReason: null,
+                },
+                {
+                  id: "weekly",
+                  label: "Semanal",
+                  windowMinutes: 10080,
+                  remainingPercent: 42,
+                  resetsAtUnixSeconds: null,
+                  unavailableReason: null,
+                },
+              ],
+              creditsRemaining: null,
+            },
+            {
+              id: "opencode-go",
+              provider: "OpenCode Go",
+              plan: "Go · $10/mês",
+              status: "available",
+              disabled: false,
+              windows: [
+                {
+                  id: "rolling-0",
+                  label: "Janela atual (5h)",
+                  windowMinutes: 300,
+                  remainingPercent: 82,
+                  resetsAtUnixSeconds: null,
+                  unavailableReason: null,
+                },
+                {
+                  id: "monthly-2",
+                  label: "Mensal",
+                  windowMinutes: 43200,
+                  remainingPercent: 30,
+                  resetsAtUnixSeconds: null,
+                  unavailableReason: null,
+                },
+              ],
+              creditsRemaining: null,
+            },
+          ],
+        }) as never;
+      }
+      if (command === "update_dock_settings") {
+        const { patch } = args as { patch: Partial<BetaFeaturesConfig> };
+        state = { ...state, ...patch };
+        return Promise.resolve(state) as never;
+      }
+      return Promise.resolve({}) as never;
+    });
+
+    const { rerender } = render(<BetaHub config={state} onConfigChange={onConfigChange} />);
+
+    selectTab(/PULSE SHELL/i);
+    const weekly = await screen.findByRole("button", { name: /Fixar Claude Code · Semanal/i });
+    const session = screen.getByRole("button", { name: /Fixar Claude Code · Sessão/i });
+    expect(session).toHaveTextContent("Sessão (5h) · 65%");
+    expect(weekly).toHaveTextContent("Semanal (7d) · 42%");
+
+    fireEvent.click(weekly);
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
+        patch: {
+          topBarQuotaWindows: ["claude::window::semanal"],
+          topBarQuotaProviders: [],
+        },
+      });
+    });
+
+    rerender(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    fireEvent.click(screen.getByRole("button", { name: /Fixar OpenCode Go · Mensal/i }));
+    await waitFor(() => {
+      expect(invoke).toHaveBeenLastCalledWith("update_dock_settings", {
+        patch: {
+          topBarQuotaWindows: ["claude::window::semanal", "opencode-go::window::mensal"],
+          topBarQuotaProviders: [],
+        },
+      });
+    });
+  });
+
+  it("migrates the legacy provider selection to provider auto on first change", async () => {
+    let state: BetaFeaturesConfig = {
+      ...DEFAULT_BETA_FEATURES,
+      customDock: true,
+      dockHideNativeTaskbar: true,
+      topBarQuotaProviders: ["claude"],
+      topBarQuotaWindows: [],
+    };
+    const onConfigChange = vi.fn((next: BetaFeaturesConfig) => {
+      state = next;
+    });
+
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "get_dock_status") {
+        return Promise.resolve({
+          supported: true,
+          running: true,
+          nativeTaskbarHidden: true,
+          watchdogActive: true,
+          itemCount: 1,
+          engine: "Win32 + Direct2D (Shell)",
+          unavailableReason: null,
+          lastError: null,
+        }) as never;
+      }
+      if (command === "list_dock_candidates") {
+        return Promise.resolve([]) as never;
+      }
+      if (command === "get_subscription_usage") {
+        return Promise.resolve({
+          providers: [
+            {
+              id: "claude",
+              provider: "Claude Code",
+              plan: null,
+              status: "available",
+              disabled: false,
+              windows: [
+                {
+                  id: "session",
+                  label: "Sessão",
+                  windowMinutes: 300,
+                  remainingPercent: 65,
+                  resetsAtUnixSeconds: null,
+                  unavailableReason: null,
+                },
+                {
+                  id: "weekly",
+                  label: "Semanal",
+                  windowMinutes: 10080,
+                  remainingPercent: 42,
+                  resetsAtUnixSeconds: null,
+                  unavailableReason: null,
+                },
+              ],
+              creditsRemaining: null,
+            },
+          ],
+        }) as never;
+      }
+      if (command === "update_dock_settings") {
+        const { patch } = args as { patch: Partial<BetaFeaturesConfig> };
+        state = { ...state, ...patch };
+        return Promise.resolve(state) as never;
+      }
+      return Promise.resolve({}) as never;
+    });
+
+    render(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    selectTab(/PULSE SHELL/i);
+
+    const auto = await screen.findByRole("button", {
+      name: /Fixar a menor cota de Claude Code/i,
+    });
+    expect(auto).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: /Fixar Claude Code · Semanal/i }));
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
+        patch: {
+          topBarQuotaWindows: ["claude::auto", "claude::window::semanal"],
+          topBarQuotaProviders: [],
+        },
+      });
+    });
+  });
+
   it("allows reordering dockPinnedApps", async () => {
     let state: BetaFeaturesConfig = {
       ...DEFAULT_BETA_FEATURES,

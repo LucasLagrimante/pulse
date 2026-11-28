@@ -43,7 +43,8 @@ export const TOP_BAR_WIDGET_CATALOG: {
   {
     id: "quotas",
     label: "Cotas de IA",
-    description: "Ícone exclusivo com a menor cota restante (clique abre popup dedicado).",
+    description:
+      "Janelas de cota escolhidas por provedor (duração e percentual restante; clique abre o popup dedicado).",
   },
   {
     id: "tray",
@@ -77,7 +78,14 @@ export type BetaFeaturesConfig = {
   dockPinnedApps: string[];
   dockUnpinnedOrder?: string[];
   topBarWidgets: TopBarWidgetId[];
+  /** Seleção antiga por provedor inteiro (mantida para retrocompatibilidade). */
   topBarQuotaProviders?: string[];
+  /**
+   * Janelas específicas fixadas na Barra Superior. Formato:
+   * `provedor::window::<rótulo>`, `provedor::auto` (menor cota do provedor)
+   * ou `provedor::credits` (saldo em dólares).
+   */
+  topBarQuotaWindows?: string[];
   topBarPeripheralDevices?: string[];
 };
 
@@ -113,6 +121,7 @@ export const DEFAULT_BETA_FEATURES: BetaFeaturesConfig = {
   dockPinnedApps: [],
   topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock"],
   topBarQuotaProviders: [],
+  topBarQuotaWindows: [],
   topBarPeripheralDevices: [],
 };
 

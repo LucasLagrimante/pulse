@@ -69,7 +69,13 @@ pub struct BetaFeaturesConfig {
     /// `peripherals`, `quotas`, `tray`, `volume`, `clock`).
     pub top_bar_widgets: Vec<String>,
     /// Provedores de Cotas de IA fixados na Barra Superior (vazio = automático: menor cota).
+    /// Mantido para retrocompatibilidade; quando `top_bar_quota_windows` está
+    /// vazio, esta lista ainda define a seleção antiga por provedor inteiro.
     pub top_bar_quota_providers: Vec<String>,
+    /// Janelas específicas de Cotas de IA fixadas na Barra Superior. Formato:
+    /// `provedor::window::<rótulo>`, `provedor::auto` (menor cota do
+    /// provedor) ou `provedor::credits` (saldo em dólares).
+    pub top_bar_quota_windows: Vec<String>,
     /// IDs de dispositivos periféricos fixados na Barra Superior (vazio = automático: menor bateria).
     pub top_bar_peripheral_devices: Vec<String>,
 }
@@ -91,6 +97,7 @@ impl Default for BetaFeaturesConfig {
             dock_unpinned_order: Vec::new(),
             top_bar_widgets: default_top_bar_widgets(),
             top_bar_quota_providers: Vec::new(),
+            top_bar_quota_windows: Vec::new(),
             top_bar_peripheral_devices: Vec::new(),
         }
     }
@@ -184,6 +191,36 @@ impl BetaFeaturesConfig {
         }
         self.top_bar_quota_providers = unique_quotas;
 
+        let mut unique_quota_windows = Vec::new();
+        for raw in self.top_bar_quota_windows {
+            let clean = raw.trim().to_lowercase();
+            if clean.is_empty() || clean.len() > 160 {
+                continue;
+            }
+            let Some((provider, selector)) = clean.split_once("::") else {
+                continue;
+            };
+            if provider.trim().is_empty() || selector.trim().is_empty() {
+                continue;
+            }
+            // Só aceita as três formas conhecidas; chaves antigas ou lixo
+            // não devem ocupar espaço na Barra Superior.
+            if selector != "auto"
+                && selector != "*"
+                && selector != "credits"
+                && !selector.starts_with("window::")
+            {
+                continue;
+            }
+            if !unique_quota_windows.contains(&clean) {
+                unique_quota_windows.push(clean);
+                if unique_quota_windows.len() >= 24 {
+                    break;
+                }
+            }
+        }
+        self.top_bar_quota_windows = unique_quota_windows;
+
         let mut unique_periphs = Vec::new();
         for raw in self.top_bar_peripheral_devices {
             let clean = raw.trim().to_owned();
@@ -211,6 +248,7 @@ pub struct DockSettingsPatch {
     pub dock_unpinned_order: Option<Vec<String>>,
     pub top_bar_widgets: Option<Vec<String>>,
     pub top_bar_quota_providers: Option<Vec<String>>,
+    pub top_bar_quota_windows: Option<Vec<String>>,
     pub top_bar_peripheral_devices: Option<Vec<String>>,
 }
 
@@ -473,6 +511,9 @@ pub async fn update_dock_settings(
         if let Some(quotas) = patch.top_bar_quota_providers {
             config.top_bar_quota_providers = quotas;
         }
+        if let Some(quota_windows) = patch.top_bar_quota_windows {
+            config.top_bar_quota_windows = quota_windows;
+        }
         if let Some(periphs) = patch.top_bar_peripheral_devices {
             config.top_bar_peripheral_devices = periphs;
         }
@@ -546,6 +587,13 @@ mod tests {
                 "invalido".to_owned(),
                 "network".to_owned(),
             ],
+            top_bar_quota_windows: vec![
+                " Claude::window::Semanal ".to_owned(),
+                "claude::window::semanal".to_owned(),
+                "invalido".to_owned(),
+                "opencode-go::auto".to_owned(),
+                "openrouter::credits".to_owned(),
+            ],
             ..BetaFeaturesConfig::default()
         }
         .sanitized();
@@ -569,6 +617,14 @@ mod tests {
                 "network".to_owned(),
                 "tray".to_owned(),
                 "volume".to_owned()
+            ]
+        );
+        assert_eq!(
+            cfg.top_bar_quota_windows,
+            vec![
+                "claude::window::semanal".to_owned(),
+                "opencode-go::auto".to_owned(),
+                "openrouter::credits".to_owned()
             ]
         );
     }
