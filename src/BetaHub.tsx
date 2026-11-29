@@ -7,6 +7,7 @@ import {
   BatteryMedium,
   FlaskConical,
   GripVertical,
+  MessageCircle,
   PanelBottom,
   Pin,
   PinOff,
@@ -27,6 +28,15 @@ import {
   type WinKeyAdminState,
   type WinKeyAdminStatus,
 } from "./betaFeatures";
+import {
+  quotaCreditsKey,
+  quotaProviderAutoKey,
+  quotaWindowKey,
+  quotaWindowOptionLabel,
+  quotaWindowOptionValue,
+  type QuotaSelectionWindow,
+} from "./quotaSelection";
+import { formatUsd, planLabel } from "./subscriptionHelpers";
 import "./BetaHub.css";
 
 export {
@@ -37,6 +47,70 @@ export {
   type DockStatus,
   type TopBarWidgetId,
 } from "./betaFeatures";
+
+type QuotaProviderPayload = {
+  id: string;
+  provider: string;
+  plan?: string | null;
+  status?: string;
+  disabled?: boolean;
+  windows?: QuotaSelectionWindow[];
+  creditsRemaining?: number | null;
+};
+
+type QuotaProviderOption = {
+  id: string;
+  provider: string;
+  plan: string | null;
+  windows: QuotaSelectionWindow[];
+  creditsRemaining: number | null;
+};
+
+function quotaOptionsFromPayload(
+  payload: { providers?: QuotaProviderPayload[] } | null | undefined,
+): QuotaProviderOption[] {
+  const providers = Array.isArray(payload?.providers) ? payload.providers : [];
+  return providers
+    .filter(
+      provider =>
+        provider &&
+        typeof provider.id === "string" &&
+        typeof provider.provider === "string" &&
+        provider.disabled !== true &&
+        provider.status === "available",
+    )
+    .map(provider => ({
+      id: provider.id,
+      provider: provider.provider,
+      plan: typeof provider.plan === "string" ? provider.plan : null,
+      creditsRemaining:
+        typeof provider.creditsRemaining === "number" && Number.isFinite(provider.creditsRemaining)
+          ? provider.creditsRemaining
+          : null,
+      windows: (Array.isArray(provider.windows) ? provider.windows : [])
+        .filter(window => window && (typeof window.id === "string" || typeof window.label === "string"))
+        .map(window => ({
+          id: typeof window.id === "string" ? window.id : "",
+          label: typeof window.label === "string" ? window.label : "",
+          windowMinutes:
+            typeof window.windowMinutes === "number" && Number.isFinite(window.windowMinutes)
+              ? window.windowMinutes
+              : null,
+          remainingPercent:
+            typeof window.remainingPercent === "number" && Number.isFinite(window.remainingPercent)
+              ? window.remainingPercent
+              : null,
+          resetsAtUnixSeconds:
+            typeof window.resetsAtUnixSeconds === "number" &&
+            Number.isFinite(window.resetsAtUnixSeconds)
+              ? window.resetsAtUnixSeconds
+              : null,
+          unavailableReason:
+            typeof window.unavailableReason === "string" ? window.unavailableReason : null,
+        })),
+    }))
+    .filter(provider => provider.windows.length > 0 || provider.creditsRemaining != null);
+}
 
 function reorderItems<T>(items: T[], fromIndex: number, toIndex: number): T[] {
   if (
@@ -66,7 +140,7 @@ function appDisplayNameFromPath(exePath: string): string {
   return file.replace(/\.(exe|lnk)$/i, "") || trimmed;
 }
 
-type BetaTabId = "peripheral" | "dock" | "runner";
+type BetaTabId = "peripheral" | "dock" | "runner" | "assistant";
 
 const BETA_TABS: { id: BetaTabId; label: string; fullLabel: string; Icon: LucideIcon }[] = [
   {
@@ -87,6 +161,12 @@ const BETA_TABS: { id: BetaTabId; label: string; fullLabel: string; Icon: Lucide
     fullLabel: "Pulse Runner (Launcher Rápido)",
     Icon: FlaskConical,
   },
+  {
+    id: "assistant",
+    label: "ASSISTENTE",
+    fullLabel: "Pulse Assistente (voz + OpenRouter + Obsidian)",
+    Icon: MessageCircle,
+  },
 ];
 
 export function BetaHub({
@@ -104,7 +184,7 @@ export function BetaHub({
   const [winKeyAdmin, setWinKeyAdmin] = useState<WinKeyAdminState>("unsupported");
   const [candidates, setCandidates] = useState<DockAppCandidate[]>([]);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
-  const [quotaOptions, setQuotaOptions] = useState<{ id: string; provider: string }[]>([]);
+  const [quotaOptions, setQuotaOptions] = useState<QuotaProviderOption[]>([]);
   const [peripheralOptions, setPeripheralOptions] = useState<{ id: string; name: string }[]>([]);
 
   const [dragWidget, setDragWidget] = useState<TopBarWidgetId | null>(null);
@@ -188,17 +268,13 @@ export function BetaHub({
   useEffect(() => {
     let disposed = false;
     void Promise.resolve(
-      invoke<{ providers?: { id: string; provider: string; disabled?: boolean; status?: string }[] }>(
-        "get_subscription_usage",
-        { forceRefresh: false },
-      ),
+      invoke<{ providers?: QuotaProviderPayload[] }>("get_subscription_usage", {
+        forceRefresh: false,
+      }),
     )
       .then(res => {
-        if (disposed || !res || !Array.isArray(res.providers)) return;
-        const available = res.providers
-          .filter(p => p && p.disabled !== true && p.status === "available")
-          .map(p => ({ id: p.id, provider: p.provider }));
-        setQuotaOptions(available);
+        if (disposed) return;
+        setQuotaOptions(quotaOptionsFromPayload(res));
       })
       .catch(() => undefined);
 
@@ -224,6 +300,29 @@ export function BetaHub({
       disposed = true;
     };
   }, [config.peripheralBattery, config.customDock]);
+
+  // Mantém as janelas disponíveis atualizadas sem exigir reabrir o BetaHub.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    listen<{ providers?: QuotaProviderPayload[] }>(
+      "pulse://subscription-usage-updated",
+      event => {
+        if (!disposed && event.payload) {
+          setQuotaOptions(quotaOptionsFromPayload(event.payload));
+        }
+      },
+    )
+      .then(cleanup => {
+        if (disposed) cleanup();
+        else unlisten = cleanup;
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      if (unlisten) unlisten();
+    };
+  }, []);
 
   useEffect(() => {
     let disposed = false;
@@ -297,7 +396,7 @@ export function BetaHub({
   );
 
   const handleToggleFeature = async (
-    feature: "peripheralBattery" | "customDock" | "pulseRunner" | "pulseRunnerWinKey",
+    feature: "peripheralBattery" | "customDock" | "pulseRunner" | "pulseRunnerWinKey" | "pulseAssistant",
     enabled: boolean,
   ) => {
     setBusyKey(feature);
@@ -315,6 +414,12 @@ export function BetaHub({
           enabled
             ? "Pulse Shell (Barra Superior + Dock) iniciado e área útil reservada."
             : "Pulse Shell encerrado e barra de tarefas nativa do Windows restaurada.",
+        );
+      } else if (feature === "pulseAssistant") {
+        setStatusMessage(
+          enabled
+            ? "Pulse Assistente ativado. Configure voz, modelo e privacidade no módulo Assistente do menu."
+            : "Pulse Assistente desativado: atalho liberado e processo de voz encerrado.",
         );
       } else if (feature === "pulseRunner") {
         setStatusMessage(
@@ -348,6 +453,7 @@ export function BetaHub({
       dockPinnedApps: string[];
       topBarWidgets: TopBarWidgetId[];
       topBarQuotaProviders: string[];
+      topBarQuotaWindows: string[];
       topBarPeripheralDevices: string[];
     }>,
   ) => {
@@ -394,15 +500,27 @@ export function BetaHub({
     await handleDockPatch("reorder:widgets", { topBarWidgets: nextWidgets });
   };
 
-  const selectedQuotaIds = config.topBarQuotaProviders ?? [];
+  // `topBarQuotaWindows` é a seleção granular atual. Quando ele ainda está
+  // vazio, a seleção antiga por provedor é convertida em `provedor::auto`
+  // para aparecer como "Menor cota do provedor" no seletor.
+  const selectedQuotaKeys = useMemo(() => {
+    const configured = config.topBarQuotaWindows ?? [];
+    if (configured.length > 0) return configured;
+    return (config.topBarQuotaProviders ?? []).map(quotaProviderAutoKey);
+  }, [config.topBarQuotaWindows, config.topBarQuotaProviders]);
   const selectedPeripheralIds = config.topBarPeripheralDevices ?? [];
 
-  const handleToggleTopBarQuota = async (providerId: string) => {
-    const exists = selectedQuotaIds.includes(providerId);
+  const handleToggleTopBarQuota = async (key: string) => {
+    const exists = selectedQuotaKeys.includes(key);
     const next = exists
-      ? selectedQuotaIds.filter(id => id !== providerId)
-      : [...selectedQuotaIds, providerId];
-    await handleDockPatch(`topbar-quota:${providerId}`, { topBarQuotaProviders: next });
+      ? selectedQuotaKeys.filter(item => item !== key)
+      : [...selectedQuotaKeys, key];
+    await handleDockPatch(`topbar-quota:${key}`, {
+      topBarQuotaWindows: next,
+      // A partir da primeira escolha granular, a seleção antiga por provedor
+      // deixa de existir para não ressuscitar chips removidos.
+      topBarQuotaProviders: [],
+    });
   };
 
   const handleToggleTopBarPeripheral = async (deviceId: string) => {
@@ -438,6 +556,7 @@ export function BetaHub({
     peripheral: config.peripheralBattery,
     dock: config.customDock,
     runner: config.pulseRunner,
+    assistant: config.pulseAssistant,
   };
 
   const handleTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -828,28 +947,80 @@ export function BetaHub({
                         <div className="beta-subpicker-head">
                           <strong>Cotas de IA fixas na Barra Superior</strong>
                           <span>
-                            {selectedQuotaIds.length === 0
+                            {selectedQuotaKeys.length === 0
                               ? "Automático (menor cota restante)"
-                              : `${selectedQuotaIds.length} selecionada(s)`}
+                              : `${selectedQuotaKeys.length} cota(s) fixada(s)`}
                           </span>
                         </div>
-                        <div className="beta-chip-list">
-                          {quotaOptions.map(q => {
-                            const active = selectedQuotaIds.includes(q.id);
-                            return (
-                              <button
-                                key={q.id}
-                                type="button"
-                                className={`beta-chip-toggle${active ? " is-active" : ""}`}
-                                aria-pressed={active}
-                                disabled={busyKey != null}
-                                onClick={() => void handleToggleTopBarQuota(q.id)}
-                              >
-                                {q.provider}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        <p className="beta-subpicker-hint">
+                          Marque uma ou mais janelas. Cada seleção vira um chip com provedor,
+                          duração da janela e percentual restante.
+                        </p>
+                        {quotaOptions.map(provider => {
+                          const plan = planLabel(provider.plan);
+                          const autoKey = quotaProviderAutoKey(provider.id);
+                          const autoActive = selectedQuotaKeys.includes(autoKey);
+                          return (
+                            <div className="beta-quota-group" key={provider.id}>
+                              <div className="beta-quota-group-head">
+                                <strong>{provider.provider}</strong>
+                                {plan && <span>{plan}</span>}
+                              </div>
+                              <div className="beta-chip-list">
+                                {provider.windows.length > 0 && (
+                                  <button
+                                    type="button"
+                                    className={`beta-chip-toggle${autoActive ? " is-active" : ""}`}
+                                    aria-pressed={autoActive}
+                                    aria-label={`Fixar a menor cota de ${provider.provider} na Barra Superior`}
+                                    title="Mostra a janela com a menor cota restante deste provedor."
+                                    disabled={busyKey != null}
+                                    onClick={() => void handleToggleTopBarQuota(autoKey)}
+                                  >
+                                    Menor cota do provedor
+                                  </button>
+                                )}
+                                {provider.windows.map(window => {
+                                  const key = quotaWindowKey(provider.id, window);
+                                  const active = selectedQuotaKeys.includes(key);
+                                  const value = quotaWindowOptionValue(window);
+                                  return (
+                                    <button
+                                      key={key}
+                                      type="button"
+                                      className={`beta-chip-toggle${active ? " is-active" : ""}`}
+                                      aria-pressed={active}
+                                      aria-label={`Fixar ${provider.provider} · ${window.label} na Barra Superior`}
+                                      title={`${provider.provider} · ${window.label} — ${value}${
+                                        window.unavailableReason ? `\n${window.unavailableReason}` : ""
+                                      }`}
+                                      disabled={busyKey != null}
+                                      onClick={() => void handleToggleTopBarQuota(key)}
+                                    >
+                                      {quotaWindowOptionLabel(window)} · {value}
+                                    </button>
+                                  );
+                                })}
+                                {provider.creditsRemaining != null && (
+                                  <button
+                                    type="button"
+                                    className={`beta-chip-toggle${
+                                      selectedQuotaKeys.includes(quotaCreditsKey(provider.id))
+                                        ? " is-active"
+                                        : ""
+                                    }`}
+                                    aria-pressed={selectedQuotaKeys.includes(quotaCreditsKey(provider.id))}
+                                    aria-label={`Fixar saldo de ${provider.provider} na Barra Superior`}
+                                    disabled={busyKey != null}
+                                    onClick={() => void handleToggleTopBarQuota(quotaCreditsKey(provider.id))}
+                                  >
+                                    Saldo em dólares · {formatUsd(provider.creditsRemaining)}
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
 
@@ -1141,6 +1312,53 @@ export function BetaHub({
                   Abrir Pulse Arquivos (janela independente)
                 </button>
               </div>
+            </div>
+          </article>
+        </div>
+      )}
+
+      {/* ---------------- Módulo Beta 4: Pulse Assistente ---------------- */}
+      {activeTab === "assistant" && (
+        <div
+          role="tabpanel"
+          id="beta-panel-assistant"
+          aria-labelledby="beta-tab-assistant"
+          className="beta-panel"
+        >
+          <article className="beta-card" aria-labelledby="beta-assistant-title">
+            <header className="beta-card-header">
+              <div className="beta-card-identity">
+                <span className="beta-card-icon">
+                  <MessageCircle size={18} aria-hidden="true" />
+                </span>
+                <div>
+                  <div className="beta-title-row">
+                    <h3 id="beta-assistant-title">Pulse Assistente</h3>
+                    <span className="beta-badge">BETA · WINDOWS</span>
+                  </div>
+                  <p>
+                    Assistente de voz chamado por atalho, sem tirar o foco do jogo ou da janela atual. Pesquisa na
+                    web, abre programas, olha a tela quando você pede e escreve no seu vault do Obsidian. Voz e índice
+                    rodam localmente; o raciocínio usa o OpenRouter com a sua chave e as suas regras de privacidade.
+                  </p>
+                </div>
+              </div>
+              <label className="beta-switch">
+                <input
+                  type="checkbox"
+                  aria-label="Ativar Pulse Assistente"
+                  checked={config.pulseAssistant}
+                  disabled={busyKey === "pulseAssistant"}
+                  onChange={e => void handleToggleFeature("pulseAssistant", e.target.checked)}
+                />
+                <span>{config.pulseAssistant ? "ATIVADO" : "DESATIVADO"}</span>
+              </label>
+            </header>
+            <div className="beta-card-body">
+              <p className="beta-card-note">
+                Desligado, não há processo, atalho nem microfone. Ligado, o módulo <strong>Assistente</strong> aparece no
+                menu para baixar os modelos de voz e escolher o modelo, a privacidade e o orçamento.
+              </p>
             </div>
           </article>
         </div>

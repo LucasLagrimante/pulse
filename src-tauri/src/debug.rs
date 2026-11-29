@@ -252,7 +252,9 @@ fn log_store() -> &'static Mutex<Vec<DebugEntry>> {
 }
 
 fn category_for(operation: &str) -> &'static str {
-    if operation.contains("startup") || operation.contains("process") {
+    if operation.starts_with("assistant_") {
+        "assistant"
+    } else if operation.contains("startup") || operation.contains("process") {
         "system_action"
     } else if operation.contains("file") || operation.contains("disk") {
         "storage"
@@ -505,6 +507,7 @@ mod tests {
         assert_eq!(category_for("recent_files"), "storage");
         assert_eq!(category_for("terminate_process"), "system_action");
         assert_eq!(category_for("subscription_usage_claude"), "telemetry");
+        assert_eq!(category_for("assistant_model_download"), "assistant");
     }
 
     #[test]

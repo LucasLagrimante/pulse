@@ -7,7 +7,7 @@
     <title>Pulse — central de observabilidade e diagnóstico para Windows 11 e Linux</title>
     <meta
       name="description"
-      content="Pulse reúne monitoramento de CPU, memória, disco e GPU, atividade por grupo de processos, análise de armazenamento TreeSize, limpeza segura, desinstalação com resíduos, inicialização, serviços, rede e segurança, mixer de áudio e cotas de IA em um aplicativo nativo para Windows 11 e Linux (macOS em breve). Dados 100% locais."
+      content="Pulse reúne monitoramento de CPU, memória, disco e GPU, atividade por grupo de processos, análise de armazenamento TreeSize, explorador de arquivos em Rust, limpeza segura, desinstalação com resíduos, inicialização, serviços, rede e segurança, mixer de áudio, cotas de IA e assistente de IA por voz (beta) em um aplicativo nativo para Windows 11 e Linux (macOS em breve). Dados 100% locais."
     />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
     <meta name="author" content="Lucas Lagrimante" />
@@ -70,14 +70,15 @@
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "Windows 11, Linux",
       "softwareVersion": "1.6.0",
-      "fileSize": "4,2 MB",
+      "fileSize": "12,0 MB",
       "downloadUrl": "https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe",
       "description": "Aplicativo nativo para Windows 11 e Linux (com port para macOS em desenvolvimento) que reúne observabilidade de hardware, atividade de processos, análise de armazenamento TreeSize, limpeza segura, desinstalação com rastreamento de resíduos, inventário de inicialização, serviços e gerenciadores de pacotes, rede e segurança, cotas de IA com histórico SQLite e painel na bandeja com mixer de áudio. Todo o processamento é local.",
       "featureList": [
         "Visão geral de CPU, memória, disco, GPU e processos agrupados no Windows 11 e no Linux",
         "Atividade com consumo de CPU, GPU e RAM por aplicativo, identificação de vmmemWSL no Windows e mapeamento .desktop no Linux",
-        "Telemetria em tempo real com gráficos de barras sólidas em grade fixa, expansão por recurso (CPU por núcleo, RAM, GPU com VRAM DXGI/fan/watts, Rede, Disco I/O e sensores HWiNFO/LHM/hwmon) e seletor de métricas",
+        "Telemetria em tempo real com gráficos vetoriais suaves, expansão por recurso (CPU por núcleo, RAM, GPU com VRAM DXGI/fan/watts, Rede, Disco I/O e sensores HWiNFO/LHM/hwmon) e seletor de métricas",
         "Análise de armazenamento em árvore (TreeSize), treemap e arquivos recentes com proteção de responsividade e integração com terminal de IA (Claude, Antigravity, Codex)",
+        "Explorador de Arquivos nativo em Rust com múltiplas abas, breadcrumbs editáveis, busca acelerada em memória (filtro ext:), pré-visualização leve e exclusão segura para a Lixeira",
         "Limpeza local controlada por categorias seguras em whitelist, com limpeza automática opcional agendada",
         "Desinstalação com tamanho real em disco e varredura conservadora de resíduos (Ponto de Restauração no Windows; apt/Flatpak/Snap + resíduos XDG via pkexec no Linux)",
         "Inventário de inicialização reversível (StartupApproved com impacto em ms no Windows; XDG Autostart e systemd no Linux)",
@@ -85,7 +86,11 @@
         "Segurança com auditoria determinística de acesso remoto e RDP (incluindo porta customizada no Registro, sessões ativas, conexões TCP do kernel e diferenciação de WSLg vs agentes de terceiros)",
         "Rede e segurança com conexões TCP/UDP e portas em escuta por processo e sinais verificáveis de postura, sem rótulos arbitrários de malware",
         "Cotas de assinaturas de IA (Claude Code, OpenAI Codex, Google Antigravity, OpenRouter, OpenCode Go) com histórico de 30 dias em SQLite e chaves no cofre nativo",
-        "Painel rápido na bandeja com até 4 gráficos personalizáveis de qualquer telemetria, mixer de volume por aplicativo (Core Audio no Windows; PipeWire/PulseAudio no Linux) e trilha de auditoria local"
+        "Painel rápido na bandeja com até 4 gráficos personalizáveis de qualquer telemetria, mixer de volume por aplicativo (Core Audio no Windows; PipeWire/PulseAudio no Linux), trilha de auditoria local e ticker bar de RAM própria por camada e PID",
+        "Pulse Assistente (beta, Windows): assistente de IA por voz por atalho, botão flutuante ou nome de chamada, que não rouba o foco, com transcrição ao vivo, conversa contínua, voz e reconhecimento locais, OpenRouter com chave, modelo e privacidade (ZDR) do usuário, busca na web, abertura de apps, controle do próprio Pulse, print da tela sob pedido, vault do Obsidian com índice semântico local e painel de custos",
+        "Pulse Shell estilo macOS (beta, Windows): Barra Superior + Dock em Win32 + Direct2D com widgets e ícones reordenáveis, popups dedicados, painéis ao vivo de CPU/RAM/GPU/Rede, proxy de System Tray e watchdog reversível",
+        "Pulse Runner (beta, Windows): launcher instantâneo em Rust pelo toque isolado na tecla Windows, pausado automaticamente com jogos anti-cheat e suporte opcional sobre janelas elevadas",
+        "Bateria de Periféricos Conectados (beta): leitura local de carga via USB 2.4GHz HID (Logitech HID++ 2.0, HyperX, Razer, SteelSeries, Corsair, DualSense/DS4), Bluetooth/BLE, Xbox XInput e /sys/class/power_supply no Linux"
       ],
       "offers": {
         "@type": "Offer",
@@ -268,8 +273,9 @@
 
           <p class="hero-sub" data-reveal>
             O Pulse substitui sete utilitários isolados — processos, sensores, TreeSize,
-            inicialização, desinstalação, serviços, rede e mixer de áudio — além de
-            monitorar suas assinaturas de IA localmente. Nativo no <strong>Windows 11</strong> e
+            explorador de arquivos, inicialização, desinstalação, serviços, rede e mixer de áudio —
+            além de monitorar suas assinaturas de IA localmente e oferecer o
+            <strong>Pulse Assistente</strong> (IA por voz em beta). Nativo no <strong>Windows 11</strong> e
             no <strong>Linux</strong> (com port para <strong>macOS</strong> em preparação),
             honestidade absoluta em sensores e nenhuma telemetria saindo da sua máquina.
           </p>
@@ -288,11 +294,11 @@
           <p class="hero-meta" data-reveal>
             <span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10A10 10 0 0 0 12 2z M12 6v6l4 2" /></svg>
-              <span data-release-installer-label>Instalador NSIS · 4,2 MB</span> · .deb / AppImage · macOS em breve
+              <span data-release-installer-label>Instalador NSIS · 12,0 MB</span> · .deb / AppImage · macOS em breve
             </span>
             <span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 13h5l3-8 4 14 3-6h5" /></svg>
-              &lt; 80 MB RAM · ~0% CPU em repouso
+              Núcleo Rust ~12 MB · WebView suspenso na bandeja · ~0% CPU em repouso
             </span>
             <span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>
@@ -304,7 +310,7 @@
             </a>
             <span>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17V9 M10 17V5 M16 17v-6 M22 21H2" /></svg>
-              11 módulos + Tray Flyout
+              13 módulos + Tray Flyout &amp; 4 Recursos Beta
             </span>
           </p>
         </div>
@@ -937,16 +943,17 @@
         </div>
       </section>
 
-      <!-- ================= RECURSOS (11 MÓDULOS) ================= -->
+      <!-- ================= RECURSOS (MÓDULOS + BETA) ================= -->
       <section class="section" id="recursos">
         <div class="container">
           <div class="section-head" data-reveal>
             <span class="eyebrow">O que o Pulse faz</span>
-            <h2>Onze módulos, uma única central.</h2>
+            <h2>Tudo do seu sistema, em uma única central.</h2>
             <p class="section-lead">
               Cada módulo substitui uma ferramenta isolada e responde a uma pergunta
               concreta sobre a sua máquina. Nada de painel genérico: a leitura é direta
-              das APIs nativas do Windows 11 e do Linux.
+              das APIs nativas do Windows 11 e do Linux — mais recursos experimentais
+              identificados como <strong>Beta</strong> (opt-in, desligados por padrão).
             </p>
           </div>
 
@@ -983,8 +990,19 @@
                 <span class="feature-badge">TREESIZE · ANTI-DPC</span>
               </div>
               <h3>Análise de armazenamento</h3>
-              <p>Mapa visual Treemap e árvore agregada da ocupação do disco, arquivos recentes e pastas personalizadas em múltiplos volumes ou pontos de montagem, com <code>yield_now</code> para manter o sistema responsivo.</p>
+              <p>Mapa visual Treemap e árvore agregada da ocupação do disco, arquivos recentes e pastas personalizadas em múltiplos volumes ou pontos de montagem, com <code>yield_now</code> para manter o sistema responsivo e diagnóstico opcional via CLI de IA (Claude Code, Antigravity ou Codex).</p>
               <button type="button" class="feature-sim-link" data-open-sim="storage">Ver no simulador ↑</button>
+            </article>
+
+            <article class="feature" data-reveal>
+              <div class="feature-top">
+                <span class="icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6z" /></svg>
+                </span>
+                <span class="feature-badge">EXPLORADOR NATIVO · RUST</span>
+              </div>
+              <h3>Explorador de Arquivos em Rust</h3>
+              <p>Navegação nativa de arquivos integrada ao Pulse (ou em janela independente): múltiplas abas, breadcrumbs editáveis, busca rápida acelerada em memória com filtro <code>ext:</code> e guardrails de I/O, pré-visualização leve, unidades com espaço livre e exclusão segura exclusiva para a Lixeira.</p>
             </article>
 
             <article class="feature" data-reveal>
@@ -1066,7 +1084,7 @@
                 <span class="feature-badge">5 PROVEDORES · SQLITE 30D</span>
               </div>
               <h3>Cotas de assinaturas de IA</h3>
-              <p>Monitore limites de 5h, semanal e mensal, velocidade de consumo com projeção até o reset, alerta de aceleração recente direto na barra e no Tray/Top Bar, destaque de renovação para cotas esgotadas, saldo de créditos e histórico de 30 dias para Claude Code, OpenAI Codex, Google Antigravity, OpenRouter e OpenCode Go.</p>
+              <p>Monitore limites de 5h, semanal e mensal, velocidade de consumo com projeção até o reset, alerta de aceleração recente direto na barra e no Tray/Top Bar, destaque de renovação para cotas esgotadas, saldo de créditos e histórico de 30 dias para Claude Code, OpenAI Codex, Google Antigravity, OpenRouter e OpenCode Go. Na Barra Superior do Pulse Shell você escolhe exatamente quais janelas fixar — por provedor, modelo e duração (5h, 7d, 30d) — podendo manter várias ao mesmo tempo, cada uma com o percentual restante visível.</p>
               <button type="button" class="feature-sim-link" data-open-sim="quotas">Ver no simulador ↑</button>
             </article>
 
@@ -1087,22 +1105,55 @@
                 <span class="icon" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6l-5 6 5 6 M16 6l5 6-5 6" /></svg>
                 </span>
-                <span class="feature-badge">AUDITORIA TRANSPARENTE</span>
+                <span class="feature-badge">AUDITORIA · RAM PRÓPRIA</span>
               </div>
-              <h3>Trilha de auditoria local</h3>
-              <p>Cada operação registra duração em milissegundos, origem da API e resultado em um log estruturado que você pode inspecionar, filtrar ou exportar. Nas falhas, o evento mostra a etapa que quebrou, o erro técnico e o trecho do dado culpado. Com o modo Debug ligado, os eventos também ficam em arquivo local por 7 dias.</p>
+              <h3>Trilha de auditoria e RAM própria</h3>
+              <p>Cada operação registra duração em ms, origem da API e resultado em log estruturado exportável (com modo Debug salvo por 7 dias). No rodapé do app, uma <strong>ticker bar empilhada em 100%</strong> mostra ao vivo quanto de memória privada cada camada do próprio Pulse consome (Núcleo Rust, WebView, Voz local e auxiliares), com expansão por PID e atalho para descarregar modelos da RAM.</p>
               <button type="button" class="feature-sim-link" data-open-sim="debug">Ver no simulador ↑</button>
+            </article>
+
+            <article class="feature feature-highlight" data-reveal>
+              <div class="feature-top">
+                <span class="icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-4 4v-4H4z M8.5 10.5v0.01 M11 9v3 M13.5 8v5 M16 10v1" /></svg>
+                </span>
+                <span class="feature-badge is-beta">BETA · ASSISTENTE DE IA · VOZ LOCAL</span>
+              </div>
+              <h3>Pulse Assistente (IA por voz)</h3>
+              <p>Acione por atalho global, botão flutuante ou nome de chamada treinável (“Pulse”, “Clipper”…) e pergunte em voz alta sem tirar o foco da janela atual — inclusive no meio de um jogo. Reconhecimento de fala (Parakeet Ultra ou Whisper Turbo) e síntese de voz pt-BR (Supertonic 3 ou Kokoro) rodam <strong>localmente</strong> em processo separado com descarregamento automático em idle; o raciocínio usa o <strong>OpenRouter</strong> com a sua chave, o seu modelo e regras de privacidade (ZDR/provedores). Pesquisa na web, abre apps, controla o próprio Pulse, olha a tela só quando você pede, lê/cria notas no <strong>vault do Obsidian</strong> (índice híbrido local) e acompanha custos com orçamento diário/mensal. Opt-in, desligado por padrão (Windows).</p>
             </article>
 
             <article class="feature" data-reveal>
               <div class="feature-top">
                 <span class="icon" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6 M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 17l-5-9V3" /></svg>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M3 8.5h18 M7 17.5h10" /></svg>
                 </span>
-                <span class="feature-badge">BETA · OPT-IN</span>
+                <span class="feature-badge is-beta">BETA · BARRA SUPERIOR + DOCK</span>
               </div>
-              <h3>Recursos Beta (Pulse Shell estilo macOS, Pulse Runner e Periféricos HID)</h3>
-              <p>Módulos experimentais desligados por padrão e sem custo enquanto inativos: leitura local da <strong>bateria de periféricos conectados</strong> com <strong>apelidos personalizados</strong> (USB 2.4GHz HID — Logitech HID++ 2.0, HyperX, Razer, SteelSeries, Corsair, DualSense/DS4 — além de Bluetooth/BLE, controles Xbox e <code>power_supply</code> no Linux), <strong>Explorador de Arquivos independente em Rust</strong> com busca acelerada em memória (abas, preview, filtro <code>ext:</code> e Lixeira), <strong>Pulse Runner</strong> (launcher instantâneo pelo toque isolado na tecla Windows, sem abrir o Menu Iniciar e preservando os atalhos nativos, pausado sozinho enquanto um jogo com anti-cheat estiver aberto, funcionando também sobre janelas abertas como administrador com uma única permissão (tarefa agendada que roda uma cópia protegida em Arquivos de Programas), com apps recentes, arquivos, calculadora e ícones reais dos aplicativos extraídos localmente) e <strong>Pulse Shell estilo macOS em Win32 + Direct2D</strong> com Barra Superior e ícones da Dock (fixados e apps abertos) reordenáveis por arraste com o botão esquerdo e rótulos com o nome oficial do produto (inclusive jogos cujo executável tem nome técnico), popups dedicados (Áudio, Cotas de IA, Calendário/Data e Hora, Periféricos), proxy de System Tray e Dock transparente por pixel com reserva de área útil (<code>SHAppBarMessage</code>) e watchdog reversível. A tecla Windows também revela a Dock, que fica oculta em jogos de tela cheia até você tocar a tecla Windows (inclusive junto do Menu Iniciar nativo) e mantém o menu de contexto estável (fixar, fechar janelas, nova janela).</p>
+              <h3>Pulse Shell estilo macOS</h3>
+              <p>Barra Superior e Dock transparente por pixel nativas em <strong>Win32 + Direct2D</strong> com reserva de área útil (<code>SHAppBarMessage</code>) e watchdog reversível sem encerrar <code>explorer.exe</code>. Widgets e ícones da Dock (fixados e abertos) são reordenáveis por arraste com rótulo do nome oficial dos apps/jogos, proxy de System Tray, popups dedicados (Áudio, Cotas de IA, Calendário, Periféricos) e painéis ao vivo de CPU, RAM, GPU e rede listando os 10 processos que mais consomem cada recurso com ação de encerrar. Opt-in, desligado por padrão (Windows).</p>
+            </article>
+
+            <article class="feature" data-reveal>
+              <div class="feature-top">
+                <span class="icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5 M11 8v6 M8 11h6" /></svg>
+                </span>
+                <span class="feature-badge is-beta">BETA · LAUNCHER · TECLA WINDOWS</span>
+              </div>
+              <h3>Pulse Runner (Launcher Rápido)</h3>
+              <p>Busca instantânea em Rust acionada pelo toque isolado na tecla Windows (sem abrir o Menu Iniciar e preservando <code>Win+E</code>, <code>Win+R</code>, <code>Win+V</code>, <code>Win+L</code>, <code>Win+D</code> e <code>Win+Shift+S</code>) para abrir apps recentes, programas instalados, arquivos, módulos do Pulse e calculadora embutida com ícones reais extraídos localmente. Pausa sozinho quando um jogo com anti-cheat está aberto e funciona sobre janelas elevadas com uma única permissão (tarefa agendada protegida). Opt-in, desligado por padrão (Windows).</p>
+            </article>
+
+            <article class="feature" data-reveal>
+              <div class="feature-top">
+                <span class="icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="16" height="10" rx="2" /><path d="M21 10.5v3 M7 12h4" /></svg>
+                </span>
+                <span class="feature-badge is-beta">BETA · HID 2.4GHZ · BLUETOOTH</span>
+              </div>
+              <h3>Bateria de Periféricos Conectados</h3>
+              <p>Monitora localmente a carga real de mouses, teclados, headsets e controles com apelidos personalizados via USB 2.4GHz HID (Logitech HID++ 2.0, HyperX Wireless, Razer, SteelSeries, Corsair, DualSense/DS4), Bluetooth Classic/BLE, Xbox (XInput) e <code>/sys/class/power_supply</code> no Linux — com resumo opcional no Tray Flyout, na Barra Superior do Pulse Shell e diagnóstico de hardware. Opt-in, desligado por padrão.</p>
             </article>
           </div>
         </div>
@@ -1124,6 +1175,11 @@
                 ou Secret Service no Linux), calcula a velocidade de consumo e se a cota dura até
                 o reset (5h, semanal e mensal) e grava um histórico local de 30 dias para
                 mostrar pico, média e projeção por janela.
+              </p>
+              <p class="section-lead">
+                E, se quiser conversar em vez de ler, o <strong>Pulse Assistente</strong> (beta) responde
+                por voz sem tirar o foco do jogo ou do editor, usando o modelo do OpenRouter que você
+                escolher, com custo de cada pergunta registrado localmente.
               </p>
 
               <div class="provider-pills" aria-label="Provedores de IA suportados">
@@ -1246,6 +1302,15 @@
                     <span>Ao iniciar, o Pulse verifica novas versões no manifesto oficial e atualiza silenciosamente após validar o SHA-256 (com opção para desativar). Cotas de IA consultam direto os endpoints oficiais de cada provedor, e o assistente de armazenamento mostra o comando antes de enviar o resumo ao CLI de IA escolhido.</span>
                   </div>
                 </div>
+                <div class="privacy-point">
+                  <span class="check" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
+                  </span>
+                  <div>
+                    <strong>Pulse Assistente: opt-in e explícito</strong>
+                    <span>Desligado por padrão. Ligado, a sua voz é transcrita no próprio computador e só o texto da pergunta (mais o print da tela, quando você pede, e trechos do vault que o modelo consultar) vai ao OpenRouter, com a sua chave e as suas regras de retenção zero e provedores. Os modelos de voz são baixados uma vez com SHA-256 verificado. O histórico de custos fica local, sem o texto das conversas.</span>
+                  </div>
+                </div>
               </div>
             </div>
 
@@ -1300,7 +1365,7 @@
           <div class="steps">
             <article class="step" data-reveal>
               <h3>Baixe o pacote do seu sistema</h3>
-              <p>No Windows 11, um instalador NSIS compacto (<span data-release-size>4,2 MB</span>) por usuário, sem exigir administrador para abrir (com elevação via UAC só quando você pedir). No Linux, escolha <code>.deb</code> (Ubuntu, Mint, Debian) ou <code>AppImage</code> universal (ações administrativas pedem senha via <code>pkexec</code>).</p>
+              <p>No Windows 11, um instalador NSIS compacto (<span data-release-size>12,0 MB</span>) por usuário, sem exigir administrador para abrir (com elevação via UAC só quando você pedir). No Linux, escolha <code>.deb</code> (Ubuntu, Mint, Debian) ou <code>AppImage</code> universal (ações administrativas pedem senha via <code>pkexec</code>).</p>
             </article>
             <article class="step" data-reveal>
               <h3>Instale ou execute em segundos</h3>
@@ -1326,7 +1391,7 @@
             <article class="req" data-reveal>
               <span class="req-status">Principal</span>
               <h3>Windows 11 x64</h3>
-              <p>Suporte principal (Windows-first). Usa WebView2 já incluso no sistema e APIs Win32, COM, PDH e DXGI. Instalador NSIS de <span data-release-size>4,2 MB</span> e &lt; 80 MB de RAM.</p>
+              <p>Suporte principal (Windows-first). Usa WebView2 já incluso no sistema e APIs Win32, COM, PDH e DXGI. Instalador NSIS de <span data-release-size>12,0 MB</span>. Núcleo Rust em ~12 MB de RAM; interface WebView2 suspensa automaticamente na bandeja (tipicamente 150–450 MB com a janela aberta) e ~0% de CPU em repouso.</p>
             </article>
             <article class="req" data-reveal>
               <span class="req-status is-ok">Disponível</span>
@@ -1425,7 +1490,7 @@
                   <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.5 10.5 4.4v7.1H3z M11.6 4.2 21 2.8v8.7h-9.4z M3 12.5h7.5v7.1L3 18.5z M11.6 12.5H21v8.7l-9.4-1.4z" /></svg>
                   WINDOWS 11 · X64
                 </span>
-                <span data-release-installer-label>Instalador NSIS · 4,2 MB</span>
+                <span data-release-installer-label>Instalador NSIS · 12,0 MB</span>
                 <span data-release-version-label>Versão 1.6.0</span>
                 <span>Gratuito · Sem conta</span>
                 <a href="https://github.com/LucasLagrimante/pulse/releases" rel="noopener">Todas as versões no GitHub</a>
@@ -1434,7 +1499,7 @@
               <div class="checksum-box" aria-label="Checksum SHA-256 do instalador Windows">
                 <div class="checksum-meta">
                   <span>SHA-256 (Pulse-latest-x64-setup.exe)</span>
-                  <code data-release-sha256 data-sha256-value>de9b9cb94e6645de62be4b15e05f1894127a6c6ec3967a214592ce7dc44fc5d1</code>
+                  <code data-release-sha256 data-sha256-value>25f6948ed5984a7842a2cefd5e8528ccca6fa445aa78847ff32afd335e96cffa</code>
                 </div>
                 <button type="button" class="copy-hash-btn" data-copy-sha256>Copiar SHA-256</button>
               </div>

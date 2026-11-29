@@ -1294,6 +1294,17 @@ fn shorten_path_hint(path: &str) -> String {
     trimmed.to_owned()
 }
 
+/// Binário dentro de um pacote MSIX/Store (`Program Files\WindowsApps`). Não
+/// abre executado direto (ex.: o App Paths do Spotify aponta para
+/// `spotify_cli.exe`, que não mostra janela); o app certo vem do
+/// `shell:AppsFolder` pela AppID, e esta entrada não pode ocupar o nome antes.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn is_packaged_app_binary(path: &str) -> bool {
+    path.to_ascii_lowercase()
+        .replace('/', "\\")
+        .contains("\\program files\\windowsapps\\")
+}
+
 fn is_ignored_app_name(name: &str) -> bool {
     let lower = normalize_text(name);
     if lower.is_empty() {
@@ -1529,7 +1540,10 @@ mod windows_scan {
                 continue;
             };
             let cleaned = exe_path.trim().trim_matches('"').to_owned();
-            if cleaned.is_empty() || !Path::new(&cleaned).is_file() {
+            if cleaned.is_empty()
+                || is_packaged_app_binary(&cleaned)
+                || !Path::new(&cleaned).is_file()
+            {
                 continue;
             }
 
@@ -1912,6 +1926,20 @@ fn derive_aliases_from_name(name: &str, exe_hint: Option<&str>) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn packaged_store_binaries_are_not_launch_targets() {
+        assert!(is_packaged_app_binary(
+            r"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.310.2586.0_x64__zpdnekdrzrea0\spotify_cli.exe"
+        ));
+        assert!(!is_packaged_app_binary(
+            r"C:\Users\alguem\AppData\Local\Microsoft\WindowsApps\spotify.exe"
+        ));
+        assert!(!is_packaged_app_binary(
+            r"C:\Program Files\Mozilla Firefox\firefox.exe"
+        ));
+    }
+
     use super::*;
 
     #[test]

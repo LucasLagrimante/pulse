@@ -1,0 +1,586 @@
+//! Pulse Assistente: assistente de voz local com raciocínio no OpenRouter.
+//!
+//! - Voz (VAD, fala→texto, texto→fala) e embeddings rodam **localmente** no
+//!   processo `pulse-assistant-host` (`host.rs`).
+//! - Só o texto do pedido (e o print, quando a fala pede a tela) vai ao
+//!   OpenRouter, com a chave e as regras de privacidade do usuário.
+//! - Custos e uso ficam em SQLite local (`usage_db.rs`), sem texto de conversa.
+//! - Desligado por padrão (flag `pulseAssistant` dos Recursos Beta).
+
+pub mod answer;
+pub mod config;
+pub mod context;
+pub mod host;
+pub mod hotkey;
+pub mod intent;
+pub mod llm;
+pub mod models;
+pub mod openrouter_models;
+pub mod overlay;
+pub mod session;
+pub mod tools;
+pub mod usage_db;
+pub mod vault;
+
+use host::protocol::{Command, ModelPaths};
+use models::ModelKind;
+use serde::Serialize;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager};
+
+static ENABLED: AtomicBool = AtomicBool::new(false);
+static DOWNLOADS: Mutex<Option<HashMap<String, models::DownloadProgress>>> = Mutex::new(None);
+
+pub const DOWNLOAD_EVENT: &str = "pulse://assistant-download";
+
+pub fn is_enabled() -> bool {
+    ENABLED.load(Ordering::Relaxed)
+}
+
+pub fn platform_supported() -> bool {
+    cfg!(windows)
+}
+
+pub(crate) fn openrouter_key() -> Option<String> {
+    crate::subscription_usage::openrouter_key()
+}
+
+fn installed_path(kind: ModelKind, preferred: Option<&str>) -> Option<String> {
+    models::installed_of(kind, preferred).and_then(models::host_path)
+}
+
+/// Comando de configuração do processo de voz com os modelos instalados.
+pub fn host_configure_command() -> Command {
+    let cfg = config::load();
+    Command::Configure {
+        models: ModelPaths {
+            vad: installed_path(ModelKind::Vad, None),
+            asr_dir: installed_path(ModelKind::Stt, Some(&cfg.stt_model)),
+            tts_dir: installed_path(ModelKind::Tts, Some(&cfg.voice)),
+            embed_dir: installed_path(ModelKind::Embed, None),
+        },
+        speech_rate: cfg.speech_rate,
+        // Metade dos núcleos (até 8): o Parakeet de precisão total é pesado.
+        threads: std::thread::available_parallelism()
+            .map(|n| (n.get() / 2).clamp(2, 8) as i32)
+            .unwrap_or(2),
+        voice_sid: cfg.voice_sid,
+        language: cfg.speech_language.clone(),
+        wake_templates: Some(host::wake_templates_path().to_string_lossy().into_owned()),
+    }
+}
+
+/// Fala→texto pronto (VAD + STT instalados e processo de voz disponível).
+pub fn listening_ready() -> bool {
+    host::is_available()
+        && models::installed_of(ModelKind::Vad, None).is_some()
+        && models::installed_of(ModelKind::Stt, None).is_some()
+}
+
+/// Texto→fala pronto.
+pub fn voice_ready() -> bool {
+    host::is_available() && models::installed_of(ModelKind::Tts, None).is_some()
+}
+
+pub fn embeddings_available() -> bool {
+    host::is_available() && models::installed_of(ModelKind::Embed, None).is_some()
+}
+
+pub fn embed_texts(texts: Vec<String>) -> Result<Vec<Vec<f32>>, String> {
+    host::embed(texts)
+}
+
+/// Checagens antes de abrir o microfone.
+pub fn preflight(cfg: &config::AssistantConfig) -> Result<(), String> {
+    if !platform_supported() {
+        return Err("O Pulse Assistente está disponível apenas no Windows por enquanto.".into());
+    }
+    if !host::is_available() {
+        return Err("Componente de voz não encontrado nesta instalação do Pulse.".into());
+    }
+    if !listening_ready() {
+        return Err("Baixe os modelos de voz no Pulse Assistente antes de usar.".into());
+    }
+    if openrouter_key().is_none() {
+        return Err("Configure a chave do OpenRouter no Pulse Assistente.".into());
+    }
+    let budget = usage_db::current_budget(cfg.daily_budget_usd, cfg.monthly_budget_usd)?;
+    if budget.blocked {
+        return Err(budget
+            .message
+            .unwrap_or_else(|| "Orçamento atingido.".into()));
+    }
+    Ok(())
+}
+
+pub fn init(app: AppHandle) {
+    overlay::prepare(&app);
+    let resource_dir = app.path().resource_dir().ok();
+    host::configure(
+        host::locate(resource_dir),
+        std::sync::Arc::new(session::on_host_event),
+    );
+    session::init(app.clone());
+    let enabled = crate::beta_features::load().pulse_assistant;
+    let _ = std::thread::Builder::new()
+        .name("pulse-assistant-start".into())
+        .spawn(move || {
+            // Antes do processo de voz abrir os arquivos (o Windows trava
+            // arquivo em uso): devolve o espaço dos modelos aposentados.
+            models::prune_retired();
+            if enabled {
+                if let Err(e) = apply(true) {
+                    crate::debug::record_failure(
+                        "assistant_start",
+                        0,
+                        crate::debug::Failure::new("Assistente não iniciou").detail(e),
+                    );
+                }
+            }
+        });
+}
+
+/// Liga/desliga: atalho, processo de voz e escuta da palavra de ativação.
+pub fn apply(enabled: bool) -> Result<(), String> {
+    if !enabled {
+        ENABLED.store(false, Ordering::Relaxed);
+        hotkey::unregister();
+        session::interrupt();
+        session::dismiss();
+        host::stop();
+        if let Some(app) = session::app_handle() {
+            overlay::destroy(app);
+        }
+        crate::self_memory::invalidate_cache();
+        return Ok(());
+    }
+    if !platform_supported() {
+        return Err("O Pulse Assistente está disponível apenas no Windows por enquanto.".into());
+    }
+    ENABLED.store(true, Ordering::Relaxed);
+    reconfigure()
+}
+
+/// Reaplica preferências (atalho, modelos, palavra de ativação).
+pub fn reconfigure() -> Result<(), String> {
+    if !is_enabled() {
+        return Ok(());
+    }
+    let cfg = config::load();
+    let hotkey_result = hotkey::register(&cfg.hotkey, || {
+        std::thread::spawn(session::on_hotkey);
+    });
+    if host::is_running() {
+        host::send_if_running(&host_configure_command());
+    }
+    if session::calibrating() {
+        // Treino do nome em andamento: a escuta contínua fica pausada até o
+        // fim da gravação (o guard do treino a restaura). Reativar aqui faria
+        // o "Pulse" da gravação acionar o assistente.
+    } else if cfg.wake_word && listening_ready() {
+        host::send(&Command::SetWakeListening { enabled: true })?;
+    } else {
+        host::send_if_running(&Command::SetWakeListening { enabled: false });
+    }
+    hotkey_result
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssistantStatus {
+    pub enabled: bool,
+    pub platform_supported: bool,
+    pub host_available: bool,
+    pub host_running: bool,
+    pub host_error: Option<String>,
+    pub key_configured: bool,
+    pub brave_configured: bool,
+    pub listening_ready: bool,
+    pub voice_ready: bool,
+    pub hotkey_label: String,
+    pub config: config::AssistantConfig,
+    pub models: Vec<models::ModelStatus>,
+    pub downloads: Vec<models::DownloadProgress>,
+    pub vault: vault::VaultStatus,
+    pub budget: Option<usage_db::BudgetState>,
+}
+
+fn status() -> AssistantStatus {
+    let cfg = config::load();
+    AssistantStatus {
+        enabled: is_enabled(),
+        platform_supported: platform_supported(),
+        host_available: host::is_available(),
+        host_running: host::is_running(),
+        host_error: host::last_error(),
+        key_configured: openrouter_key().is_some(),
+        brave_configured: tools::web::brave_key().is_some(),
+        listening_ready: listening_ready(),
+        voice_ready: voice_ready(),
+        hotkey_label: hotkey::label(&cfg.hotkey),
+        models: models::statuses(),
+        downloads: DOWNLOADS
+            .lock()
+            .ok()
+            .and_then(|d| d.as_ref().map(|m| m.values().cloned().collect()))
+            .unwrap_or_default(),
+        vault: vault::status(),
+        budget: usage_db::current_budget(cfg.daily_budget_usd, cfg.monthly_budget_usd).ok(),
+        config: cfg,
+    }
+}
+
+#[tauri::command]
+pub async fn assistant_get_status() -> Result<AssistantStatus, String> {
+    tauri::async_runtime::spawn_blocking(status)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn assistant_save_config(
+    config: config::AssistantConfig,
+) -> Result<AssistantStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let previous = config::load();
+        let saved = config::save(config)?;
+        if saved.vault.path != previous.vault.path {
+            vault::reset();
+        }
+        // Impressões acústicas acompanham a lista do treino: apagar uma
+        // gravação (ou trocar o nome) apaga o vetor correspondente. O áudio
+        // nunca foi gravado.
+        if saved.wake_name != previous.wake_name || saved.wake_samples != previous.wake_samples {
+            let path = host::wake_templates_path();
+            if saved.wake_name != previous.wake_name {
+                let _ = host::voiceprint::clear(&path);
+            } else {
+                let ids: Vec<String> = saved
+                    .wake_samples
+                    .iter()
+                    .filter_map(|s| s.id.clone())
+                    .collect();
+                let _ = host::voiceprint::retain(&path, &ids);
+            }
+            host::send_if_running(&Command::SetWakeTemplates {
+                path: Some(path.to_string_lossy().into_owned()),
+            });
+        }
+        let result = reconfigure();
+        crate::debug::record_result(
+            "assistant_save_config",
+            0,
+            &result,
+            "Preferências salvas, mas não aplicadas",
+        );
+        result?;
+        Ok(status())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn assistant_download_model(
+    app: AppHandle,
+    id: String,
+) -> Result<AssistantStatus, String> {
+    let spec = models::find(&id).ok_or("Modelo desconhecido.")?;
+    {
+        let mut d = DOWNLOADS.lock().map_err(|_| "estado indisponível")?;
+        let map = d.get_or_insert_with(HashMap::new);
+        if map.contains_key(&id) {
+            return Err("Esse modelo já está sendo baixado.".into());
+        }
+        map.insert(
+            id.clone(),
+            models::DownloadProgress {
+                id: id.clone(),
+                downloaded: 0,
+                total: spec.total_bytes(),
+                stage: "download".into(),
+            },
+        );
+    }
+    let app2 = app.clone();
+    let started = std::time::Instant::now();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        let mut last_emit = std::time::Instant::now();
+        models::install(spec, &mut |p| {
+            if last_emit.elapsed().as_millis() >= 250 || p.stage != "download" {
+                last_emit = std::time::Instant::now();
+                if let Ok(mut d) = DOWNLOADS.lock() {
+                    if let Some(map) = d.as_mut() {
+                        map.insert(p.id.clone(), p.clone());
+                    }
+                }
+                let _ = app2.emit(DOWNLOAD_EVENT, &p);
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    if let Ok(mut d) = DOWNLOADS.lock() {
+        if let Some(map) = d.as_mut() {
+            map.remove(&id);
+        }
+    }
+    crate::debug::record_result(
+        "assistant_model_download",
+        started.elapsed().as_millis(),
+        &result,
+        "Download do modelo do assistente falhou",
+    );
+    result?;
+    let _ = tauri::async_runtime::spawn_blocking(reconfigure).await;
+    let _ = app.emit(
+        DOWNLOAD_EVENT,
+        serde_json::json!({ "id": id, "stage": "done" }),
+    );
+    assistant_get_status().await
+}
+
+#[tauri::command]
+pub async fn assistant_remove_model(id: String) -> Result<AssistantStatus, String> {
+    let spec = models::find(&id).ok_or("Modelo desconhecido.")?;
+    tauri::async_runtime::spawn_blocking(move || {
+        host::send_if_running(&Command::Unload);
+        models::remove(spec)?;
+        let _ = reconfigure();
+        Ok(status())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelCatalog {
+    pub models: Vec<openrouter_models::ModelInfo>,
+    pub suggestions: Vec<openrouter_models::ModelInfo>,
+}
+
+#[tauri::command]
+pub async fn assistant_list_models() -> Result<ModelCatalog, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let models = openrouter_models::fetch_models()?;
+        let now = chrono::Utc::now().timestamp();
+        Ok(ModelCatalog {
+            suggestions: openrouter_models::suggestions(&models, now, 5),
+            models,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn assistant_usage_summary() -> Result<usage_db::UsageSummary, String> {
+    tauri::async_runtime::spawn_blocking(usage_db::summary)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn assistant_detect_vaults() -> Result<Vec<vault::detect::DetectedVault>, String> {
+    tauri::async_runtime::spawn_blocking(vault::detect::detect)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn assistant_vault_reindex() -> Result<vault::index::IndexReport, String> {
+    let started = std::time::Instant::now();
+    let result = tauri::async_runtime::spawn_blocking(|| {
+        let embed: &dyn Fn(Vec<String>) -> Result<Vec<Vec<f32>>, String> = &embed_texts;
+        vault::sync(embeddings_available().then_some(embed))
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    crate::debug::record_result(
+        "assistant_vault_index",
+        started.elapsed().as_millis(),
+        &result,
+        "Indexação do vault falhou",
+    );
+    result
+}
+
+#[tauri::command]
+pub async fn assistant_vault_open_note(app: AppHandle, path: String) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let abs = tauri::async_runtime::spawn_blocking(move || vault::absolute(&path))
+        .await
+        .map_err(|e| e.to_string())??;
+    let raw = abs.to_string_lossy().trim_start_matches(r"\\?\").to_owned();
+    let encoded: String = raw
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                (b as char).to_string()
+            }
+            _ => format!("%{b:02X}"),
+        })
+        .collect();
+    app.opener()
+        .open_url(format!("obsidian://open?path={encoded}"), None::<&str>)
+        .map_err(|e| format!("Não foi possível abrir no Obsidian: {e}"))
+}
+
+#[tauri::command]
+pub async fn assistant_set_brave_key(key: String) -> Result<(), String> {
+    let key = key.trim().to_owned();
+    if key.len() < 16 || key.contains(char::is_whitespace) {
+        return Err("Chave da Brave Search inválida.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        keyring::Entry::new(tools::web::BRAVE_SERVICE, tools::web::BRAVE_ACCOUNT)
+            .and_then(|e| e.set_password(&key))
+            .map_err(|_| "Não foi possível salvar a chave no cofre do sistema.".to_owned())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn assistant_clear_brave_key() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        match keyring::Entry::new(tools::web::BRAVE_SERVICE, tools::web::BRAVE_ACCOUNT)
+            .and_then(|e| e.delete_credential())
+        {
+            Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+            Err(_) => Err("Não foi possível remover a chave.".to_owned()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn assistant_overlay_resize(width: f64, height: f64, pill: Option<bool>) {
+    if width.is_finite() && height.is_finite() {
+        overlay::set_pill(pill.unwrap_or(false));
+        session::resize_overlay(width, height);
+    }
+}
+
+#[tauri::command]
+pub fn assistant_overlay_dismiss() {
+    session::dismiss();
+}
+
+/// Botão flutuante do app: mesmo efeito do atalho global (ouvir, cancelar
+/// ou interromper a fala).
+#[tauri::command]
+pub async fn assistant_toggle_listening() -> Result<(), String> {
+    if !is_enabled() {
+        return Err("Ative o Pulse Assistente primeiro.".into());
+    }
+    tauri::async_runtime::spawn_blocking(session::on_hotkey)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Treino do nome: grava uma fala curta e devolve o que o modelo entendeu.
+#[tauri::command]
+pub async fn assistant_calibrate_wake() -> Result<session::WakeTake, String> {
+    if !is_enabled() {
+        return Err("Ative o Pulse Assistente primeiro.".into());
+    }
+    tauri::async_runtime::spawn_blocking(session::calibrate_wake_take)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Cancela a gravação do treino do nome (botão ou tela fechada).
+#[tauri::command]
+pub fn assistant_calibrate_cancel() {
+    session::cancel_calibration();
+}
+
+/// Histórico completo das trocas desta execução (só em memória).
+#[tauri::command]
+pub fn assistant_history() -> Vec<session::LogEntry> {
+    session::history()
+}
+
+/// Apaga o histórico desta execução.
+#[tauri::command]
+pub fn assistant_clear_history() {
+    session::clear_history();
+}
+
+/// Esquece a conversa em andamento (botão "Nova conversa").
+#[tauri::command]
+pub fn assistant_new_conversation() {
+    session::new_conversation();
+}
+
+#[tauri::command]
+pub fn assistant_overlay_state() -> session::OverlayState {
+    session::current_state()
+}
+
+#[tauri::command]
+pub async fn assistant_ask_text(text: String) -> Result<(), String> {
+    let text = text.trim().to_owned();
+    if text.is_empty() {
+        return Err("Digite uma pergunta.".into());
+    }
+    if !is_enabled() {
+        return Err("Ative o Pulse Assistente primeiro.".into());
+    }
+    session::ask_text(text.chars().take(2_000).collect());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn assistant_test_voice() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        if !voice_ready() {
+            return Err("Baixe uma voz local primeiro.".to_owned());
+        }
+        host::send(&Command::Speak {
+            id: host::next_id(),
+            text: "Olá! Eu sou o Pulse. Minha voz roda direto no seu computador.".into(),
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+pub fn wake_word_active() -> bool {
+    is_enabled() && config::load().wake_word && listening_ready()
+}
+
+/// Libera memória dos modelos locais de voz e embeddings.
+/// Sem escuta contínua ("Pulse"), encerra o processo `pulse-assistant-host`
+/// para devolver 100% da RAM ao SO (sobe de novo automaticamente sob demanda).
+/// Com escuta contínua ativa, descarrega ASR/TTS/embeddings e mantém só o VAD.
+pub fn release_memory() -> bool {
+    let was_running = host::is_running();
+    if wake_word_active() {
+        host::send_if_running(&Command::Unload);
+    } else if was_running {
+        host::stop();
+    }
+    vault::release_idle();
+    crate::self_memory::trim_working_set();
+    crate::self_memory::invalidate_cache();
+    was_running
+}
+
+#[tauri::command]
+pub async fn assistant_unload_memory() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(release_memory)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Encerramento do app.
+pub fn shutdown() {
+    hotkey::unregister();
+    host::stop();
+}

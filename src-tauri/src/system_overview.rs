@@ -248,6 +248,13 @@ fn attach_process_icons(processes: &mut [TopProcess]) {
     }
 }
 
+/// Completa identidade e ícone de um recorte pequeno (ex.: painel por recurso)
+/// sem rodar a varredura de ícones em todos os processos do sistema.
+pub(crate) fn enrich_processes(processes: &mut [TopProcess]) {
+    crate::process_identity::enrich(processes);
+    attach_process_icons(processes);
+}
+
 fn member_ids(process: &TopProcess) -> Vec<u32> {
     if process.process_ids.is_empty() {
         vec![process.id]
@@ -718,11 +725,17 @@ fn terminate_process_sync(id: u32) -> Result<(), String> {
         return Err("O Pulse não pode encerrar este processo.".to_owned());
     }
 
-    let process = get_system_overview_sync()?
-        .top_processes
-        .into_iter()
-        .find(|process| process.id == id)
-        .ok_or_else(|| "O processo não pertence mais à coleta atual.".to_owned())?;
+    // O painel por recurso mostra processos que podem não estar entre os 25
+    // maiores em memória do panorama. Consulta primeiro a coleta recente do
+    // próprio painel e só então a coleta completa (que é mais cara).
+    let process = match crate::resource_usage::find_group(id) {
+        Some(process) => process,
+        None => get_system_overview_sync()?
+            .top_processes
+            .into_iter()
+            .find(|process| process.id == id)
+            .ok_or_else(|| "O processo não pertence mais à coleta atual.".to_owned())?,
+    };
     let process_ids = if process.process_ids.is_empty() {
         vec![process.id]
     } else {
@@ -794,6 +807,7 @@ fn terminate_process_sync(id: u32) -> Result<(), String> {
         if let Ok(mut guard) = CACHE.lock() {
             *guard = None;
         }
+        crate::resource_usage::invalidate();
         Ok(())
     }
 
@@ -804,6 +818,7 @@ fn terminate_process_sync(id: u32) -> Result<(), String> {
         if let Ok(mut guard) = CACHE.lock() {
             *guard = None;
         }
+        crate::resource_usage::invalidate();
         Ok(())
     }
 

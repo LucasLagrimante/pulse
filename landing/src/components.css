@@ -1021,6 +1021,15 @@
   font-weight: 700;
 }
 
+/* Selo de recurso Beta (opt-in): destaca sem quebrar o contraste claro/escuro. */
+.feature-badge.is-beta {
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 700;
+  box-shadow: none;
+  border: 1px solid var(--divider);
+}
+
 /* ---------- Seção: Provedores de IA & Histórico SQLite ---------- */
 
 .ai-showcase {

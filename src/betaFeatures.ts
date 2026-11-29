@@ -18,22 +18,22 @@ export const TOP_BAR_WIDGET_CATALOG: {
   {
     id: "cpu",
     label: "CPU",
-    description: "Uso total de processador em tempo real.",
+    description: "Uso total de processador em tempo real. Clique abre os apps que mais consomem CPU; duplo clique abre Desempenho.",
   },
   {
     id: "ram",
     label: "RAM",
-    description: "Percentual de memória RAM em uso.",
+    description: "Percentual de memória RAM em uso. Clique abre os apps que mais consomem memória; duplo clique abre Desempenho.",
   },
   {
     id: "gpu",
     label: "GPU",
-    description: "Uso de GPU e temperatura quando suportado pelo driver.",
+    description: "Uso de GPU e temperatura quando suportado pelo driver. Clique abre os apps que mais consomem GPU; duplo clique abre Desempenho.",
   },
   {
     id: "network",
     label: "Rede",
-    description: "Taxa agregada de download e upload das interfaces ativas.",
+    description: "Taxa agregada de download e upload das interfaces ativas. Clique abre os apps com mais conexões; duplo clique abre Desempenho.",
   },
   {
     id: "peripherals",
@@ -43,7 +43,8 @@ export const TOP_BAR_WIDGET_CATALOG: {
   {
     id: "quotas",
     label: "Cotas de IA",
-    description: "Ícone exclusivo com a menor cota restante (clique abre popup dedicado).",
+    description:
+      "Janelas de cota escolhidas por provedor (duração e percentual restante; clique abre o popup dedicado).",
   },
   {
     id: "tray",
@@ -68,6 +69,7 @@ export type BetaFeaturesConfig = {
   customDock: boolean;
   pulseRunner: boolean;
   pulseRunnerWinKey: boolean;
+  pulseAssistant: boolean;
   dockAutoHide: boolean;
   dockHideNativeTaskbar: boolean;
   dockMagnification: boolean;
@@ -76,7 +78,14 @@ export type BetaFeaturesConfig = {
   dockPinnedApps: string[];
   dockUnpinnedOrder?: string[];
   topBarWidgets: TopBarWidgetId[];
+  /** Seleção antiga por provedor inteiro (mantida para retrocompatibilidade). */
   topBarQuotaProviders?: string[];
+  /**
+   * Janelas específicas fixadas na Barra Superior. Formato:
+   * `provedor::window::<rótulo>`, `provedor::auto` (menor cota do provedor)
+   * ou `provedor::credits` (saldo em dólares).
+   */
+  topBarQuotaWindows?: string[];
   topBarPeripheralDevices?: string[];
 };
 
@@ -103,6 +112,7 @@ export const DEFAULT_BETA_FEATURES: BetaFeaturesConfig = {
   customDock: false,
   pulseRunner: false,
   pulseRunnerWinKey: true,
+  pulseAssistant: false,
   dockAutoHide: false,
   dockHideNativeTaskbar: false,
   dockMagnification: true,
@@ -111,6 +121,7 @@ export const DEFAULT_BETA_FEATURES: BetaFeaturesConfig = {
   dockPinnedApps: [],
   topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock"],
   topBarQuotaProviders: [],
+  topBarQuotaWindows: [],
   topBarPeripheralDevices: [],
 };
 

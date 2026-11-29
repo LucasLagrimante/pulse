@@ -11,9 +11,9 @@
     "filename": "Pulse-latest-x64-setup.exe",
     "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe",
     "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.6.0/Pulse_1.6.0_x64-setup.exe",
-    "sizeBytes": 4454876,
-    "sizeFormatted": "4,2 MB",
-    "sha256": "de9b9cb94e6645de62be4b15e05f1894127a6c6ec3967a214592ce7dc44fc5d1"
+    "sizeBytes": 12541826,
+    "sizeFormatted": "12,0 MB",
+    "sha256": "25f6948ed5984a7842a2cefd5e8528ccca6fa445aa78847ff32afd335e96cffa"
   },
   "linux": {
     "deb": {
@@ -44,5 +44,5 @@
       "sha256": "2622af6686de8e3c779785ec6f4f67ab1648d98e61e2205728489300042f5339"
     }
   },
-  "updatedAt": "2026-11-27"
+  "updatedAt": "2026-11-29"
 }

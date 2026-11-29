@@ -1,0 +1,384 @@
+//! Janela `assistant-overlay`: orbe e cartão no canto inferior direito,
+//! por cima de tudo e **sem tirar o foco** da janela ativa (ex.: um jogo).
+//!
+//! - estilos `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST`;
+//! - subclasse devolvendo `MA_NOACTIVATE` em `WM_MOUSEACTIVATE`;
+//! - exibição com `SW_SHOWNOACTIVATE` + `SWP_NOACTIVATE` (nunca `set_focus`);
+//! - `WDA_EXCLUDEFROMCAPTURE`: o próprio overlay não aparece no print;
+//! - a janela tem o tamanho exato do painel e **não** alterna "clique
+//!   atravessa": `set_ignore_cursor_events` faz o tao reescrever o estilo
+//!   estendido, a janela perde o topo por um instante e pisca/afunda ao passar
+//!   o mouse. Clicar nela não ativa nada (NOACTIVATE), então não há o que
+//!   atravessar.
+//!
+//! Em jogo de tela cheia **exclusiva** nenhuma janela aparece por cima: aí o
+//! assistente responde só por voz (`exclusive_fullscreen_active`).
+
+use tauri::{AppHandle, Manager, WebviewWindow};
+
+pub const LABEL: &str = "assistant-overlay";
+
+/// Formato atual: pílula (ouvindo/pensando) ou cartão.
+static PILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Define o formato antes do próximo `show` (o frontend informa).
+pub fn set_pill(pill: bool) {
+    if PILL.swap(pill, std::sync::atomic::Ordering::Relaxed) != pill {
+        // Força reaplicar a forma no próximo show.
+        #[cfg(windows)]
+        {
+            *LAST_RECT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+}
+
+/// Último tamanho lógico pedido (para reposicionar quando a Dock aparece).
+static LAST_SIZE: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new((420.0, 104.0));
+
+/// Último retângulo físico aplicado (x, y, largura, altura).
+#[cfg(windows)]
+static LAST_RECT: std::sync::Mutex<Option<(i32, i32, i32, i32)>> = std::sync::Mutex::new(None);
+/// Distância da borda direita e da base (px lógicos): longe da quina.
+const MARGIN_X: f64 = 32.0;
+const MARGIN_Y: f64 = 40.0;
+
+fn window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(LABEL)
+}
+
+/// Cria a janela `assistant-overlay` sob demanda na primeira exibição para
+/// economizar um processo WebView2 inteiro enquanto o assistente não é usado.
+fn ensure_window(app: &AppHandle) -> Option<WebviewWindow> {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        return Some(w);
+    }
+    let w =
+        tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("index.html".into()))
+            .title("Pulse Assistente")
+            .inner_size(64.0, 64.0)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .visible(false)
+            .focused(false)
+            .shadow(false)
+            .build()
+            .ok()?;
+    prepare_window(&w);
+    Some(w)
+}
+
+fn prepare_window(w: &WebviewWindow) {
+    let _ = w.set_ignore_cursor_events(false);
+    #[cfg(windows)]
+    if let Some(h) = hwnd_of(w) {
+        win::prepare(h);
+    }
+    crate::window_shape::apply_rounded(w, 18.0);
+}
+
+#[cfg(windows)]
+mod win {
+    use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO,
+        MONITOR_DEFAULTTOPRIMARY,
+    };
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows::Win32::UI::Shell::{
+        DefSubclassProc, SHQueryUserNotificationState, SetWindowSubclass,
+        QUNS_RUNNING_D3D_FULL_SCREEN,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetWindowLongPtrW, SetWindowDisplayAffinity, SetWindowLongPtrW,
+        SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE,
+        WM_MOUSEACTIVATE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    };
+
+    unsafe extern "system" fn subclass_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if msg == WM_MOUSEACTIVATE {
+            return LRESULT(MA_NOACTIVATE as isize);
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
+
+    /// Reaplica os estilos sem foco (o tao recalcula o estilo estendido ao
+    /// alternar o clique atravessando a janela).
+    pub fn apply_styles(hwnd: HWND) {
+        unsafe {
+            let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+            let new = (ex | WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0)
+                & !WS_EX_APPWINDOW.0;
+            if new != ex {
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new as isize);
+            }
+        }
+    }
+
+    pub fn prepare(hwnd: HWND) {
+        apply_styles(hwnd);
+        unsafe {
+            let _ = SetWindowSubclass(hwnd, Some(subclass_proc), 0x5055, 0);
+            // Windows 10 2004+; em versões antigas falha sem efeito colateral.
+            let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        }
+    }
+
+    /// Área útil (física) e escala do monitor da janela em primeiro plano.
+    pub fn target_work_area() -> (RECT, f64) {
+        unsafe {
+            let fg = GetForegroundWindow();
+            let monitor: HMONITOR = if fg.is_invalid() {
+                MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY)
+            } else {
+                MonitorFromWindow(fg, MONITOR_DEFAULTTOPRIMARY)
+            };
+            let mut info = MONITORINFO {
+                cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            let _ = GetMonitorInfoW(monitor, &mut info);
+            let (mut dx, mut dy) = (96u32, 96u32);
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
+            (info.rcWork, dx as f64 / 96.0)
+        }
+    }
+
+    pub fn place(hwnd: HWND, x: i32, y: i32, w: i32, h: i32, show: bool) {
+        unsafe {
+            let mut flags = SWP_NOACTIVATE;
+            if show {
+                flags |= SWP_SHOWWINDOW;
+            }
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), x, y, w, h, flags);
+            if show {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+        }
+    }
+
+    pub fn reassert_topmost(hwnd: HWND) {
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE,
+            );
+        }
+    }
+
+    pub fn set_pill_region(hwnd: HWND, w: i32, h: i32) {
+        use windows::Win32::Graphics::Gdi::{CreateRoundRectRgn, SetWindowRgn};
+        unsafe {
+            let region = CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h);
+            if !region.is_invalid() {
+                // SetWindowRgn assume a posse da região.
+                let _ = SetWindowRgn(hwnd, Some(region), true);
+            }
+        }
+    }
+
+    /// Pílula: a região já dá a forma, então o DWM não pode desenhar a
+    /// própria borda/canto do retângulo (aparecia um fio solto em volta, com
+    /// um vão transparente). Cartão: volta ao canto e à borda do sistema.
+    pub fn set_dwm_frame(hwnd: HWND, pill: bool) {
+        use windows::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE,
+            DWMWCP_DONOTROUND, DWMWCP_ROUND,
+        };
+        // DWMWA_COLOR_NONE / DWMWA_COLOR_DEFAULT.
+        let border: u32 = if pill { 0xFFFF_FFFE } else { 0xFFFF_FFFF };
+        let corner = if pill {
+            DWMWCP_DONOTROUND
+        } else {
+            DWMWCP_ROUND
+        };
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_BORDER_COLOR,
+                std::ptr::from_ref(&border).cast(),
+                std::mem::size_of_val(&border) as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_WINDOW_CORNER_PREFERENCE,
+                std::ptr::from_ref(&corner).cast(),
+                std::mem::size_of_val(&corner) as u32,
+            );
+        }
+    }
+
+    pub fn clear_region(hwnd: HWND) {
+        use windows::Win32::Graphics::Gdi::SetWindowRgn;
+        unsafe {
+            let _ = SetWindowRgn(hwnd, None, true);
+        }
+    }
+
+    pub fn hide(hwnd: HWND) {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+
+    pub fn foreground() -> isize {
+        unsafe { GetForegroundWindow().0 as isize }
+    }
+
+    pub fn exclusive_fullscreen() -> bool {
+        unsafe {
+            SHQueryUserNotificationState()
+                .map(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN)
+                .unwrap_or(false)
+        }
+    }
+}
+
+#[cfg(windows)]
+fn hwnd_of(w: &WebviewWindow) -> Option<windows::Win32::Foundation::HWND> {
+    w.hwnd().ok().map(|h| windows::Win32::Foundation::HWND(h.0))
+}
+
+/// Aplica os estilos sem foco (no setup, se a janela já existir).
+pub fn prepare(app: &AppHandle) {
+    let Some(w) = window(app) else { return };
+    prepare_window(&w);
+}
+
+/// Destrói a janela do overlay quando o assistente é desligado ou após longa
+/// ociosidade, liberando o processo WebView2 da memória.
+pub fn destroy(app: &AppHandle) {
+    if let Some(w) = window(app) {
+        let _ = w.destroy();
+    }
+    #[cfg(windows)]
+    {
+        *LAST_RECT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+
+/// Jogo em tela cheia exclusiva: nenhuma janela consegue ficar por cima.
+pub fn exclusive_fullscreen_active() -> bool {
+    #[cfg(windows)]
+    {
+        win::exclusive_fullscreen()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+/// Posiciona no canto inferior direito com o tamanho lógico pedido e mostra
+/// sem ativar. Devolve `true` se o foreground continuou o mesmo.
+pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
+    let Some(w) = ensure_window(app) else {
+        return true;
+    };
+    *LAST_SIZE.lock().unwrap_or_else(|e| e.into_inner()) = (width, height);
+    #[cfg(windows)]
+    {
+        let Some(h) = hwnd_of(&w) else { return true };
+        let before = win::foreground();
+        let (area, scale) = win::target_work_area();
+        let pw = (width.clamp(48.0, 480.0) * scale).round() as i32;
+        let ph = (height.clamp(48.0, 640.0) * scale).round() as i32;
+        let margin = (MARGIN_X * scale).round() as i32;
+        let x = area.right - pw - margin;
+        let mut y = area.bottom - ph - (MARGIN_Y * scale).round() as i32;
+        // A Dock do Pulse também é topmost e ocupa a base da tela: o overlay
+        // fica acima dela, senão as duas disputam a Z-order e piscam juntas.
+        if let Some((left, top, right, bottom)) = crate::custom_dock::dock_window::visible_rect() {
+            let overlaps_x = x < right && x + pw > left;
+            let overlaps_y = y < bottom && y + ph > top;
+            if overlaps_x && overlaps_y {
+                y = top - ph - margin;
+            }
+        }
+        let rect = (x, y, pw, ph);
+        let visible = w.is_visible().unwrap_or(false);
+        let mut last = LAST_RECT.lock().unwrap_or_else(|e| e.into_inner());
+        if visible && *last == Some(rect) {
+            // Mesmo lugar e tamanho: reposicionar só faria a janela piscar.
+            return true;
+        }
+        let resized = last.map(|r| (r.2, r.3)) != Some((pw, ph));
+        *last = Some(rect);
+        drop(last);
+        win::place(h, x, y, pw, ph, true);
+        let pill = PILL.load(std::sync::atomic::Ordering::Relaxed);
+        if resized || !visible {
+            if pill {
+                // Pílula de verdade: raio = metade da altura (o DWM só
+                // arredonda 8 px, o que deixava uma "caixinha").
+                win::set_dwm_frame(h, true);
+                win::set_pill_region(h, pw, ph);
+            } else {
+                win::clear_region(h);
+                win::set_dwm_frame(h, false);
+                crate::window_shape::apply_rounded(&w, 18.0);
+            }
+        }
+        let after = win::foreground();
+        if before != after {
+            crate::debug::record_failure(
+                "assistant_overlay_show",
+                0,
+                crate::debug::Failure::new("O overlay mudou a janela em primeiro plano")
+                    .stage("foreground")
+                    .detail(format!("antes={before:#x} depois={after:#x}")),
+            );
+        }
+        before == after
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = w.set_size(tauri::LogicalSize::new(width, height));
+        let _ = w.show();
+        true
+    }
+}
+
+pub fn hide(app: &AppHandle) {
+    let Some(w) = window(app) else { return };
+    #[cfg(windows)]
+    if let Some(h) = hwnd_of(&w) {
+        win::hide(h);
+        return;
+    }
+    let _ = w.hide();
+}
+
+pub fn is_visible(app: &AppHandle) -> bool {
+    window(app)
+        .and_then(|w| w.is_visible().ok())
+        .unwrap_or(false)
+}
+
+/// Chamado ~5x/s enquanto visível: segue a Dock (se ela apareceu ou sumiu,
+/// `show` move a janela; sem mudança é no-op) e reafirma o topo.
+pub fn tick(app: &AppHandle) {
+    let Some(w) = window(app) else { return };
+    #[cfg(windows)]
+    if let Some(h) = hwnd_of(&w) {
+        let (width, height) = *LAST_SIZE.lock().unwrap_or_else(|e| e.into_inner());
+        show(app, width, height);
+        win::reassert_topmost(h);
+    }
+    #[cfg(not(windows))]
+    let _ = w;
+}

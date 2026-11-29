@@ -27,3 +27,7 @@ landing/public/download/*.exe
 memory
 docs/audit-2026-09-11/
 docs/visual-review/
+
+# Processo de voz do assistente: gerado pelo build (exe + DLLs do sherpa-onnx)
+src-tauri/resources/assistant/*
+!src-tauri/resources/assistant/.gitkeep

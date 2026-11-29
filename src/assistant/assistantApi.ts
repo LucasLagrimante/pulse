@@ -1,0 +1,416 @@
+import { invoke } from "@tauri-apps/api/core";
+
+/** Contratos IPC do Pulse Assistente (espelham `src-tauri/src/assistant`). */
+
+export const ASSISTANT_STATE_EVENT = "pulse://assistant-state";
+export const ASSISTANT_DOWNLOAD_EVENT = "pulse://assistant-download";
+export const ASSISTANT_CONFIG_CHANGED_EVENT = "pulse://assistant-config-changed";
+
+export type HotkeyConfig = { ctrl: boolean; alt: boolean; shift: boolean; win: boolean; key: number };
+
+export type PrivacyConfig = {
+  zeroDataRetention: boolean;
+  denyDataCollection: boolean;
+  allowedProviders: string[];
+  blockedProviders: string[];
+  allowFallbacks: boolean;
+};
+
+export type VaultConfig = { path: string; outputFolder: string; excludedFolders: string[] };
+
+export type AssistantConfig = {
+  hotkey: HotkeyConfig;
+  wakeWord: boolean;
+  wakeName: string;
+  /** Gravações do treino do nome (texto literal + apelido que ensina). */
+  wakeSamples: WakeSample[];
+  speakAnswers: boolean;
+  followUp: boolean;
+  speechRate: number;
+  voice: string;
+  /** Locutor dentro do modelo de voz (-1 = padrão). */
+  voiceSid: number;
+  /** Fala→texto preferido (vazio = o melhor instalado). */
+  sttModel: string;
+  /** Idioma forçado na transcrição ("" = detectar); só o Whisper aceita. */
+  speechLanguage: string;
+  model: string;
+  visionModel: string;
+  privacy: PrivacyConfig;
+  webSearch: "openrouter" | "brave";
+  dailyBudgetUsd: number;
+  monthlyBudgetUsd: number;
+  vault: VaultConfig;
+  cardSeconds: number;
+  /** Minutos sem falar até abrir conversa nova (0 = nunca). */
+  conversationIdleMinutes: number;
+  /** Contexto cheio: resumir e continuar (true) ou começar outra (false). */
+  compactContext: boolean;
+};
+
+export type LocalModelKind = "vad" | "stt" | "tts" | "embed";
+
+export type LocalModelStatus = {
+  id: string;
+  kind: LocalModelKind;
+  label: string;
+  description: string;
+  bytes: number;
+  installed: boolean;
+};
+
+export type DownloadProgress = { id: string; downloaded: number; total: number; stage: string };
+
+export type IndexReport = {
+  notes: number;
+  chunks: number;
+  vectors: number;
+  updated: number;
+  removed: number;
+  skipped: number;
+  semanticUnavailable: string | null;
+  limited: boolean;
+};
+
+export type VaultStatus = {
+  configured: boolean;
+  path: string;
+  exists: boolean;
+  indexing: boolean;
+  lastReport: IndexReport | null;
+  lastSyncMs: number | null;
+  error: string | null;
+};
+
+export type BudgetState = { blocked: boolean; warning: boolean; message: string | null };
+
+export type AssistantStatus = {
+  enabled: boolean;
+  platformSupported: boolean;
+  hostAvailable: boolean;
+  hostRunning: boolean;
+  hostError: string | null;
+  keyConfigured: boolean;
+  braveConfigured: boolean;
+  listeningReady: boolean;
+  voiceReady: boolean;
+  hotkeyLabel: string;
+  config: AssistantConfig;
+  models: LocalModelStatus[];
+  downloads: DownloadProgress[];
+  vault: VaultStatus;
+  budget: BudgetState | null;
+};
+
+export type RemoteModel = {
+  id: string;
+  name: string;
+  promptPerM: number | null;
+  completionPerM: number | null;
+  context: number | null;
+  tools: boolean;
+  vision: boolean;
+  created: number;
+  typicalCost: number | null;
+};
+
+export type ModelCatalog = { models: RemoteModel[]; suggestions: RemoteModel[] };
+
+export type UsageBucket = { key: string; costUsd: number; requests: number };
+
+export type UsageRecord = {
+  tsMs: number;
+  model: string;
+  provider: string | null;
+  kind: string;
+  promptTokens: number | null;
+  completionTokens: number | null;
+  images: number;
+  webResults: number;
+  costUsd: number | null;
+  latencyMs: number;
+  tools: string;
+  ok: boolean;
+  questionId: number;
+};
+
+export type UsageSummary = {
+  todayUsd: number;
+  monthUsd: number;
+  last7Usd: number;
+  last30Usd: number;
+  questions30: number;
+  requests30: number;
+  unknownCost30: number;
+  avgPerQuestionUsd: number | null;
+  byDay: UsageBucket[];
+  byModel: UsageBucket[];
+  byKind: UsageBucket[];
+  recent: UsageRecord[];
+};
+
+export type DetectedVault = { path: string; name: string; open: boolean; exists: boolean };
+
+export type OverlayPhase = "idle" | "listening" | "transcribing" | "thinking" | "answer" | "error";
+
+export type OverlayState = {
+  phase: OverlayPhase;
+  level: number;
+  transcript: string;
+  chips: string[];
+  display: string;
+  spoken: string;
+  error: string | null;
+  note: string | null;
+  screenshot: boolean;
+  speaking: boolean;
+  voiceOnly: boolean;
+  truncated: boolean;
+  hotkey: string;
+  costUsd: number | null;
+  /** Começo da última fala ouvida que não chamou o assistente (só em memória). */
+  heard: string;
+  /** Resposta inteira da última troca ("Ver completa"). */
+  fullDisplay: string;
+  /** Trocas anteriores da conversa em andamento. */
+  thread: ThreadTurn[];
+  /** Microfone reaberto sozinho para continuar a conversa. */
+  followUp: boolean;
+  /** Contexto ocupado pela conversa (tokens) e teto (32 mil). */
+  contextTokens: number;
+  contextLimit: number;
+  /** Sem medição do provedor: valor estimado. */
+  contextEstimated: boolean;
+  /** Trocas antigas já resumidas. */
+  compacted: boolean;
+};
+
+/** Teto de contexto padrão (o backend manda o valor real). */
+export const CONTEXT_LIMIT = 32_000;
+
+/** Evento do treino do nome: "listening" quando o microfone abriu de verdade. */
+export const ASSISTANT_CALIBRATION_EVENT = "pulse://assistant-calibration";
+
+/** "12,3 mil / 100 mil tokens" (pt-BR). */
+export function formatContext(tokens: number, limit: number, estimated: boolean): string {
+  const fmt = (n: number) =>
+    n >= 1000 ? `${(n / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : String(n);
+  return `${estimated ? "~" : ""}${fmt(tokens)} / ${fmt(limit)} tokens`;
+}
+
+export type ThreadTurn = { question: string; answer: string };
+
+/** Gravação guardada do treino do nome (nunca o áudio). */
+export type WakeSample = { text: string; alias: string | null; id?: string | null };
+
+/** Gravação do treino do nome: o que o modelo entendeu e o apelido aprendido. */
+export type WakeTake = {
+  text: string;
+  alias: string | null;
+  recognized: boolean;
+  sampleId: string | null;
+};
+
+/** Uma troca do histórico desta execução (texto completo, só em memória). */
+export type HistoryEntry = { atMs: number; question: string; answer: string };
+
+/** Histórico vindo do Rust: descarta entradas sem pergunta ou resposta. */
+export function sanitizeHistory(raw: unknown): HistoryEntry[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .map(e => (e ?? {}) as Record<string, unknown>)
+    .filter(e => typeof e.question === "string" && typeof e.answer === "string")
+    .map(e => ({
+      atMs: finiteOrNull(e.atMs) ?? 0,
+      question: e.question as string,
+      answer: e.answer as string,
+    }));
+}
+
+// ---------------------------------------------------------------------------
+// Sanitização: o IPC pode trazer `null`, `undefined` ou `NaN` (AGENTS.md 4.3).
+// ---------------------------------------------------------------------------
+
+/** Número finito ou `null` — nunca um zero inventado. */
+export function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/** Contagem não negativa; ausência vira `null`. */
+export function countOrNull(value: unknown): number | null {
+  const n = finiteOrNull(value);
+  return n != null && n >= 0 ? Math.round(n) : null;
+}
+
+const PHASES: OverlayPhase[] = ["idle", "listening", "transcribing", "thinking", "answer", "error"];
+
+function str(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function strOrNull(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+function strList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === "string") : [];
+}
+
+export function sanitizeOverlayState(raw: unknown): OverlayState {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const phase = PHASES.includes(r.phase as OverlayPhase) ? (r.phase as OverlayPhase) : "idle";
+  const level = finiteOrNull(r.level);
+  return {
+    phase,
+    level: level == null ? 0 : Math.min(1, Math.max(0, level)),
+    transcript: str(r.transcript),
+    chips: strList(r.chips),
+    display: str(r.display),
+    spoken: str(r.spoken),
+    error: strOrNull(r.error),
+    note: strOrNull(r.note),
+    screenshot: r.screenshot === true,
+    speaking: r.speaking === true,
+    voiceOnly: r.voiceOnly === true,
+    truncated: r.truncated === true,
+    hotkey: str(r.hotkey),
+    costUsd: finiteOrNull(r.costUsd),
+    heard: str(r.heard),
+    fullDisplay: str(r.fullDisplay),
+    thread: Array.isArray(r.thread)
+      ? r.thread
+          .map(t => (t ?? {}) as Record<string, unknown>)
+          .filter(t => typeof t.question === "string" && typeof t.answer === "string")
+          .map(t => ({ question: t.question as string, answer: t.answer as string }))
+      : [],
+    followUp: r.followUp === true,
+    contextTokens: countOrNull(r.contextTokens) ?? 0,
+    contextLimit: countOrNull(r.contextLimit) || CONTEXT_LIMIT,
+    contextEstimated: r.contextEstimated === true,
+    compacted: r.compacted === true,
+  };
+}
+
+function bucket(raw: unknown): UsageBucket | null {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const cost = finiteOrNull(r.costUsd);
+  if (typeof r.key !== "string" || cost == null) return null;
+  return { key: r.key, costUsd: cost, requests: countOrNull(r.requests) ?? 0 };
+}
+
+function buckets(value: unknown): UsageBucket[] {
+  return Array.isArray(value) ? value.map(bucket).filter((b): b is UsageBucket => b != null) : [];
+}
+
+export function sanitizeUsageSummary(raw: unknown): UsageSummary {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const recent = Array.isArray(r.recent)
+    ? r.recent
+        .map(item => {
+          const x = (item ?? {}) as Record<string, unknown>;
+          const ts = finiteOrNull(x.tsMs);
+          if (ts == null) return null;
+          return {
+            tsMs: ts,
+            model: str(x.model, "Indisponível"),
+            provider: strOrNull(x.provider),
+            kind: str(x.kind, "chat"),
+            promptTokens: countOrNull(x.promptTokens),
+            completionTokens: countOrNull(x.completionTokens),
+            images: countOrNull(x.images) ?? 0,
+            webResults: countOrNull(x.webResults) ?? 0,
+            costUsd: finiteOrNull(x.costUsd),
+            latencyMs: countOrNull(x.latencyMs) ?? 0,
+            tools: str(x.tools),
+            ok: x.ok !== false,
+            questionId: finiteOrNull(x.questionId) ?? 0,
+          } satisfies UsageRecord;
+        })
+        .filter((x): x is UsageRecord => x != null)
+    : [];
+  return {
+    todayUsd: finiteOrNull(r.todayUsd) ?? 0,
+    monthUsd: finiteOrNull(r.monthUsd) ?? 0,
+    last7Usd: finiteOrNull(r.last7Usd) ?? 0,
+    last30Usd: finiteOrNull(r.last30Usd) ?? 0,
+    questions30: countOrNull(r.questions30) ?? 0,
+    requests30: countOrNull(r.requests30) ?? 0,
+    unknownCost30: countOrNull(r.unknownCost30) ?? 0,
+    avgPerQuestionUsd: finiteOrNull(r.avgPerQuestionUsd),
+    byDay: buckets(r.byDay),
+    byModel: buckets(r.byModel),
+    byKind: buckets(r.byKind),
+    recent,
+  };
+}
+
+/** Custo em USD com casas suficientes para frações de centavo. */
+export function formatCost(value: number | null | undefined): string {
+  const v = finiteOrNull(value);
+  if (v == null) return "Indisponível";
+  const digits = v !== 0 && Math.abs(v) < 0.01 ? 4 : 2;
+  return `US$ ${v.toLocaleString("pt-BR", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
+}
+
+/** Preço por milhão de tokens. */
+export function formatPerMillion(value: number | null | undefined): string {
+  const v = finiteOrNull(value);
+  if (v == null) return "Indisponível";
+  return `US$ ${v.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}/M`;
+}
+
+export function formatBytes(bytes: number | null | undefined): string {
+  const v = finiteOrNull(bytes);
+  if (v == null || v < 0) return "Indisponível";
+  if (v >= 1024 ** 3) return `${(v / 1024 ** 3).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} GB`;
+  if (v >= 1024 ** 2) return `${Math.round(v / 1024 ** 2).toLocaleString("pt-BR")} MB`;
+  return `${Math.max(1, Math.round(v / 1024)).toLocaleString("pt-BR")} KB`;
+}
+
+/** Mensagem legível de um erro do `invoke` (o Rust devolve `String`). */
+export function errorText(err: unknown, fallback: string): string {
+  if (typeof err === "string" && err.trim()) return err;
+  if (err instanceof Error && err.message) return err.message;
+  return fallback;
+}
+
+/** Lista separada por vírgula/linha → itens limpos e sem repetição. */
+export function parseList(text: string): string[] {
+  const seen = new Set<string>();
+  for (const part of text.split(/[\n,]/)) {
+    const item = part.trim();
+    if (item) seen.add(item);
+  }
+  return [...seen];
+}
+
+// ---------------------------------------------------------------------------
+// Comandos
+// ---------------------------------------------------------------------------
+
+export const assistantApi = {
+  status: () => invoke<AssistantStatus>("assistant_get_status"),
+  saveConfig: (config: AssistantConfig) => invoke<AssistantStatus>("assistant_save_config", { config }),
+  downloadModel: (id: string) => invoke<AssistantStatus>("assistant_download_model", { id }),
+  removeModel: (id: string) => invoke<AssistantStatus>("assistant_remove_model", { id }),
+  listModels: () => invoke<ModelCatalog>("assistant_list_models"),
+  usage: async () => sanitizeUsageSummary(await invoke<unknown>("assistant_usage_summary")),
+  detectVaults: () => invoke<DetectedVault[]>("assistant_detect_vaults"),
+  reindexVault: () => invoke<IndexReport>("assistant_vault_reindex"),
+  openNote: (path: string) => invoke<void>("assistant_vault_open_note", { path }),
+  setBraveKey: (key: string) => invoke<void>("assistant_set_brave_key", { key }),
+  clearBraveKey: () => invoke<void>("assistant_clear_brave_key"),
+  setOpenRouterKey: (apiKey: string) => invoke<unknown>("set_openrouter_api_key", { apiKey }),
+  overlayResize: (width: number, height: number, pill = false) =>
+    invoke<void>("assistant_overlay_resize", { width, height, pill }),
+  overlayDismiss: () => invoke<void>("assistant_overlay_dismiss"),
+  toggleListening: () => invoke<void>("assistant_toggle_listening"),
+  newConversation: () => invoke<void>("assistant_new_conversation"),
+  calibrateWake: () => invoke<WakeTake>("assistant_calibrate_wake"),
+  cancelCalibrate: () => invoke<void>("assistant_calibrate_cancel"),
+  history: async () => sanitizeHistory(await invoke<unknown>("assistant_history")),
+  clearHistory: () => invoke<void>("assistant_clear_history"),
+  overlayState: async () => sanitizeOverlayState(await invoke<unknown>("assistant_overlay_state")),
+  askText: (text: string) => invoke<void>("assistant_ask_text", { text }),
+  testVoice: () => invoke<void>("assistant_test_voice"),
+};

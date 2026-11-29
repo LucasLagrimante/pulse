@@ -49,6 +49,8 @@ pub struct BetaFeaturesConfig {
     pub pulse_runner: bool,
     /// Intercepta toque isolado na tecla Windows para abrir o Pulse Runner (preserva Win+E/R/V/L/D).
     pub pulse_runner_win_key: bool,
+    /// Pulse Assistente: voz local + OpenRouter + Obsidian (atalho global, overlay sem foco).
+    pub pulse_assistant: bool,
     /// Recolhe a dock automaticamente e revela ao encostar na borda inferior.
     pub dock_auto_hide: bool,
     /// Mantido no JSON por retrocompatibilidade; internamente sempre espelha `custom_dock`.
@@ -67,7 +69,13 @@ pub struct BetaFeaturesConfig {
     /// `peripherals`, `quotas`, `tray`, `volume`, `clock`).
     pub top_bar_widgets: Vec<String>,
     /// Provedores de Cotas de IA fixados na Barra Superior (vazio = automático: menor cota).
+    /// Mantido para retrocompatibilidade; quando `top_bar_quota_windows` está
+    /// vazio, esta lista ainda define a seleção antiga por provedor inteiro.
     pub top_bar_quota_providers: Vec<String>,
+    /// Janelas específicas de Cotas de IA fixadas na Barra Superior. Formato:
+    /// `provedor::window::<rótulo>`, `provedor::auto` (menor cota do
+    /// provedor) ou `provedor::credits` (saldo em dólares).
+    pub top_bar_quota_windows: Vec<String>,
     /// IDs de dispositivos periféricos fixados na Barra Superior (vazio = automático: menor bateria).
     pub top_bar_peripheral_devices: Vec<String>,
 }
@@ -79,6 +87,7 @@ impl Default for BetaFeaturesConfig {
             custom_dock: false,
             pulse_runner: false,
             pulse_runner_win_key: true,
+            pulse_assistant: false,
             dock_auto_hide: false,
             dock_hide_native_taskbar: false,
             dock_magnification: true,
@@ -88,6 +97,7 @@ impl Default for BetaFeaturesConfig {
             dock_unpinned_order: Vec::new(),
             top_bar_widgets: default_top_bar_widgets(),
             top_bar_quota_providers: Vec::new(),
+            top_bar_quota_windows: Vec::new(),
             top_bar_peripheral_devices: Vec::new(),
         }
     }
@@ -181,6 +191,36 @@ impl BetaFeaturesConfig {
         }
         self.top_bar_quota_providers = unique_quotas;
 
+        let mut unique_quota_windows = Vec::new();
+        for raw in self.top_bar_quota_windows {
+            let clean = raw.trim().to_lowercase();
+            if clean.is_empty() || clean.len() > 160 {
+                continue;
+            }
+            let Some((provider, selector)) = clean.split_once("::") else {
+                continue;
+            };
+            if provider.trim().is_empty() || selector.trim().is_empty() {
+                continue;
+            }
+            // Só aceita as três formas conhecidas; chaves antigas ou lixo
+            // não devem ocupar espaço na Barra Superior.
+            if selector != "auto"
+                && selector != "*"
+                && selector != "credits"
+                && !selector.starts_with("window::")
+            {
+                continue;
+            }
+            if !unique_quota_windows.contains(&clean) {
+                unique_quota_windows.push(clean);
+                if unique_quota_windows.len() >= 24 {
+                    break;
+                }
+            }
+        }
+        self.top_bar_quota_windows = unique_quota_windows;
+
         let mut unique_periphs = Vec::new();
         for raw in self.top_bar_peripheral_devices {
             let clean = raw.trim().to_owned();
@@ -208,6 +248,7 @@ pub struct DockSettingsPatch {
     pub dock_unpinned_order: Option<Vec<String>>,
     pub top_bar_widgets: Option<Vec<String>>,
     pub top_bar_quota_providers: Option<Vec<String>>,
+    pub top_bar_quota_windows: Option<Vec<String>>,
     pub top_bar_peripheral_devices: Option<Vec<String>>,
 }
 
@@ -345,16 +386,17 @@ pub fn get_beta_features() -> BetaFeaturesConfig {
     load()
 }
 
-#[tauri::command]
-pub async fn set_beta_feature_enabled(
-    app: AppHandle,
-    feature: String,
+/// Versão síncrona compartilhada entre o comando Tauri e as tools do Assistente.
+/// Deve sempre rodar fora da thread principal da UI (`spawn_blocking` ou thread dedicada).
+pub fn set_feature_enabled_sync(
+    app: Option<&AppHandle>,
+    feature: &str,
     enabled: bool,
 ) -> Result<BetaFeaturesConfig, String> {
     let updated = {
         let _guard = lock().lock().unwrap_or_else(|e| e.into_inner());
         let mut config = load_unlocked();
-        match feature.as_str() {
+        match feature {
             "peripheralBattery" => {
                 config.peripheral_battery = enabled;
             }
@@ -374,6 +416,15 @@ pub async fn set_beta_feature_enabled(
             "pulseRunnerWinKey" => {
                 config.pulse_runner_win_key = enabled;
             }
+            "pulseAssistant" => {
+                if enabled && !crate::assistant::platform_supported() {
+                    return Err(
+                        "O Pulse Assistente está disponível apenas no Windows por enquanto."
+                            .to_owned(),
+                    );
+                }
+                config.pulse_assistant = enabled;
+            }
             other => {
                 return Err(format!("Recurso Beta desconhecido: {other}"));
             }
@@ -383,40 +434,58 @@ pub async fn set_beta_feature_enabled(
         sanitized
     };
 
-    // Nunca executa apply_config na thread principal da UI do Tauri para não
-    // bloquear o loop de mensagens durante ABM_SETSTATE / AppBar / TrayProxy.
     if feature == "customDock" {
-        let cfg_apply = updated.clone();
-        let res = tauri::async_runtime::spawn_blocking(move || {
-            crate::custom_dock::apply_config(&cfg_apply)
-        })
-        .await
-        .map_err(|e| format!("Falha na tarefa do Pulse Shell: {e}"))?;
+        let res = crate::custom_dock::apply_config(&updated);
         if let Err(err) = res {
             let _ = disable_custom_dock_flag();
             return Err(err);
         }
     } else if feature == "peripheralBattery" && updated.custom_dock {
-        let cfg_apply = updated.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            let _ = crate::custom_dock::apply_config(&cfg_apply);
-        })
-        .await;
+        let _ = crate::custom_dock::apply_config(&updated);
+    } else if feature == "pulseAssistant" {
+        let res = crate::assistant::apply(enabled);
+        crate::debug::record_result(
+            "assistant_toggle",
+            0,
+            &res,
+            "Não foi possível aplicar o Pulse Assistente",
+        );
+        if let Err(err) = res {
+            if let Some(handle) = app {
+                let _ = handle.emit("pulse://beta-features-changed", &updated);
+            }
+            return Err(err);
+        }
     } else if feature == "pulseRunner" || feature == "pulseRunnerWinKey" {
         let hook_active = updated.pulse_runner && updated.pulse_runner_win_key;
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            crate::launcher::apply_win_key_hook(hook_active);
-        })
-        .await;
+        crate::launcher::apply_win_key_hook(hook_active);
     }
 
-    let _ = app.emit("pulse://beta-features-changed", &updated);
+    crate::self_memory::invalidate_cache();
+    if let Some(handle) = app {
+        let _ = handle.emit("pulse://beta-features-changed", &updated);
+    }
     Ok(updated)
 }
 
 #[tauri::command]
-pub async fn update_dock_settings(
+pub async fn set_beta_feature_enabled(
     app: AppHandle,
+    feature: String,
+    enabled: bool,
+) -> Result<BetaFeaturesConfig, String> {
+    // Nunca executa apply_config na thread principal da UI do Tauri para não
+    // bloquear o loop de mensagens durante ABM_SETSTATE / AppBar / TrayProxy.
+    tauri::async_runtime::spawn_blocking(move || {
+        set_feature_enabled_sync(Some(&app), &feature, enabled)
+    })
+    .await
+    .map_err(|e| format!("Falha ao aplicar recurso Beta: {e}"))?
+}
+
+/// Versão síncrona compartilhada de `update_dock_settings`.
+pub fn update_dock_settings_sync(
+    app: Option<&AppHandle>,
     patch: DockSettingsPatch,
 ) -> Result<BetaFeaturesConfig, String> {
     let updated = {
@@ -445,6 +514,9 @@ pub async fn update_dock_settings(
         if let Some(quotas) = patch.top_bar_quota_providers {
             config.top_bar_quota_providers = quotas;
         }
+        if let Some(quota_windows) = patch.top_bar_quota_windows {
+            config.top_bar_quota_windows = quota_windows;
+        }
         if let Some(periphs) = patch.top_bar_peripheral_devices {
             config.top_bar_peripheral_devices = periphs;
         }
@@ -454,14 +526,23 @@ pub async fn update_dock_settings(
     };
 
     if updated.custom_dock {
-        let cfg_apply = updated.clone();
-        tauri::async_runtime::spawn_blocking(move || crate::custom_dock::apply_config(&cfg_apply))
-            .await
-            .map_err(|e| format!("Falha ao aplicar configuração do Pulse Shell: {e}"))??;
+        crate::custom_dock::apply_config(&updated)?;
     }
 
-    let _ = app.emit("pulse://beta-features-changed", &updated);
+    if let Some(handle) = app {
+        let _ = handle.emit("pulse://beta-features-changed", &updated);
+    }
     Ok(updated)
+}
+
+#[tauri::command]
+pub async fn update_dock_settings(
+    app: AppHandle,
+    patch: DockSettingsPatch,
+) -> Result<BetaFeaturesConfig, String> {
+    tauri::async_runtime::spawn_blocking(move || update_dock_settings_sync(Some(&app), patch))
+        .await
+        .map_err(|e| format!("Falha ao aplicar configuração do Pulse Shell: {e}"))?
 }
 
 #[cfg(test)]
@@ -473,6 +554,7 @@ mod tests {
         let cfg = BetaFeaturesConfig::default();
         assert!(!cfg.peripheral_battery);
         assert!(!cfg.custom_dock);
+        assert!(!cfg.pulse_assistant);
         assert!(!cfg.dock_hide_native_taskbar);
         assert!(cfg.dock_magnification);
         assert_eq!(cfg.dock_icon_size, DEFAULT_DOCK_ICON_SIZE);
@@ -517,6 +599,13 @@ mod tests {
                 "invalido".to_owned(),
                 "network".to_owned(),
             ],
+            top_bar_quota_windows: vec![
+                " Claude::window::Semanal ".to_owned(),
+                "claude::window::semanal".to_owned(),
+                "invalido".to_owned(),
+                "opencode-go::auto".to_owned(),
+                "openrouter::credits".to_owned(),
+            ],
             ..BetaFeaturesConfig::default()
         }
         .sanitized();
@@ -540,6 +629,14 @@ mod tests {
                 "network".to_owned(),
                 "tray".to_owned(),
                 "volume".to_owned()
+            ]
+        );
+        assert_eq!(
+            cfg.top_bar_quota_windows,
+            vec![
+                "claude::window::semanal".to_owned(),
+                "opencode-go::auto".to_owned(),
+                "openrouter::credits".to_owned()
             ]
         );
     }

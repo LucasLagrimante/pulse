@@ -7,7 +7,13 @@ import "./App.css";
 import "./identity.css";
 import "./DataTable.css";
 import { ActivityProcessTable } from "./ActivityProcessTable";
+import { PulseMemoryTicker } from "./PulseMemoryTicker";
 import { PulseMark, ModuleIcon, PulseLoading, FileIcon, ProcessFallbackIcon } from "./Identity";
+import {
+  ResourceProcessPanel,
+  type ResourceKind,
+  type ResourceProcess,
+} from "./ResourceProcessPanel";
 import {
   MiniCapacityBar,
   MiniUsageBar,
@@ -42,10 +48,12 @@ const SecurityHub = lazy(() => import("./SecurityHub").then(module => ({ default
 const BetaHub = lazy(() => import("./BetaHub").then(module => ({ default: module.BetaHub })));
 const LauncherWindow = lazy(() => import("./LauncherWindow").then(module => ({ default: module.LauncherWindow })));
 const PeripheralBattery = lazy(() => import("./PeripheralBattery").then(module => ({ default: module.PeripheralBattery })));
+const AssistantHub = lazy(() => import("./assistant/AssistantHub").then(module => ({ default: module.AssistantHub })));
+const AssistantFab = lazy(() => import("./assistant/AssistantFab").then(module => ({ default: module.AssistantFab })));
+const AssistantOverlay = lazy(() => import("./assistant/AssistantOverlay").then(module => ({ default: module.AssistantOverlay })));
 const ShellClockPopup = lazy(() => import("./ShellClockPopup").then(module => ({ default: module.ShellClockPopup })));
 import type { PeripheralBatterySnapshot, PeripheralKind } from "./PeripheralBattery";
 import { DEFAULT_BETA_FEATURES, type BetaFeaturesConfig } from "./betaFeatures";
-import { ensureDiskAnalyzerLoaded } from "./diskScanStore";
 import { formatCountdown, formatUsd, hasMeasuredQuota, safePercent, selectFlyoutQuotaWindows, shortQuotaWindowLabel, type ProviderUsage } from "./subscriptionHelpers";
 import { ProviderIcon } from "./ProviderIcon";
 import { PrivilegeIndicator } from "./PrivilegeIndicator";
@@ -70,6 +78,7 @@ export const ALL_NAVIGATION_ITEMS = [
   "Segurança",
   "Rede e segurança",
   "Cotas de IA",
+  "Assistente",
   "Debug",
 ] as const;
 
@@ -242,6 +251,23 @@ export function sortProcesses(
 
 function isWslHostProcess(process: TopProcess) {
   return process.name.replace(/\.exe$/i, "").toLowerCase() === "vmmemwsl";
+}
+
+function resourceProcessToTopProcess(process: ResourceProcess): TopProcess {
+  return {
+    name: process.name,
+    id: process.id,
+    memoryMb: process.memoryMb ?? 0,
+    processIds: process.processIds,
+    processCount: process.processCount,
+    displayName: process.displayName ?? null,
+    publisher: process.publisher ?? null,
+    cpuPercent: process.cpuPercent ?? null,
+    gpuPercent: process.gpuPercent ?? null,
+    icon: process.icon ?? null,
+    path: process.path ?? null,
+    systemKind: process.systemKind ?? null,
+  };
 }
 export type SystemOverview = {
   cpuPercent: number | null;
@@ -470,6 +496,11 @@ const copy: Record<string, ModuleCopy> = {
     title: "Assinatura — limites disponíveis",
     intro: "Cotas registradas localmente pelas ferramentas de IA, sem expor credenciais.",
   },
+  Assistente: {
+    eyebrow: "PULSE ASSISTENTE",
+    title: "Assistente de voz sem roubar o foco",
+    intro: "Voz e índice do vault rodam localmente; o raciocínio usa o OpenRouter com a sua chave, o seu modelo e as suas regras de privacidade.",
+  },
   Debug: {
     eyebrow: "DEBUG / AUDITORIA",
     title: "Rastro técnico do Pulse.",
@@ -558,6 +589,7 @@ const debugCategoryLabel = (category?: string) => ({
   storage: "Armazenamento",
   interface: "Interface",
   system_action: "Ação no sistema",
+  assistant: "Assistente",
   application: "Aplicativo",
 }[category ?? "application"] ?? category ?? "Aplicativo");
 
@@ -1300,7 +1332,8 @@ export function TrayFlyout({
   }, []);
   const [peripheralBatteryEnabled, setPeripheralBatteryEnabled] = useState(false);
   const [customDockEnabled, setCustomDockEnabled] = useState(false);
-  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "quotas" | "clock" | "peripherals">("full");
+  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "quotas" | "clock" | "peripherals" | ResourceKind>("full");
+  const [resourceRefreshToken, setResourceRefreshToken] = useState(0);
   const [peripheralSnapshot, setPeripheralSnapshot] = useState<PeripheralBatterySnapshot | null>(null);
   const flyoutContainerRef = useRef<HTMLElement | null>(null);
 
@@ -1339,7 +1372,17 @@ export function TrayFlyout({
     listen<string>("pulse://flyout-mode", event => {
       if (disposed) return;
       const mode = event.payload;
-      if (mode === "audio" || mode === "quotas" || mode === "clock" || mode === "peripherals" || mode === "full") {
+      if (
+        mode === "audio" ||
+        mode === "quotas" ||
+        mode === "clock" ||
+        mode === "peripherals" ||
+        mode === "cpu" ||
+        mode === "ram" ||
+        mode === "gpu" ||
+        mode === "network" ||
+        mode === "full"
+      ) {
         setFlyoutMode(mode);
         if (mode === "audio") {
           setMixerOpen(true);
@@ -2162,6 +2205,7 @@ export function TrayFlyout({
         topProcesses: previous.topProcesses.filter(process => process.id !== processToClose.id),
       } : previous);
       setProcessToClose(null);
+      setResourceRefreshToken(value => value + 1);
       void loadData();
     } catch (error) {
       setProcessError(typeof error === "string" ? error : `${currentPlatformCopy().osSubject} não permitiu fechar este aplicativo.`);
@@ -2169,6 +2213,9 @@ export function TrayFlyout({
       setTerminatingId(null);
     }
   };
+
+  const isResourcePanel =
+    flyoutMode === "cpu" || flyoutMode === "ram" || flyoutMode === "gpu" || flyoutMode === "network";
 
   const flyoutSubtitle =
     flyoutMode === "audio"
@@ -2179,7 +2226,15 @@ export function TrayFlyout({
           ? "DATA E HORA"
           : flyoutMode === "peripherals"
             ? "PERIFÉRICOS"
-            : "PAINEL RÁPIDO";
+            : flyoutMode === "cpu"
+              ? "CPU · APLICATIVOS"
+              : flyoutMode === "ram"
+                ? "RAM · APLICATIVOS"
+                : flyoutMode === "gpu"
+                  ? "GPU · APLICATIVOS"
+                  : flyoutMode === "network"
+                    ? "REDE · APLICATIVOS"
+                    : "PAINEL RÁPIDO";
 
   const showMetricsSection = flyoutMode === "full" && !customDockEnabled;
   const showAudioSection = flyoutMode === "full" || flyoutMode === "audio";
@@ -2269,6 +2324,23 @@ export function TrayFlyout({
           <Suspense fallback={<PulseLoading />}>
             <ShellClockPopup />
           </Suspense>
+        )}
+
+        {isResourcePanel && (
+          <ResourceProcessPanel
+            key={flyoutMode}
+            kind={flyoutMode as ResourceKind}
+            isForeground={isForeground}
+            closingId={terminatingId}
+            refreshToken={resourceRefreshToken}
+            onRequestClose={process => {
+              setProcessError("");
+              setProcessToClose(resourceProcessToTopProcess(process));
+            }}
+            onOpenPerformance={() => {
+              void invoke("show_main_module", { module: "Desempenho" }).catch(() => undefined);
+            }}
+          />
         )}
 
         {showMetricsSection && (
@@ -3035,22 +3107,24 @@ export function TrayFlyout({
         </section>
         )}
 
-        <footer className="flyout-actions">
-          <button
-            aria-label="Abrir interface completa"
-            className="flyout-btn-primary"
-            onClick={onOpenMain}
-          >
-            ABRIR INTERFACE COMPLETA ↗
-          </button>
-          <button
-            aria-label="Sair do aplicativo"
-            className="flyout-btn-danger"
-            onClick={() => void handleExit()}
-          >
-            SAIR
-          </button>
-        </footer>
+        {!isResourcePanel && (
+          <footer className="flyout-actions">
+            <button
+              aria-label="Abrir interface completa"
+              className="flyout-btn-primary"
+              onClick={onOpenMain}
+            >
+              ABRIR INTERFACE COMPLETA ↗
+            </button>
+            <button
+              aria-label="Sair do aplicativo"
+              className="flyout-btn-danger"
+              onClick={() => void handleExit()}
+            >
+              SAIR
+            </button>
+          </footer>
+        )}
         {processToClose && (
           <div className="process-confirmation" role="dialog" aria-modal="true" aria-label="Confirmar encerramento do processo">
             <p>Fechar <strong>{processToClose.displayName || processToClose.name}</strong>?</p>
@@ -3073,11 +3147,17 @@ export function TrayFlyout({
   );
 }
 
-function App() {
-  const [theme, toggleTheme] = useNeumorphicTheme();
+function MainApp({
+  theme,
+  toggleTheme,
+  isWindowForeground,
+}: {
+  theme: "light" | "dark";
+  toggleTheme: () => void;
+  isWindowForeground: boolean | null;
+}) {
   const pc = usePlatformCopy();
-  const isWindowForeground = useWindowForeground();
-  const [windowLabel, setWindowLabel] = useState<string | null>(null);
+  const windowLabel = "main";
   const [initialLoadAllowed, setInitialLoadAllowed] = useState(false);
   const [activeArea, setActiveArea] = useState("Visão geral");
   const [overview, setOverview] = useState<SystemOverview>();
@@ -3237,9 +3317,12 @@ function App() {
       ALL_NAVIGATION_ITEMS.filter(
         // "Arquivos" saiu do menu: o gerenciador é janela própria (`files`) e
         // abriria a mesma tela duas vezes dentro do painel.
-        item => (item !== "Debug" || debugEnabled) && item !== "Arquivos",
+        item =>
+          (item !== "Debug" || debugEnabled) &&
+          (item !== "Assistente" || betaFeatures.pulseAssistant) &&
+          item !== "Arquivos",
       ),
-    [debugEnabled],
+    [debugEnabled, betaFeatures.pulseAssistant],
   );
 
   const filteredDebugLog = useMemo(() => {
@@ -3262,22 +3345,6 @@ function App() {
   );
 
 
-  useEffect(() => {
-    invoke<string>("get_current_window_label")
-      .then(label => {
-        if (label) {
-          // Marca a janela no <html> antes do primeiro CSS da árvore: o Runner
-          // precisa de fundo transparente, as demais janelas seguem opacas.
-          document.documentElement.dataset.window = label;
-          setWindowLabel(label);
-        }
-      })
-      .catch(() => {
-        document.documentElement.dataset.window = "main";
-        setWindowLabel("main");
-      });
-  }, []);
-
   // Revela a janela nativa após a primeira pintura do React: a janela `main`
   // nasce oculta (visible: false) para que o plugin window-state restaure o
   // tamanho salvo e o tema seja aplicado antes de qualquer pixel aparecer,
@@ -3286,35 +3353,26 @@ function App() {
   // até `boot_complete`; sem foreground a coleta inicial nunca começaria, então
   // ela é liberada aqui. Sem splash (Linux/macOS/falha) o fluxo antigo vale.
   useEffect(() => {
-    if (windowLabel === "main") {
-      void Promise.resolve(invoke<boolean | undefined>("frontend_ready"))
-        .then(splashActive => {
-          if (splashActive === true) setInitialLoadAllowed(true);
-        })
-        .catch(() => undefined);
-    }
-  }, [windowLabel]);
+    void Promise.resolve(invoke<boolean | undefined>("frontend_ready"))
+      .then(splashActive => {
+        if (splashActive === true) setInitialLoadAllowed(true);
+      })
+      .catch(() => undefined);
+  }, []);
 
   // Painel pronto: o Rust mostra a `main` e encerra a splash com fade.
   // Idempotente; sem splash ativa o comando não faz nada.
   useEffect(() => {
-    if (windowLabel === "main" && !booting) {
+    if (!booting) {
       void Promise.resolve(invoke("boot_complete")).catch(() => undefined);
     }
-  }, [windowLabel, booting]);
+  }, [booting]);
 
   useEffect(() => {
-    if (windowLabel === "main" && isWindowForeground === true) {
+    if (isWindowForeground === true) {
       setInitialLoadAllowed(true);
     }
-  }, [isWindowForeground, windowLabel]);
-
-  // Pré-carrega o estado do analisador de disco na janela principal: a última
-  // varredura em cache fica pronta antes de o usuário abrir Armazenamento.
-  // Nunca varre automaticamente — só o botão "Escanear" inicia uma varredura.
-  useEffect(() => {
-    if (windowLabel === "main") void ensureDiskAnalyzerLoaded();
-  }, [windowLabel]);
+  }, [isWindowForeground]);
 
   const memoryPercent =
     overview && typeof overview.memoryTotalGb === "number" && overview.memoryTotalGb > 0 && typeof overview.memoryUsedGb === "number"
@@ -4029,14 +4087,6 @@ function App() {
     }
   };
 
-  const handleOpenMainFromFlyout = async () => {
-    try {
-      await invoke("show_main_window");
-    } catch {
-      // Ignora erro
-    }
-  };
-
   const filteredFiles = useMemo(() => {
     const query = fileQuery.trim().toLocaleLowerCase("pt-BR");
     const list = files.filter(
@@ -4136,67 +4186,6 @@ function App() {
     ],
   );
 
-  if (windowLabel === "tray-flyout") {
-    return (
-      <TrayFlyout
-        isForeground={isWindowForeground}
-        onOpenMain={() => void handleOpenMainFromFlyout()}
-      />
-    );
-  }
-
-  if (windowLabel === "launcher") {
-    return (
-      <CrashBoundary onRecover={() => void invoke("launcher_hide").catch(() => undefined)}>
-        <Suspense fallback={<PulseLoading />}>
-          <LauncherWindow />
-        </Suspense>
-      </CrashBoundary>
-    );
-  }
-
-  if (windowLabel === "files") {
-    return (
-      <CrashBoundary onRecover={() => void invoke("show_main_window").catch(() => undefined)}>
-        <main className="standalone-files-shell" aria-label="Pulse Arquivos">
-          <header className="standalone-files-bar">
-            <div className="standalone-files-brand">
-              <PulseMark />
-              <strong>Pulse Arquivos</strong>
-              <span className="standalone-files-tag">EXPLORADOR NATIVO</span>
-            </div>
-            <div className="standalone-files-actions">
-              <button
-                type="button"
-                className="standalone-files-btn"
-                onClick={() => void invoke("show_main_window").catch(() => undefined)}
-              >
-                Abrir Pulse
-              </button>
-              <button
-                type="button"
-                className="flyout-theme-toggle"
-                aria-label={`Alternar para tema ${theme === "light" ? "escuro" : "claro"}`}
-                onClick={toggleTheme}
-              >
-                {theme === "light" ? (
-                  <Sun className="theme-toggle-icon" size={18} aria-hidden="true" />
-                ) : (
-                  <Moon className="theme-toggle-icon" size={18} aria-hidden="true" />
-                )}
-              </button>
-            </div>
-          </header>
-          <div className="standalone-files-body">
-            <Suspense fallback={<PulseLoading />}>
-              <FileExplorer />
-            </Suspense>
-          </div>
-        </main>
-      </CrashBoundary>
-    );
-  }
-
   const module = moduleCopyFor(activeArea, pc);
 
   return (
@@ -4240,11 +4229,15 @@ function App() {
                 onClick={() => setActiveArea("Recursos Beta")}
               >
                 <span aria-hidden="true" className="beta-mark">β</span>
-                {(betaFeatures.peripheralBattery || betaFeatures.customDock || betaFeatures.pulseRunner) && (
+                {(betaFeatures.peripheralBattery ||
+                  betaFeatures.customDock ||
+                  betaFeatures.pulseRunner ||
+                  betaFeatures.pulseAssistant) && (
                   <small className="beta-nav-count">
                     {Number(betaFeatures.peripheralBattery) +
                       Number(betaFeatures.customDock) +
-                      Number(betaFeatures.pulseRunner)}
+                      Number(betaFeatures.pulseRunner) +
+                      Number(betaFeatures.pulseAssistant)}
                   </small>
                 )}
               </button>
@@ -4823,6 +4816,12 @@ function App() {
               </Suspense>
             )}
 
+            {activeArea === "Assistente" && (
+              <Suspense fallback={<PulseLoading compact />}>
+                <AssistantHub betaConfig={betaFeatures} onBetaConfigChange={setBetaFeatures} />
+              </Suspense>
+            )}
+
             {activeArea === "Recursos Beta" && (
               <Suspense fallback={<PulseLoading compact />}>
                 <BetaHub config={betaFeatures} onConfigChange={setBetaFeatures} />
@@ -5053,6 +5052,7 @@ function App() {
               </p>
             )}
           </div>
+          <PulseMemoryTicker />
         </section>
 
         {showCloseDialog && (
@@ -5116,9 +5116,137 @@ function App() {
           </div>
         )}
 
+        {betaFeatures.pulseAssistant && (
+          <Suspense fallback={null}>
+            <AssistantFab />
+          </Suspense>
+        )}
+
         <ToastNotification toast={toast} onDismiss={() => setToast(null)} />
       </main>
     </CrashBoundary>
+  );
+}
+
+function readInitialWindowLabel(): string {
+  try {
+    const label = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } };
+      }
+    ).__TAURI_INTERNALS__?.metadata?.currentWindow?.label;
+    if (typeof label === "string" && label.length > 0) {
+      return label;
+    }
+  } catch {
+    // Ambiente de teste ou preview web sem runtime Tauri.
+  }
+  return "main";
+}
+
+/**
+ * Roteador mínimo por janela: impede que `tray-flyout`, `launcher`, `files` e
+ * `assistant-overlay` aloquem estados, históricos de gráficos e efeitos do
+ * painel principal (`MainApp`) dentro do próprio processo WebView2.
+ */
+function App() {
+  const [theme, toggleTheme] = useNeumorphicTheme();
+  const isWindowForeground = useWindowForeground();
+  const [windowLabel, setWindowLabel] = useState<string>(() => {
+    const initial = readInitialWindowLabel();
+    document.documentElement.dataset.window = initial;
+    return initial;
+  });
+
+  const handleOpenMain = useCallback(() => {
+    void Promise.resolve(invoke("show_main_window")).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    invoke<string>("get_current_window_label")
+      .then(label => {
+        const resolved = label || "main";
+        document.documentElement.dataset.window = resolved;
+        setWindowLabel(prev => (prev === resolved ? prev : resolved));
+      })
+      .catch(() => {
+        document.documentElement.dataset.window = "main";
+        setWindowLabel(prev => (prev === "main" ? prev : "main"));
+      });
+  }, []);
+
+  if (windowLabel === "tray-flyout") {
+    return <TrayFlyout isForeground={isWindowForeground} onOpenMain={handleOpenMain} />;
+  }
+
+  if (windowLabel === "assistant-overlay") {
+    return (
+      <CrashBoundary onRecover={() => void invoke("assistant_overlay_dismiss").catch(() => undefined)}>
+        <Suspense fallback={null}>
+          <AssistantOverlay />
+        </Suspense>
+      </CrashBoundary>
+    );
+  }
+
+  if (windowLabel === "launcher") {
+    return (
+      <CrashBoundary onRecover={() => void invoke("launcher_hide").catch(() => undefined)}>
+        <Suspense fallback={<PulseLoading />}>
+          <LauncherWindow />
+        </Suspense>
+      </CrashBoundary>
+    );
+  }
+
+  if (windowLabel === "files") {
+    return (
+      <CrashBoundary onRecover={() => void invoke("show_main_window").catch(() => undefined)}>
+        <main className="standalone-files-shell" aria-label="Pulse Arquivos">
+          <header className="standalone-files-bar">
+            <div className="standalone-files-brand">
+              <PulseMark />
+              <strong>Pulse Arquivos</strong>
+              <span className="standalone-files-tag">EXPLORADOR NATIVO</span>
+            </div>
+            <div className="standalone-files-actions">
+              <button
+                type="button"
+                className="standalone-files-btn"
+                onClick={() => void invoke("show_main_window").catch(() => undefined)}
+              >
+                Abrir Pulse
+              </button>
+              <button
+                type="button"
+                className="flyout-theme-toggle"
+                aria-label={`Alternar para tema ${theme === "light" ? "escuro" : "claro"}`}
+                onClick={toggleTheme}
+              >
+                {theme === "light" ? (
+                  <Sun className="theme-toggle-icon" size={18} aria-hidden="true" />
+                ) : (
+                  <Moon className="theme-toggle-icon" size={18} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </header>
+          <div className="standalone-files-body">
+            <Suspense fallback={<PulseLoading />}>
+              <FileExplorer />
+            </Suspense>
+          </div>
+        </main>
+      </CrashBoundary>
+    );
+  }
+
+  return (
+    <MainApp
+      theme={theme}
+      toggleTheme={toggleTheme}
+      isWindowForeground={isWindowForeground}
+    />
   );
 }
 

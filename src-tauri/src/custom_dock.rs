@@ -232,6 +232,29 @@ pub fn toggle_quick_panel_at(
     toggle_shell_popup_at("full", anchor_center_x, bar_bottom_y, monitor, scale);
 }
 
+#[cfg(windows)]
+fn popup_mode_slot() -> &'static Mutex<String> {
+    static LAST_POPUP_MODE: OnceLock<Mutex<String>> = OnceLock::new();
+    LAST_POPUP_MODE.get_or_init(|| Mutex::new(String::new()))
+}
+
+/// Fecha o popup da Barra Superior, se estiver aberto. Usado pelo duplo clique
+/// nos widgets de recurso, que abre o Desempenho no lugar do painel.
+#[cfg(windows)]
+pub fn hide_shell_popup() {
+    if let Some(app) = clone_app_handle() {
+        tauri::async_runtime::spawn(async move {
+            if let Some(flyout) = app.get_webview_window("tray-flyout") {
+                let _ = flyout.emit("pulse://foreground-changed", false);
+                let _ = flyout.hide();
+            }
+            if let Ok(mut mode) = popup_mode_slot().lock() {
+                mode.clear();
+            }
+        });
+    }
+}
+
 /// Abre (ou fecha se já estiver no mesmo modo) o popup modular da Barra Superior
 /// reutilizando a única instância WebView2 (`tray-flyout`) para manter RAM mínima (< 80 MB).
 #[cfg(windows)]
@@ -242,8 +265,7 @@ pub fn toggle_shell_popup_at(
     monitor: ::windows::Win32::Foundation::RECT,
     scale: f32,
 ) {
-    static LAST_POPUP_MODE: OnceLock<Mutex<String>> = OnceLock::new();
-    let mode_slot = LAST_POPUP_MODE.get_or_init(|| Mutex::new(String::new()));
+    let mode_slot = popup_mode_slot();
 
     let Some(app) = clone_app_handle() else {
         return;
@@ -272,6 +294,8 @@ pub fn toggle_shell_popup_at(
             "quotas" => (360.0, 350.0),
             "clock" => (340.0, 420.0),
             "peripherals" => (360.0, 320.0),
+            // Painéis por recurso: 10 linhas + cabeçalho e rodapé.
+            "cpu" | "ram" | "gpu" | "network" => (400.0, 560.0),
             _ => (390.0, 620.0),
         };
         let _ = flyout.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
@@ -292,6 +316,7 @@ pub fn toggle_shell_popup_at(
         let max_y = (monitor.bottom - flyout_h - margin).max(bar_bottom_y + margin);
         let pos_y = (bar_bottom_y + margin).min(max_y);
 
+        crate::webview_memory::on_window_shown(&flyout);
         let _ = flyout.emit("pulse://flyout-mode", mode);
         // O tamanho muda por modo: recorta de novo antes de mostrar.
         crate::window_shape::apply_rounded(&flyout, 20.0);

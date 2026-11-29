@@ -175,6 +175,30 @@ pub fn item_count() -> usize {
     ITEM_COUNT.load(Ordering::SeqCst)
 }
 
+/// Retângulo físico (left, top, right, bottom) da janela da Dock quando ela
+/// está visível na tela. Outras janelas "sempre por cima" do Pulse (overlay do
+/// assistente) usam isso para não se sobrepor: duas janelas topmost no mesmo
+/// lugar trocam de ordem a cada reafirmação e piscam juntas.
+pub fn visible_rect() -> Option<(i32, i32, i32, i32)> {
+    let raw = DOCK_HWND.load(Ordering::SeqCst);
+    if raw == 0 || !is_running() {
+        return None;
+    }
+    let hwnd = HWND(raw as *mut _);
+    let mut rect = RECT::default();
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || GetWindowRect(hwnd, &mut rect).is_err() {
+            return None;
+        }
+    }
+    (rect.right > rect.left && rect.bottom > rect.top).then_some((
+        rect.left,
+        rect.top,
+        rect.right,
+        rect.bottom,
+    ))
+}
+
 /// Re-alinha a AppBar inferior após a barra nativa do Windows ser ocultada
 /// (elimina o deslocamento residual de 48px no primeiro boot do Pulse Shell).
 pub fn recheck_appbar() {

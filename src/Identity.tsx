@@ -36,6 +36,8 @@ const moduleIconPaths: Record<string, string> = {
   // Rede e segurança: globo/nós de rede.
   "Rede e segurança": "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M3.5 12h17 M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z",
   "Cotas de IA": paths[6],
+  // Assistente: balão de fala com onda de voz.
+  "Assistente": "M4 5h16v11H9l-4 4v-4H4z M8.5 10.5v0.01 M11 9v3 M13.5 8v5 M16 10v1",
   "Debug": paths[7],
 };
 

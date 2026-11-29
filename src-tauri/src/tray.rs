@@ -799,8 +799,10 @@ fn show_main_internal(app: &AppHandle) -> Result<(), String> {
     crate::splash::dismiss();
     if let Some(flyout) = app.get_webview_window("tray-flyout") {
         let _ = flyout.hide();
+        crate::webview_memory::on_window_hidden(&flyout, false);
     }
     if let Some(window) = app.get_webview_window("main") {
+        crate::webview_memory::on_window_shown(&window);
         restore_main_state_once(&window);
         window.show().map_err(|e| e.to_string())?;
         window.unminimize().map_err(|e| e.to_string())?;
@@ -816,7 +818,9 @@ fn toggle_flyout_internal(app: &AppHandle) -> Result<(), String> {
         if is_visible {
             let _ = flyout.emit("pulse://foreground-changed", false);
             let _ = flyout.hide();
+            crate::webview_memory::on_window_hidden(&flyout, false);
         } else {
+            crate::webview_memory::on_window_shown(&flyout);
             // Posiciona a janela no canto inferior direito próximo à barra de tarefas
             let _ = flyout.emit("pulse://flyout-mode", "full");
             let custom_dock_on = crate::beta_features::load().custom_dock;
@@ -864,7 +868,9 @@ pub fn is_current_window_foreground(window: WebviewWindow) -> bool {
 #[tauri::command]
 pub fn minimize_to_tray(window: WebviewWindow) -> Result<(), String> {
     let _ = window.emit("pulse://foreground-changed", false);
-    window.hide().map_err(|e| e.to_string())
+    window.hide().map_err(|e| e.to_string())?;
+    crate::webview_memory::on_window_hidden(&window, window.label() == "main");
+    Ok(())
 }
 
 #[tauri::command]
@@ -977,6 +983,8 @@ pub fn resize_tray_flyout(app: AppHandle, logical_height: f64) -> Result<(), Str
 }
 
 /// Abre ou foca a janela independente do Explorador de Arquivos do Pulse (`"files"`).
+/// A janela é criada sob demanda (não nasce no boot) e destruída ao fechar para
+/// não manter um processo WebView2 ocioso em RAM.
 #[tauri::command]
 pub fn show_files_window(app: AppHandle, initial_path: Option<String>) -> Result<(), String> {
     if let Some(flyout) = app.get_webview_window("tray-flyout") {
@@ -992,8 +1000,31 @@ pub fn show_files_window(app: AppHandle, initial_path: Option<String>) -> Result
         }
         return Ok(());
     }
-    // Fallback para módulo integrado caso a janela dedicada não exista.
-    show_main_module(app, "Arquivos".to_owned())
+    let window = tauri::WebviewWindowBuilder::new(
+        &app,
+        "files",
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("Pulse Arquivos")
+    .inner_size(1120.0, 740.0)
+    .min_inner_size(760.0, 520.0)
+    .resizable(true)
+    .center()
+    .visible(true)
+    .disable_drag_drop_handler()
+    .build()
+    .map_err(|e| format!("Não foi possível abrir Pulse Arquivos: {e}"))?;
+    let _ = window.set_focus();
+    let _ = window.emit("pulse://foreground-changed", true);
+    if let Some(path) = initial_path {
+        let win = window.clone();
+        std::thread::spawn(move || {
+            // Aguarda o primeiro mount do React na janela recém-criada.
+            std::thread::sleep(std::time::Duration::from_millis(350));
+            let _ = win.emit("pulse://files-navigate", path);
+        });
+    }
+    Ok(())
 }
 
 /// Abre as configurações nativas de Data e Hora do sistema operacional.

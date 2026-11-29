@@ -1,0 +1,324 @@
+/* Ticker bar de consumo próprio de memória RAM do Pulse (stack 100%).
+ * 100% tokens semânticos de identity.css (Porcelain e Obsidian). */
+
+.pulse-mem-ticker {
+  position: relative;
+  flex-shrink: 0;
+  margin-top: 8px;
+  border-radius: 12px;
+  background: var(--neu-surface-sunken);
+  border: 1px solid var(--neu-border-subtle);
+  box-shadow: var(--neu-shadow-inset-sm);
+  color: var(--neu-text-primary);
+  font-size: 12px;
+}
+
+.pulse-mem-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 7px 12px;
+  min-height: 36px;
+}
+
+.pulse-mem-summary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  cursor: pointer;
+  flex-shrink: 0;
+  font: inherit;
+}
+
+.pulse-mem-summary-btn:hover .pulse-mem-total {
+  color: var(--neu-accent);
+}
+
+.pulse-mem-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--neu-text-muted);
+  text-transform: uppercase;
+}
+
+.pulse-mem-total {
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--neu-text-title);
+}
+
+.pulse-mem-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-border-subtle);
+}
+
+.pulse-mem-badge.is-optimal {
+  color: var(--neu-success);
+}
+
+.pulse-mem-badge.is-moderate {
+  color: var(--neu-warning);
+}
+
+.pulse-mem-badge.is-heavy {
+  color: var(--neu-danger);
+}
+
+.pulse-mem-badge.is-unavailable {
+  color: var(--neu-text-muted);
+}
+
+/* Barra empilhada 100% */
+.pulse-mem-stack {
+  display: flex;
+  align-items: stretch;
+  flex: 1 1 180px;
+  min-width: 110px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--neu-track-bg);
+  box-shadow: var(--neu-track-inset);
+  overflow: clip;
+  gap: 1px;
+}
+
+.pulse-mem-segment {
+  height: 100%;
+  min-width: 3px;
+  transition: width 280ms ease, opacity 160ms ease;
+}
+
+.pulse-mem-segment.is-dimmed {
+  opacity: 0.35;
+}
+
+.tone-accent {
+  background: var(--neu-accent);
+}
+
+.tone-secondary {
+  background: var(--neu-signal-secondary);
+}
+
+.tone-warning {
+  background: var(--neu-warning);
+}
+
+.tone-success {
+  background: var(--neu-success);
+}
+
+.tone-muted {
+  background: var(--neu-text-muted);
+}
+
+.pulse-mem-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.pulse-mem-legend::-webkit-scrollbar {
+  display: none;
+}
+
+.pulse-mem-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  color: var(--neu-text-secondary);
+  font-variant-numeric: tabular-nums;
+  transition: color 140ms ease;
+}
+
+.pulse-mem-legend-item.is-highlighted {
+  color: var(--neu-text-title);
+}
+
+.pulse-mem-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.pulse-mem-legend-label {
+  font-weight: 500;
+}
+
+.pulse-mem-legend-val {
+  color: var(--neu-text-title);
+  font-weight: 600;
+}
+
+.pulse-mem-legend-pct {
+  color: var(--neu-text-muted);
+  font-size: 11px;
+}
+
+.pulse-mem-unavail {
+  flex: 1;
+  color: var(--neu-text-muted);
+  font-size: 11px;
+}
+
+.pulse-mem-toggle {
+  flex-shrink: 0;
+  border: 1px solid var(--neu-border-subtle);
+  background: var(--neu-surface);
+  color: var(--neu-text-secondary);
+  border-radius: 8px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pulse-mem-toggle:hover {
+  color: var(--neu-text-title);
+  background: var(--neu-surface-hover);
+}
+
+/* Gaveta expandida com todos os PIDs do Pulse */
+.pulse-mem-drawer {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--neu-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pulse-mem-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.pulse-mem-drawer-head strong {
+  color: var(--neu-text-title);
+  font-size: 12px;
+  margin-right: 8px;
+}
+
+.pulse-mem-drawer-sub {
+  color: var(--neu-text-muted);
+  font-size: 11px;
+}
+
+.pulse-mem-drawer-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pulse-mem-action-btn {
+  border: 1px solid var(--neu-border-subtle);
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pulse-mem-action-btn:hover:not(:disabled) {
+  background: var(--neu-surface-hover);
+  color: var(--neu-accent);
+}
+
+.pulse-mem-action-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.pulse-mem-proc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 150px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+.pulse-mem-proc-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-border-subtle);
+}
+
+.pulse-mem-proc-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.pulse-mem-proc-name strong {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--neu-text-title);
+}
+
+.pulse-mem-proc-cat {
+  font-size: 11px;
+  color: var(--neu-text-muted);
+}
+
+.pulse-mem-proc-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.pulse-mem-proc-pid {
+  font-size: 11px;
+  color: var(--neu-text-muted);
+}
+
+.pulse-mem-proc-val {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--neu-text-title);
+  min-width: 62px;
+  text-align: right;
+}
+
+.pulse-mem-proc-pct {
+  font-size: 11px;
+  color: var(--neu-text-secondary);
+  min-width: 34px;
+  text-align: right;
+}
+
+@media (max-width: 980px) {
+  .pulse-mem-legend {
+    display: none;
+  }
+}

@@ -1,0 +1,573 @@
+/* Overlay do Pulse Assistente: janela opaca, curva feita pelo DWM (AGENTS.md 4.5).
+   O painel não tem raio nem borda; profundidade vem do bisel interno.
+   Só tokens --neu-*: o brilho é feito misturando o acento com a superfície. */
+
+html:has(.assistant-pill),
+html:has(.assistant-card),
+html:has(.assistant-overlay-idle),
+body:has(.assistant-pill),
+body:has(.assistant-card),
+body:has(.assistant-overlay-idle) {
+  margin: 0;
+  overflow: hidden;
+  background: var(--neu-surface);
+}
+
+.assistant-overlay-idle {
+  width: 100vw;
+  height: 100vh;
+  background: var(--neu-surface);
+}
+
+@property --orb-angle {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@keyframes assistant-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes assistant-spin {
+  to {
+    --orb-angle: 360deg;
+  }
+}
+
+@keyframes assistant-breathe {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.55;
+  }
+  50% {
+    transform: scale(1.12);
+    opacity: 1;
+  }
+}
+
+@keyframes assistant-dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+@keyframes assistant-wave-idle {
+  0%,
+  100% {
+    transform: scaleY(0.25);
+  }
+  50% {
+    transform: scaleY(0.85);
+  }
+}
+
+@keyframes assistant-shimmer {
+  from {
+    background-position: -200% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+/* ---------------------------------------------------------------- orbe */
+
+.assistant-orb {
+  --orb-size: 72px;
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--orb-size);
+  height: var(--orb-size);
+}
+
+.assistant-orb.is-small {
+  --orb-size: 34px;
+}
+
+.assistant-orb-halo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--neu-accent-glow) 0%, transparent 70%);
+  opacity: calc(0.35 + var(--orb-level, 0) * 0.65);
+  transform: scale(calc(0.85 + var(--orb-level, 0) * 0.45));
+  transition:
+    transform 140ms ease-out,
+    opacity 140ms ease-out;
+}
+
+.assistant-orb-ring {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: conic-gradient(
+    from var(--orb-angle),
+    var(--neu-accent),
+    var(--neu-signal-secondary),
+    var(--neu-accent-glow),
+    var(--neu-accent)
+  );
+  animation: assistant-spin 2.4s linear infinite;
+}
+
+.assistant-orb.is-thinking .assistant-orb-ring,
+.assistant-orb.is-transcribing .assistant-orb-ring {
+  animation-duration: 0.9s;
+}
+
+.assistant-orb.is-answer .assistant-orb-ring {
+  animation-duration: 6s;
+}
+
+.assistant-orb.is-error .assistant-orb-ring {
+  background: var(--neu-danger);
+  animation: none;
+}
+
+.assistant-orb-core {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: calc(var(--orb-size) - 10px);
+  height: calc(var(--orb-size) - 10px);
+  border-radius: 50%;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-inset-sm);
+  color: var(--neu-accent);
+}
+
+.assistant-orb.is-small .assistant-orb-core {
+  width: calc(var(--orb-size) - 6px);
+  height: calc(var(--orb-size) - 6px);
+}
+
+.assistant-orb-core .pulse-mark {
+  width: 56%;
+  height: 56%;
+}
+
+/* --------------------------------------------------------------- pílula */
+
+.assistant-pill {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100vw;
+  height: 100vh;
+  /* Janela recortada em pílula (raio = metade da altura): o orbe ocupa a
+     ponta esquerda e a onda fica longe da curva da direita. */
+  padding: 0 40px 0 16px;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(
+    120deg,
+    color-mix(in srgb, var(--neu-accent) 12%, var(--neu-surface)) 0%,
+    var(--neu-surface) 55%
+  );
+  color: var(--neu-text-primary);
+  box-shadow:
+    inset 0 1px 0 var(--neu-bevel-light),
+    inset 0 -1px 0 var(--neu-bevel-dark);
+  overflow: clip;
+  animation: assistant-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+.assistant-pill-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.assistant-pill-text strong {
+  display: flex;
+  align-items: baseline;
+  gap: 2px;
+  color: var(--neu-text-title);
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.assistant-pill-text > span {
+  overflow: hidden;
+  color: var(--neu-text-secondary);
+  font-size: 12.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.assistant-pill-live {
+  color: var(--neu-text-primary) !important;
+  font-size: 13.5px !important;
+  font-style: italic;
+}
+
+.assistant-dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-left: 3px;
+}
+
+.assistant-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--neu-accent);
+  animation: assistant-dot 1.2s ease-in-out infinite;
+}
+
+.assistant-dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.assistant-dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+.assistant-wave {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  height: 44px;
+}
+
+.assistant-wave i {
+  width: 4px;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(180deg, var(--neu-accent), var(--neu-signal-secondary));
+  transform: scaleY(var(--bar, 0.12));
+  transition: transform 120ms ease-out;
+}
+
+/* Sem voz para medir (pensando/entendendo): onda própria, contínua. */
+.assistant-wave.is-thinking i,
+.assistant-wave.is-transcribing i {
+  animation: assistant-wave-idle 1s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -80ms);
+  opacity: 0.7;
+}
+
+/* --------------------------------------------------------------- cartão */
+
+.assistant-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100vw;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 0;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--neu-accent) 9%, var(--neu-surface)) 0%,
+    var(--neu-surface) 45%
+  );
+  color: var(--neu-text-primary);
+  box-shadow:
+    inset 0 1px 0 var(--neu-bevel-light),
+    inset 0 -1px 0 var(--neu-bevel-dark);
+  font-size: 14px;
+  line-height: 1.55;
+  animation: assistant-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+
+.assistant-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.assistant-card-title {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  color: var(--neu-text-title);
+  font-size: 15px;
+}
+
+.assistant-card.is-error .assistant-card-title {
+  color: var(--neu-danger);
+}
+
+.assistant-card-tag {
+  padding: 1px 7px;
+  border-radius: 6px;
+  background: var(--neu-accent-soft);
+  color: var(--neu-accent);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.assistant-card-new {
+  padding: 4px 10px;
+  border: 1px solid var(--neu-border-subtle);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--neu-text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.assistant-card-new:hover {
+  background: var(--neu-surface-hover);
+  color: var(--neu-accent);
+}
+
+.assistant-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--neu-text-muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.assistant-context-bar {
+  position: relative;
+  width: 54px;
+  height: 4px;
+  overflow: clip;
+  border-radius: 2px;
+  background: var(--neu-track-bg);
+}
+
+.assistant-context-bar i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 2px;
+  background: var(--neu-accent);
+}
+
+.assistant-context.is-high .assistant-context-bar i {
+  background: var(--neu-warning);
+}
+
+.assistant-card-close {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--neu-text-muted);
+  cursor: pointer;
+}
+
+.assistant-card-close:hover {
+  background: var(--neu-surface-hover);
+  color: var(--neu-text-primary);
+}
+
+.assistant-card-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0 0 10px;
+  border-bottom: 1px solid var(--neu-divider);
+  list-style: none;
+}
+
+.assistant-card-thread li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.assistant-thread-q {
+  color: var(--neu-text-muted);
+  font-style: italic;
+}
+
+.assistant-thread-a {
+  color: var(--neu-text-secondary);
+}
+
+.assistant-card-listening {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--neu-accent);
+  font-weight: 600;
+}
+
+.assistant-card-listening .assistant-wave {
+  height: 28px;
+}
+
+.assistant-card-question {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-xs);
+  color: var(--neu-text-secondary);
+  font-style: italic;
+}
+
+.assistant-card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assistant-card-chips li {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--neu-accent-soft);
+  color: var(--neu-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.assistant-card-shimmer {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: linear-gradient(
+    90deg,
+    var(--neu-surface-sunken) 0%,
+    var(--neu-accent-soft) 50%,
+    var(--neu-surface-sunken) 100%
+  );
+  background-size: 200% 100%;
+  animation: assistant-shimmer 1.4s linear infinite;
+}
+
+.assistant-card-error {
+  margin: 0;
+  color: var(--neu-danger);
+}
+
+.assistant-card-answer {
+  color: var(--neu-text-primary);
+}
+
+.assistant-card-answer p,
+.assistant-card-answer ul {
+  margin: 0 0 8px;
+}
+
+.assistant-card-answer p:last-child,
+.assistant-card-answer ul:last-child {
+  margin-bottom: 0;
+}
+
+.assistant-card-answer ul {
+  padding-left: 18px;
+}
+
+.assistant-card-answer code {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--neu-surface-sunken);
+  font-size: 12px;
+}
+
+.mini-md-link {
+  color: var(--neu-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.assistant-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--neu-divider);
+}
+
+.assistant-card-meta {
+  flex: 1;
+  min-width: 0;
+  color: var(--neu-text-muted);
+  font-size: 11.5px;
+}
+
+.assistant-card-body.is-expanded {
+  max-height: 320px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+/* Some até o cartão ser tocado: só aparece com o mouse ou o foco. */
+.assistant-card-expand {
+  padding: 4px 10px;
+  border: 1px solid var(--neu-border-subtle);
+  border-radius: 8px;
+  background: var(--neu-surface-hover);
+  color: var(--neu-text-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+.assistant-card:hover .assistant-card-expand,
+.assistant-card-expand:focus-visible,
+.assistant-card-expand[aria-expanded="true"] {
+  opacity: 1;
+}
+
+.assistant-card-btn {
+  margin-left: auto;
+  padding: 5px 12px;
+  border: 1px solid var(--neu-border-subtle);
+  border-radius: 8px;
+  background: var(--neu-surface-hover);
+  color: var(--neu-text-primary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.assistant-card-btn:hover {
+  background: var(--neu-surface-active);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .assistant-pill,
+  .assistant-card,
+  .assistant-orb-ring,
+  .assistant-dots i,
+  .assistant-wave i,
+  .assistant-card-shimmer {
+    animation: none !important;
+  }
+
+  .assistant-orb-halo,
+  .assistant-wave i {
+    transition: none;
+  }
+}
