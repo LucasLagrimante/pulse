@@ -1,16 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Search } from "lucide-react";
+
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
 import "./App.css";
 import "./identity.css";
 import "./DataTable.css";
-import { ActivityProcessTable } from "./ActivityProcessTable";
+
 import { PulseMemoryTicker } from "./PulseMemoryTicker";
-import { PulseMark, ModuleIcon, PulseLoading } from "./Identity";
-import { MiniCapacityBar, SparklineChart } from "./Charts";
-import { PerformanceModule } from "./PerformanceModule";
+import { PulseMark, PulseLoading } from "./Identity";
+
 import {
   DEFAULT_TELEMETRY_PREFERENCES,
   buildUnifiedMetrics,
@@ -19,54 +18,33 @@ import {
   type PerformanceGroup,
   type TelemetryPreferences,
 } from "./telemetry";
-// Módulos pesados em chunks lazy: o flyout do tray e a primeira pintura nunca
-// os baixam/executam — só carregam ao abrir a aba correspondente. Sem perda
-// funcional: o fallback reutiliza o loading padrão do app.
-const DiskAnalyzer = lazy(() => import("./DiskAnalyzer").then(module => ({ default: module.DiskAnalyzer })));
-const DiskCleanup = lazy(() => import("./DiskCleanup").then(module => ({ default: module.DiskCleanup })));
-const FileExplorer = lazy(() => import("./FileExplorer").then(module => ({ default: module.FileExplorer })));
-const SubscriptionUsage = lazy(() => import("./SubscriptionUsage").then(module => ({ default: module.SubscriptionUsage })));
-const ServicesHub = lazy(() => import("./ServicesHub").then(module => ({ default: module.ServicesHub })));
-const UninstallHub = lazy(() => import("./UninstallHub").then(module => ({ default: module.UninstallHub })));
-const NetworkSecurity = lazy(() => import("./NetworkSecurity").then(module => ({ default: module.NetworkSecurity })));
-const SecurityHub = lazy(() => import("./SecurityHub").then(module => ({ default: module.SecurityHub })));
-const BetaHub = lazy(() => import("./BetaHub").then(module => ({ default: module.BetaHub })));
-const LauncherWindow = lazy(() => import("./LauncherWindow").then(module => ({ default: module.LauncherWindow })));
-const AssistantHub = lazy(() => import("./assistant/AssistantHub").then(module => ({ default: module.AssistantHub })));
-const AssistantFab = lazy(() => import("./assistant/AssistantFab").then(module => ({ default: module.AssistantFab })));
-const AssistantOverlay = lazy(() => import("./assistant/AssistantOverlay").then(module => ({ default: module.AssistantOverlay })));
 import { currentPlatformCopy, usePlatformCopy } from "./platform";
-import { ALL_NAVIGATION_ITEMS, type NavigationItem } from "./appShared";
+import { FileExplorer, SubscriptionUsage, ServicesHub, UninstallHub, NetworkSecurity, SecurityHub, BetaHub, LauncherWindow, AssistantHub, AssistantOverlay } from "./lazyModules";
+import { OverviewView } from "./views/OverviewView";
+import { ActivityView } from "./views/ActivityView";
+import { PerformanceView } from "./views/PerformanceView";
+import { StorageView } from "./views/StorageView";
+import { StartupView } from "./views/StartupView";
+import { DebugView } from "./views/DebugView";
+import { InfoView } from "./views/InfoView";
+import { ShellSidebar } from "./views/ShellSidebar";
+import { ShellCommandBar } from "./views/ShellCommandBar";
+import { ShellHeading } from "./views/ShellHeading";
+import { ShellDialogs } from "./views/ShellDialogs";
+import { ALL_NAVIGATION_ITEMS } from "./appShared";
 import { DEFAULT_BETA_FEATURES, type BetaFeaturesConfig } from "./betaFeatures";
 import { Moon, Sun } from "lucide-react";
-import { PrivilegeIndicator } from "./PrivilegeIndicator";
-
-const STARTUP_SORT_COLUMNS: { id: "name" | "slowest" | "status"; label: string; hint: string; start?: boolean }[] = [
-  { id: "name", label: "Programa", hint: "Ordenar por nome (A-Z)", start: true },
-  { id: "slowest", label: "Impacto", hint: "Mais lentos primeiro" },
-  { id: "status", label: "Estado", hint: "Ativados primeiro" },
-];
 
 import {
   moduleCopyFor,
-  formatByteRate,
-  formatCapacity,
-  diskHealthTagClass,
-  debugCategoryLabel,
-  debugOperationLabel,
   groupConsecutiveDebugEntries,
   getDiskCapacityHealth,
-  diskCapacityColor,
-  processSortColumnLabel,
   sortProcesses,
   INITIAL_BOOT_MINIMUM_MS,
   INITIAL_CHART_SKELETON_MS,
   INITIAL_CHART_SAMPLE_DELAY_MS,
   MIN_CHART_HISTORY_SAMPLES,
   TELEMETRY_POLL_INTERVAL_MS,
-  TOP_PROCESS_LIMIT,
-  isWslHostProcess,
-  metric,
   selectCpuSensor,
   selectGpuSensor,
 } from "./appShared";
@@ -87,12 +65,6 @@ import type {
 } from "./appShared";
 import {
   CrashBoundary,
-  DiskHealthBadge,
-  FileList,
-  ProcessList,
-  ScanFoldersBar,
-  ToastNotification,
-  formatStartupDuration,
   type ToastStatus,
 } from "./appComponents";
 import { TrayFlyout } from "./TrayFlyout";
@@ -1148,410 +1120,124 @@ function MainApp({
     <CrashBoundary key={activeArea} onRecover={() => setActiveArea("Visão geral")}>
       <main className="app-shell">
         {booting && <div className="boot-overlay"><PulseLoading minimal /><button onClick={() => setBooting(false)}>Continuar para o painel</button></div>}
-        <aside className="sidebar">
-          <div className="brand">
-            <PulseMark />
-            <div>
-              <h1>Pulse</h1>
-              <p>{pc.brandSubtitle}</p>
-            </div>
-          </div>
-          <nav aria-label="Navegação principal">
-            <p className="nav-label">MÓDULOS</p>
-            <ul>
-              {visibleNavigationItems.map(item => (
-                <li key={item}>
-                  <button
-                    aria-current={activeArea === item ? "page" : undefined}
-                    className={`nav-item ${activeArea === item ? "active" : ""}`}
-                    title={item}
-                    onClick={() => setActiveArea(item)}
-                  >
-                    <ModuleIcon name={item} index={ALL_NAVIGATION_ITEMS.indexOf(item)} />
-                    <span className="nav-title">{item}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <div className="sidebar-foot">
-            <div className="sidebar-actions">
-              <button
-                type="button"
-                className={`about-nav ${activeArea === "Recursos Beta" ? "active" : ""}`}
-                aria-current={activeArea === "Recursos Beta" ? "page" : undefined}
-                aria-label="Recursos Beta"
-                title="Recursos Beta"
-                onClick={() => setActiveArea("Recursos Beta")}
-              >
-                <span aria-hidden="true" className="beta-mark">β</span>
-                {(betaFeatures.peripheralBattery ||
-                  betaFeatures.customDock ||
-                  betaFeatures.pulseRunner ||
-                  betaFeatures.pulseAssistant) && (
-                  <small className="beta-nav-count">
-                    {Number(betaFeatures.peripheralBattery) +
-                      Number(betaFeatures.customDock) +
-                      Number(betaFeatures.pulseRunner) +
-                      Number(betaFeatures.pulseAssistant)}
-                  </small>
-                )}
-              </button>
-              <button
-                type="button"
-                className={`about-nav ${activeArea === "Informações" ? "active" : ""}`}
-                aria-current={activeArea === "Informações" ? "page" : undefined}
-                aria-label="Sobre o Pulse"
-                title="Sobre o Pulse"
-                onClick={() => setActiveArea("Informações")}
-              >
-                <span aria-hidden="true">i</span>
-              </button>
-              <button
-                type="button"
-                className="about-nav about-nav-exit"
-                aria-label="Sair do Pulse"
-                title="Sair do Pulse"
-                onClick={() => setShowCloseDialog(true)}
-              >
-                <span aria-hidden="true">⏻</span>
-              </button>
-            </div>
-            <div className="sidebar-status">
-              <span className="connection-state">LOCAL</span>
-              <p>
-                Sem nuvem
-                <br />
-                Sem conta
-              </p>
-            </div>
-          </div>
-        </aside>
+        <ShellSidebar
+          activeArea={activeArea}
+          betaFeatures={betaFeatures}
+          pc={pc}
+          setActiveArea={setActiveArea}
+          setShowCloseDialog={setShowCloseDialog}
+          visibleNavigationItems={visibleNavigationItems}
+        />
 
         <section className="content">
-          <header className="command-bar">
-            <div>
-              <span>HOST</span>
-              <b>ESTAÇÃO LOCAL</b>
-            </div>
-            <div>
-              <span>COLETA</span>
-              <b className={overview ? "state-good" : "state-pending"}>
-                {overview ? "ATIVA" : "INICIANDO"}
-              </b>
-            </div>
-            <PrivilegeIndicator />
-            <label className="header-toggle">
-              <span>{pc.startWithOs}</span>
-              <input
-                aria-label={pc.startWithOsAria}
-                type="checkbox"
-                checked={startupEnabled}
-                onChange={e => void togglePulse(e.target.checked)}
-              />
-            </label>
-            <label
-              className="header-toggle"
-              title="Verificar e instalar novas versões do Pulse automaticamente ao iniciar"
-            >
-              <span>ATUALIZAR AO INICIAR</span>
-              <input
-                aria-label="Atualizar ao iniciar"
-                type="checkbox"
-                checked={autoUpdateEnabled}
-                onChange={e => void toggleAutoUpdate(e.target.checked)}
-              />
-            </label>
-            <label className="header-toggle">
-              <span>DEBUG</span>
-              <input
-                aria-label="Modo Debug"
-                type="checkbox"
-                checked={debugEnabled}
-                onChange={e => void toggleDebug(e.target.checked)}
-              />
-            </label>
-            <button
-              type="button"
-              className="theme-toggle-button"
-              aria-label={`Alternar para tema ${theme === "light" ? "escuro" : "claro"}`}
-              title={`Tema atual: ${theme === "light" ? "Claro (Porcelain)" : "Escuro (Obsidian)"}. Clique para alternar.`}
-              onClick={toggleTheme}
-            >
-              {theme === "light" ? (
-                <>CLARO <Sun className="theme-toggle-icon" size={16} aria-hidden="true" /></>
-              ) : (
-                <>ESCURO <Moon className="theme-toggle-icon" size={16} aria-hidden="true" /></>
-              )}
-            </button>
-            <button
-              type="button"
-              aria-label="Minimizar para o tray icon"
-              className="tray-minimize-button"
-              title="Minimizar para a área de notificação da barra de tarefas"
-              onClick={() => void handleMinimizeToTray()}
-            >
-              BANDEJA 🗕
-            </button>
-            <button className="refresh-button" onClick={() => void refresh()}>
-              RELER DADOS <span>↻</span>
-            </button>
-          </header>
+          <ShellCommandBar
+            autoUpdateEnabled={autoUpdateEnabled}
+          debugEnabled={debugEnabled}
+          handleMinimizeToTray={handleMinimizeToTray}
+          overview={overview}
+          pc={pc}
+          refresh={refresh}
+          startupEnabled={startupEnabled}
+          toggleAutoUpdate={toggleAutoUpdate}
+          toggleDebug={toggleDebug}
+            togglePulse={togglePulse}
+            theme={theme}
+            toggleTheme={toggleTheme}
+          />
 
-          <div className={`overview-heading${activeArea === "Armazenamento" ? " storage-overview-heading" : ""}`}>
-            <div>
-              <p className="eyebrow">
-                {module.eyebrow} /{" "}
-                {activeArea === "Informações"
-                  ? "INFO"
-                  : activeArea === "Recursos Beta"
-                    ? "BETA"
-                    : `0${ALL_NAVIGATION_ITEMS.indexOf(activeArea as NavigationItem) + 1}`}
-              </p>
-              <h2>{module.title}</h2>
-            </div>
-            <p className="intro">{module.intro}</p>
-          </div>
+        <ShellHeading
+          activeArea={activeArea}
+          module={module}
+        />
 
           <div className="workspace">
-            {activeArea === "Visão geral" && (
-              <section className="dashboard">
-                <h3 className="sr-only">Painel de telemetria local</h3>
-                <div className="metric-grid">
-                  <span className="sr-only">Inicialização e cobertura</span>
-                  <button
-                    aria-label="Abrir desempenho — CPU"
-                    className="metric-card"
-                    onClick={() => setActiveArea("Desempenho")}
-                  >
-                    <div className="metric-card-top">
-                      <p>CPU agora</p>
-                      <span className="metric-badge-live">AO VIVO</span>
-                    </div>
-                    <strong>{metric(overview?.cpuPercent, "%")}</strong>
-                    <SparklineChart
-                      data={cpuHistory}
-                      loading={cpuChartLoading}
-                      color="var(--neu-accent)"
-                      height={32}
-                      showGrid
-                      ariaLabel="Gráfico de tendência de CPU"
-                    />
-                  </button>
-                  <button
-                    className="metric-card"
-                    onClick={() => setActiveArea("Desempenho")}
-                  >
-                    <div className="metric-card-top">
-                      <p>Memória RAM</p>
-                      <span className="metric-badge-live">AO VIVO</span>
-                    </div>
-                    <strong>{metric(overview?.memoryUsedGb, " GB")}</strong>
-                    <SparklineChart
-                      data={ramHistory}
-                      loading={ramChartLoading}
-                      color="var(--neu-signal-secondary)"
-                      height={32}
-                      showGrid
-                      ariaLabel="Gráfico de tendência de memória RAM"
-                    />
-                  </button>
-                  <button
-                    className={`metric-card disk-health-card disk-health-${diskHealth}`}
-                    aria-label={`Abrir armazenamento — ${diskHealth === "critical" ? "espaço crítico" : diskHealth === "warning" ? "armazenamento quase cheio" : "capacidade local"}`}
-                    onClick={() => setActiveArea("Armazenamento")}
-                  >
-                    <div className="metric-card-top">
-                      <p>{pc.systemDisk}</p>
-                      <DiskHealthBadge health={diskHealth} />
-                    </div>
-                    <strong>{metric(overview?.diskUsedGb, " GB")}</strong>
-                    <MiniCapacityBar
-                      usedGb={overview?.diskUsedGb}
-                      totalGb={overview?.diskTotalGb}
-                      percent={diskPercent}
-                      color={diskCapacityColor(diskHealth)}
-                      ariaLabel="Gráfico de ocupação de disco"
-                      loading={overviewLoading}
-                    />
-                  </button>
-                  <button
-                    aria-label="Abrir inicialização e segurança"
-                    className="metric-card"
-                    onClick={() => setActiveArea("Inicialização e segurança")}
-                  >
-                    <div className="metric-card-top">
-                      <p>Inicialização</p>
-                      <span className="startup-active-badge">
-                        {startupItemsLoaded
-                          ? `${startupStats.active} ${startupStats.active === 1 ? "ATIVO" : "ATIVOS"}`
-                          : "ATIVOS —"}
-                      </span>
-                    </div>
-                    <strong>{overview?.startupItemCount ?? "—"}</strong>
-                    <div className="startup-metric-visual" aria-hidden="true">
-                      <div className="startup-dots">
-                        {Array.from({ length: Math.min(8, overview?.startupItemCount ?? 0) }).map(
-                          (_, i) => (
-                            <span key={i} className="startup-dot active" />
-                          ),
-                        )}
-                      </div>
-                    </div>
-                    <small>{pc.startupDetected}</small>
-                  </button>
-                </div>
+            <OverviewView
+              activeArea={activeArea}
+              busy={busy}
+              cpuChartLoading={cpuChartLoading}
+              cpuHistory={cpuHistory}
+              diskHealth={diskHealth}
+              diskPercent={diskPercent}
+              fileCategory={fileCategory}
+              fileQuery={fileQuery}
+              fileSort={fileSort}
+              filesLoading={filesLoading}
+              filteredFiles={filteredFiles}
+              openFile={openFile}
+              overview={overview}
+              overviewLoading={overviewLoading}
+              pc={pc}
+              processes={processes}
+              ramChartLoading={ramChartLoading}
+              ramHistory={ramHistory}
+              refresh={refresh}
+              startupItemsLoaded={startupItemsLoaded}
+              startupStats={startupStats}
+              setActiveArea={setActiveArea}
+              setFileCategory={setFileCategory}
+              setFileQuery={setFileQuery}
+              setFileSort={setFileSort}
+            />
 
-                <div className="detail-grid">
-                  <section className="panel process-panel">
-                    <div className="panel-title">
-                      <h3>Processos com mais RAM</h3>
-                      <span className="live-dot">AO VIVO</span>
-                    </div>
-                    <ProcessList processes={processes} />
-                  </section>
-                  <FileList
-                    files={filteredFiles}
-                    busy={busy || filesLoading}
-                    fileQuery={fileQuery}
-                    fileCategory={fileCategory}
-                    fileSort={fileSort}
-                    onQueryChange={setFileQuery}
-                    onCategoryChange={setFileCategory}
-                    onSortChange={setFileSort}
-                    onRefresh={() => void refresh()}
-                    onOpen={openFile}
-                  />
-                </div>
-              </section>
-            )}
+            <ActivityView
+              activeArea={activeArea}
+              handleProcessSort={handleProcessSort}
+              overview={overview}
+              processSort={processSort}
+              processSortDirection={processSortDirection}
+              sortedProcesses={sortedProcesses}
+              terminatingProcessId={terminatingProcessId}
+              setProcessToClose={setProcessToClose}
+            />
 
-            {activeArea === "Atividade" && (
-              <section className="module-dashboard">
-                <section className="panel tall-panel">
-                  <div className="panel-title">
-                    <div className="panel-title-copy">
-                      <h3>Grupos de aplicativos em execução</h3>
-                      <small>
-                        Até {TOP_PROCESS_LIMIT} grupos ordenados por {processSortColumnLabel[processSort]} · passe o
-                        mouse sobre uma linha para ver a ação dela
-                      </small>
-                    </div>
-                    <span className="live-dot">AO VIVO</span>
-                  </div>
-                  <ActivityProcessTable
-                    processes={sortedProcesses}
-                    limit={TOP_PROCESS_LIMIT}
-                    memoryTotalGb={overview?.memoryTotalGb}
-                    onTerminate={setProcessToClose}
-                    terminatingId={terminatingProcessId}
-                    sortBy={processSort}
-                    sortDirection={processSortDirection}
-                    onSortChange={handleProcessSort}
-                  />
-                </section>
-              </section>
-            )}
+            <PerformanceView
+              activeArea={activeArea}
+              cpuChartLoading={cpuChartLoading}
+              cpuHistory={cpuHistory}
+              cpuSensor={cpuSensor}
+              devices={devices}
+              downloadHistory={downloadHistory}
+              gpuChartLoading={gpuChartLoading}
+              gpuHistory={gpuHistory}
+              gpuSensor={gpuSensor}
+              hardwareTelemetry={hardwareTelemetry}
+              metricHistories={metricHistories}
+              otherSensors={otherSensors}
+              overview={overview}
+              perfSelectedGroup={perfSelectedGroup}
+              performance={performance}
+              ramChartLoading={ramChartLoading}
+              ramHistory={ramHistory}
+              telemetryPrefs={telemetryPrefs}
+              unifiedMetrics={unifiedMetrics}
+              updateTelemetryPrefs={updateTelemetryPrefs}
+              uploadHistory={uploadHistory}
+              setPerfSelectedGroup={setPerfSelectedGroup}
+            />
 
-            {activeArea === "Desempenho" && (
-              <PerformanceModule
-                overview={overview ?? null}
-                performance={performance ?? null}
-                devices={devices ?? null}
-                hardwareTelemetry={hardwareTelemetry}
-                unifiedMetrics={unifiedMetrics}
-                metricHistories={metricHistories}
-                preferences={telemetryPrefs}
-                onUpdatePreferences={updateTelemetryPrefs}
-                selectedGroup={perfSelectedGroup}
-                onSelectGroup={setPerfSelectedGroup}
-                cpuHistory={cpuHistory}
-                ramHistory={ramHistory}
-                gpuHistory={gpuHistory}
-                downloadHistory={downloadHistory}
-                uploadHistory={uploadHistory}
-                cpuChartLoading={cpuChartLoading}
-                ramChartLoading={ramChartLoading}
-                gpuChartLoading={gpuChartLoading}
-                cpuSensor={cpuSensor}
-                gpuSensor={gpuSensor}
-                otherSensors={otherSensors}
-                metricFmt={metric}
-                formatByteRate={formatByteRate}
-                formatCapacity={formatCapacity}
-                diskCapacityColor={diskCapacityColor}
-                getDiskCapacityHealth={getDiskCapacityHealth}
-                diskHealthTagClass={diskHealthTagClass}
-              />
-            )}
-
-            {activeArea === "Armazenamento" && (
-              <section className="module-dashboard storage-module">
-                <nav className="storage-tabs-bar" aria-label="Ferramentas de armazenamento">
-                  <button
-                    type="button"
-                    className={`storage-tab-btn ${storageSubTab === "analyzer" ? "active" : ""}`}
-                    onClick={() => setStorageSubTab("analyzer")}
-                  >
-                    <span>ANÁLISE DE DISCO (TREE SIZE)</span>
-                    <span className="storage-tab-badge">NOVO</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`storage-tab-btn ${storageSubTab === "recent" ? "active" : ""}`}
-                    onClick={() => setStorageSubTab("recent")}
-                  >
-                    <span>ARQUIVOS RECENTES</span>
-                  </button>
-                  <button
-                    type="button"
-                    className={`storage-tab-btn ${storageSubTab === "cleanup" ? "active" : ""}`}
-                    onClick={() => setStorageSubTab("cleanup")}
-                  >
-                    <span>LIMPEZA DE DISCO</span>
-                    <span className="storage-tab-badge">SEGURO</span>
-                  </button>
-                </nav>
-
-                <div className="storage-subview" hidden={storageSubTab !== "analyzer"}>
-                  <Suspense fallback={<PulseLoading compact />}>
-                    <DiskAnalyzer
-                      overviewDiskUsedGb={overview?.diskUsedGb}
-                      overviewDiskTotalGb={overview?.diskTotalGb}
-                    />
-                  </Suspense>
-                </div>
-
-                <div className="storage-subview" hidden={storageSubTab !== "recent"}>
-                  <ScanFoldersBar
-                    customFolders={customFolders}
-                    newFolderPath={newFolderPath}
-                    loading={folderActionLoading}
-                    onNewFolderPathChange={setNewFolderPath}
-                    onAddFolder={handleAddCustomFolder}
-                    onRemoveFolder={handleRemoveCustomFolder}
-                  />
-                  <FileList
-                    files={filteredFiles}
-                    busy={busy || filesLoading}
-                    fileQuery={fileQuery}
-                    fileCategory={fileCategory}
-                    fileSort={fileSort}
-                    onQueryChange={setFileQuery}
-                    onCategoryChange={setFileCategory}
-                    onSortChange={setFileSort}
-                    onRefresh={() => void refresh()}
-                    onOpen={openFile}
-                  />
-                </div>
-
-                <div className="storage-subview" hidden={storageSubTab !== "cleanup"}>
-                  <Suspense fallback={<PulseLoading compact />}>
-                    <DiskCleanup />
-                  </Suspense>
-                </div>
-              </section>
-            )}
+            <StorageView
+              activeArea={activeArea}
+              busy={busy}
+              customFolders={customFolders}
+              fileCategory={fileCategory}
+              fileQuery={fileQuery}
+              fileSort={fileSort}
+              filesLoading={filesLoading}
+              filteredFiles={filteredFiles}
+              folderActionLoading={folderActionLoading}
+              handleAddCustomFolder={handleAddCustomFolder}
+              handleRemoveCustomFolder={handleRemoveCustomFolder}
+              newFolderPath={newFolderPath}
+              openFile={openFile}
+              overview={overview}
+              refresh={refresh}
+              storageSubTab={storageSubTab}
+              setFileCategory={setFileCategory}
+              setFileQuery={setFileQuery}
+              setFileSort={setFileSort}
+              setNewFolderPath={setNewFolderPath}
+              setStorageSubTab={setStorageSubTab}
+            />
 
             {activeArea === "Desinstalar programas" && (
               <Suspense fallback={<PulseLoading compact />}>
@@ -1559,188 +1245,20 @@ function MainApp({
               </Suspense>
             )}
 
-            {activeArea === "Inicialização e segurança" && (
-              <section className="module-dashboard st-hub" aria-label="Inicialização e segurança">
-                <div className="dt dt--startup">
-                  <div className="dt-toolbar">
-                    <div className="dt-toolbar-start">
-                      <label className="dt-search">
-                        <Search size={15} aria-hidden="true" />
-                        <input
-                          type="search"
-                          placeholder="Filtrar por nome, comando ou origem"
-                          value={startupSearch}
-                          onChange={e => setStartupSearch(e.target.value)}
-                          aria-label="Buscar itens de inicialização"
-                        />
-                      </label>
-                    </div>
-                    <dl className="dt-summary" aria-label="Resumo dos itens de inicialização">
-                      <div>
-                        <dt>Itens</dt>
-                        <dd>{startupItemsLoaded ? startupStats.total : "—"}</dd>
-                      </div>
-                      <div>
-                        <dt>Ativados</dt>
-                        <dd className="st-summary-active">{startupItemsLoaded ? startupStats.active : "—"}</dd>
-                      </div>
-                      <div>
-                        <dt>Desativados</dt>
-                        <dd>{startupItemsLoaded ? startupStats.disabled : "—"}</dd>
-                      </div>
-                      <div>
-                        <dt>Alto impacto</dt>
-                        <dd className={startupStats.slowest > 0 ? "st-summary-slow" : undefined}>
-                          {startupItemsLoaded ? startupStats.slowest : "—"}
-                        </dd>
-                      </div>
-                    </dl>
-                  </div>
-                  <p className="dt-note">
-                    {pc.startupSources || (
-                      <>
-                        Registro HKCU/HKLM, pasta Inicializar e pacotes do Windows. Ativar e desativar usa o
-                        StartupApproved, o mesmo do Gerenciador de Tarefas; impacto medido pelo log de desempenho de boot.
-                      </>
-                    )}
-                  </p>
-
-                  {startupStats.slowest > 0 && (
-                    <div className="startup-alert" role="note">
-                      <span className="startup-alert-badge">AVISO DE DESEMPENHO</span>
-                      <p>
-                        <strong>{startupStats.slowest} {startupStats.slowest === 1 ? "aplicativo de alto impacto detectado" : "aplicativos de alto impacto detectados"}.</strong> Eles demandam mais tempo de CPU e disco na inicialização. Desativar itens desnecessários acelera o boot do {pc.osLabel}.
-                      </p>
-                    </div>
-                  )}
-
-                  <div className="dt-table">
-                    <div className="dt-head">
-                      {STARTUP_SORT_COLUMNS.map(({ id, label, hint, start }) => {
-                        const isActive = startupSort === id;
-                        return (
-                          <button
-                            key={id}
-                            type="button"
-                            className={`dt-sort${start ? " is-start" : ""}${isActive ? " is-active" : ""}`}
-                            aria-label={`Ordenar por ${label.toLowerCase()}`}
-                            aria-pressed={isActive}
-                            title={isActive ? "Voltar à ordem recomendada (ativos e mais lentos primeiro)" : hint}
-                            onClick={() => setStartupSort(isActive ? "recommended" : id)}
-                          >
-                            {label}
-                            {isActive && (
-                              <span className="dt-sort-arrow" aria-hidden="true">
-                                {id === "name" ? "↑" : "↓"}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })}
-                      <span className="dt-center" aria-hidden="true">Iniciar</span>
-                    </div>
-
-                    {startupLoadError && !startupItemsLoaded ? (
-                      <div className="dt-empty" role="alert">
-                        <p>Não foi possível ler os itens de inicialização: {startupLoadError}</p>
-                        <button type="button" className="dt-empty-reset" onClick={() => void loadStartupItems()}>
-                          Tentar de novo
-                        </button>
-                      </div>
-                    ) : !startupItemsLoaded ? (
-                      <div className="dt-empty" role="status">
-                        <p>{pc.startupReading}</p>
-                      </div>
-                    ) : filteredStartupItems.length === 0 ? (
-                      <div className="dt-empty" role="status">
-                        {startupSearch.trim() ? (
-                          <>
-                            <p>Nenhum item corresponde a “{startupSearch.trim()}”.</p>
-                            <button type="button" className="dt-empty-reset" onClick={() => setStartupSearch("")}>
-                              Limpar filtro
-                            </button>
-                          </>
-                        ) : (
-                          <p>Nenhum item de inicialização encontrado.</p>
-                        )}
-                      </div>
-                    ) : (
-                      <ul className="dt-list" role="list">
-                        {filteredStartupItems.map(item => {
-                          const isHigh =
-                            item.impact === "Alto impacto" ||
-                            (item.startupTimeMs != null && item.startupTimeMs >= 1000);
-                          const isMed =
-                            item.impact === "Médio impacto" ||
-                            (item.startupTimeMs != null &&
-                              item.startupTimeMs >= 300 &&
-                              item.startupTimeMs < 1000);
-                          const impactClass = isHigh
-                            ? "impact-high"
-                            : isMed
-                              ? "impact-medium"
-                              : "impact-low";
-                          const durationStr = formatStartupDuration(item.startupTimeMs);
-
-                          return (
-                            <li
-                              className={`dt-row row-hl st-row${!item.enabled ? " is-disabled" : ""}${isHigh ? " is-high-impact" : ""}`}
-                              key={`${item.origin}-${item.name}`}
-                            >
-                              <div className="dt-identity" title={`${item.name} · ${item.command}`}>
-                                <span className="dt-icon" aria-hidden="true">
-                                  {item.icon ? (
-                                    <img src={item.icon} alt="" loading="lazy" />
-                                  ) : (
-                                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth={1.6}>
-                                      <rect x="3.75" y="3.75" width="16.5" height="16.5" rx="4.5" />
-                                      <path d="M8.25 9.25h7.5M8.25 13h4.75" strokeLinecap="round" />
-                                    </svg>
-                                  )}
-                                </span>
-                                <span className="dt-name">
-                                  <strong>{item.name}</strong>
-                                  <small>
-                                    {item.origin} · {item.command}
-                                  </small>
-                                </span>
-                              </div>
-                              <span className="st-impact-cell">
-                                <span className={`impact-badge ${impactClass}`}>
-                                  {item.impact || "Não medido"}
-                                  {durationStr ? ` · ${durationStr}` : ""}
-                                </span>
-                              </span>
-                              <span className="st-status-cell">
-                                <span className={`status-badge ${item.enabled ? "status-enabled" : "status-disabled"}`}>
-                                  {item.enabled ? "Ativado" : "Desativado"}
-                                </span>
-                              </span>
-                              <span className="dt-action">
-                                {item.canChange ? (
-                                  <span className="startup-toggle-cell">
-                                    <input
-                                      aria-label={`${item.enabled ? "Desativar" : "Ativar"} ${item.name}`}
-                                      type="checkbox"
-                                      checked={item.enabled}
-                                      onChange={e => handleToggleStartup(item, e.target.checked)}
-                                    />
-                                  </span>
-                                ) : (
-                                  <small className="st-readonly" title={item.unavailableReason ?? "Somente leitura"}>
-                                    Somente leitura
-                                  </small>
-                                )}
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    )}
-                  </div>
-                </div>
-              </section>
-            )}
+            <StartupView
+              activeArea={activeArea}
+              filteredStartupItems={filteredStartupItems}
+              handleToggleStartup={handleToggleStartup}
+              loadStartupItems={loadStartupItems}
+              pc={pc}
+              startupItemsLoaded={startupItemsLoaded}
+              startupLoadError={startupLoadError}
+              startupSearch={startupSearch}
+              startupSort={startupSort}
+              startupStats={startupStats}
+              setStartupSearch={setStartupSearch}
+              setStartupSort={setStartupSort}
+            />
 
             {activeArea === "Segurança" && (
               <Suspense fallback={<PulseLoading compact />}>
@@ -1784,223 +1302,37 @@ function MainApp({
               </Suspense>
             )}
 
-            {activeArea === "Debug" && (
-              <section className="module-dashboard debug-dashboard">
-                <section className="panel debug-overview">
-                  <div className="debug-overview-heading">
-                    <div className="debug-control-copy">
-                      <div className={`debug-live-indicator ${debugEnabled ? "is-active" : ""}`}>
-                        <span aria-hidden="true" />
-                        {debugEnabled ? "AUDITORIA ATIVA" : "AUDITORIA PAUSADA"}
-                      </div>
-                      <h3>Registro técnico da execução</h3>
-                      <p>
-                        Operações instrumentadas, duração e resultado — sem inspecionar arquivos ou enviar dados.
-                      </p>
-                    </div>
-                    <label className="debug-switch">
-                      <span>{debugEnabled ? "Registrando" : "Pausado"}</span>
-                      <input
-                        aria-label="Modo Debug"
-                        type="checkbox"
-                        checked={debugEnabled}
-                        onChange={e => void toggleDebug(e.target.checked)}
-                      />
-                    </label>
-                  </div>
+            <DebugView
+              activeArea={activeArea}
+              clearDebugAudit={clearDebugAudit}
+              copyDebugAudit={copyDebugAudit}
+              debugAuditInfo={debugAuditInfo}
+              debugCategories={debugCategories}
+              debugCategory={debugCategory}
+              debugEnabled={debugEnabled}
+              debugLoading={debugLoading}
+              debugLog={debugLog}
+              debugOutcome={debugOutcome}
+              debugQuery={debugQuery}
+              debugStats={debugStats}
+              exportDebugAudit={exportDebugAudit}
+              filteredDebugLog={filteredDebugLog}
+              groupedDebugLog={groupedDebugLog}
+              loadDebugAudit={loadDebugAudit}
+              toggleDebug={toggleDebug}
+              setDebugCategory={setDebugCategory}
+              setDebugOutcome={setDebugOutcome}
+              setDebugQuery={setDebugQuery}
+            />
 
-                  <div className="debug-summary">
-                    <section className="debug-stats" aria-label="Resumo da auditoria">
-                      <article className="debug-stat"><span>EVENTOS</span><strong>{debugStats.total}</strong><small>nesta execução</small></article>
-                      <article className={`debug-stat ${debugStats.errors ? "has-error" : ""}`}><span>FALHAS</span><strong>{debugStats.errors}</strong><small>resultado técnico</small></article>
-                      <article className="debug-stat"><span>TEMPO MÉDIO</span><strong>{debugStats.average != null ? `${debugStats.average} ms` : "—"}</strong><small>operações medidas</small></article>
-                      <article className="debug-stat"><span>MAIS LENTA</span><strong>{debugStats.slowest != null ? `${debugStats.slowest} ms` : "—"}</strong><small>nesta execução</small></article>
-                    </section>
-
-                    <section className="debug-transparency" aria-label="Escopo e privacidade da auditoria">
-                      <div><span>VERSÃO / PLATAFORMA</span><strong>{debugAuditInfo ? `${debugAuditInfo.applicationVersion} · ${debugAuditInfo.platform}` : "Consultando…"}</strong></div>
-                      <div><span>RETENÇÃO</span><strong>{debugAuditInfo ? `${debugAuditInfo.entryCount} de ${debugAuditInfo.retentionLimit} eventos` : "Consultando…"}</strong></div>
-                      <div><span>PERSISTÊNCIA REAL</span><strong>{debugAuditInfo?.persistence ?? "Somente a execução atual"}</strong></div>
-                      {debugAuditInfo?.enabled && debugAuditInfo.logDirectory && (
-                        <div><span>PASTA DOS LOGS</span><strong className="debug-log-directory">{debugAuditInfo.logDirectory}</strong></div>
-                      )}
-                      <div><span>RESIDÊNCIA DOS DADOS</span><strong>{debugAuditInfo?.dataResidency ?? "Local neste computador"}</strong></div>
-                    </section>
-                  </div>
-                </section>
-
-                <section className="panel debug-events-panel">
-                  <div className="debug-toolbar">
-                    <div>
-                      <p className="eyebrow">TRILHA DE EVENTOS</p>
-                      <h3>
-                        {filteredDebugLog.length} {filteredDebugLog.length === 1 ? "evento visível" : "eventos visíveis"}
-                        {groupedDebugLog.length < filteredDebugLog.length && <small className="debug-group-summary"> · {groupedDebugLog.length} grupos</small>}
-                      </h3>
-                    </div>
-                    <div className="debug-actions">
-                      <button type="button" onClick={() => void loadDebugAudit()} disabled={debugLoading}>{debugLoading ? "LENDO…" : "ATUALIZAR"}</button>
-                      <button type="button" onClick={() => void copyDebugAudit()} disabled={!debugLog.length}>COPIAR JSON</button>
-                      <button type="button" onClick={exportDebugAudit} disabled={!debugLog.length}>EXPORTAR</button>
-                      <button type="button" className="danger" onClick={() => void clearDebugAudit()} disabled={!debugLog.length}>LIMPAR</button>
-                    </div>
-                  </div>
-                  <div className="debug-filters">
-                    <input aria-label="Buscar na auditoria" value={debugQuery} onChange={e => setDebugQuery(e.target.value)} placeholder="Buscar operação, mensagem ou origem…" />
-                    <select aria-label="Filtrar resultado" value={debugOutcome} onChange={e => setDebugOutcome(e.target.value as "all" | "ok" | "error")}>
-                      <option value="all">Todos os resultados</option>
-                      <option value="ok">Somente concluídos</option>
-                      <option value="error">Somente falhas</option>
-                    </select>
-                    <select aria-label="Filtrar categoria" value={debugCategory} onChange={e => setDebugCategory(e.target.value)}>
-                      <option value="all">Todas as categorias</option>
-                      {debugCategories.map(category => <option key={category} value={category}>{debugCategoryLabel(category)}</option>)}
-                    </select>
-                  </div>
-                  <div className="debug-event-list" aria-live="polite">
-                    {groupedDebugLog.length ? groupedDebugLog.map((group, index) => {
-                      const entry = group.entries[0];
-                      const oldestEntry = group.entries[group.entries.length - 1];
-                      const grouped = group.entries.length > 1;
-                      const totalDuration = group.entries.reduce(
-                        (total, occurrence) => total + (Number.isFinite(occurrence.durationMs) ? occurrence.durationMs : 0),
-                        0,
-                      );
-                      const isError = group.outcome === "error";
-                      return (
-                        <article
-                          className={`debug-event${grouped ? " is-grouped" : ""}${isError ? " is-error" : ""}`}
-                          key={`${group.key}-${entry.sequence ?? index}`}
-                          aria-label={`${debugOperationLabel(group.operation)}${grouped ? `, ${group.entries.length} ocorrências agrupadas` : ""}`}
-                        >
-                          <div className="debug-event-marker" aria-hidden="true" />
-                          <div className="debug-event-main">
-                            <div className="debug-event-heading">
-                              <span className={`debug-outcome ${isError ? "is-error" : ""}`}>{isError ? "FALHA" : "OK"}</span>
-                              <strong>{debugOperationLabel(group.operation)}</strong>
-                              <code>{group.operation}</code>
-                              {grouped && <span className="debug-group-count">{group.entries.length} ocorrências</span>}
-                            </div>
-                            <p>{entry.message}</p>
-                            {(entry.stage || entry.detail || entry.context) && (
-                              <dl className="debug-event-diagnostic">
-                                {entry.stage && <><dt>ETAPA</dt><dd><code>{entry.stage}</code></dd></>}
-                                {entry.detail && <><dt>DETALHE</dt><dd>{entry.detail}</dd></>}
-                                {entry.context && <><dt>CONTEXTO</dt><dd><code>{entry.context}</code></dd></>}
-                              </dl>
-                            )}
-                            <div className="debug-event-meta">
-                              {grouped ? (
-                                <>
-                                  <span>Última: {new Date(entry.timestampUnixMs).toLocaleString("pt-BR")}</span>
-                                  <span>Primeira: {new Date(oldestEntry.timestampUnixMs).toLocaleString("pt-BR")}</span>
-                                </>
-                              ) : <span>{new Date(entry.timestampUnixMs).toLocaleString("pt-BR")}</span>}
-                              <span>{debugCategoryLabel(group.category)}</span>
-                              <span>{group.source ?? "rust-backend"}</span>
-                              {!grouped && entry.sequence != null && <span>#{entry.sequence}</span>}
-                            </div>
-                            {grouped && (
-                              <div className="debug-group-grid" aria-label="Ocorrências do grupo">
-                                {group.entries.map((occurrence, occurrenceIndex) => (
-                                  <div className="debug-group-item" key={`${occurrence.sequence ?? occurrenceIndex}-${occurrence.timestampUnixMs}`}>
-                                    <div className="debug-group-item-meta">
-                                      <span>{occurrence.sequence != null ? `#${occurrence.sequence}` : `#${occurrenceIndex + 1}`}</span>
-                                      <time dateTime={new Date(occurrence.timestampUnixMs).toISOString()}>{new Date(occurrence.timestampUnixMs).toLocaleTimeString("pt-BR")}</time>
-                                      <strong>{occurrence.durationMs} ms</strong>
-                                    </div>
-                                    <p>{occurrence.message}</p>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                          <strong className="debug-duration">{grouped ? `${totalDuration} ms total` : `${entry.durationMs} ms`}</strong>
-                        </article>
-                      );
-                    }) : (
-                      <div className="debug-empty">
-                        <strong>{debugLog.length ? "Nenhum evento corresponde aos filtros." : "Nenhum evento registrado nesta execução."}</strong>
-                        <span>{debugEnabled ? "Use o Pulse normalmente e atualize esta trilha para ver as operações instrumentadas." : "Ative a auditoria para registrar as próximas operações."}</span>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              </section>
-            )}
-
-            {activeArea === "Informações" && (
-              <section className="module-dashboard info-page" aria-labelledby="about-pulse-title">
-                <article className="panel info-card">
-                  <div className="info-identity">
-                    <PulseMark />
-                    <div>
-                      <p className="eyebrow">{pc.aboutEyebrow}</p>
-                      <h3 id="about-pulse-title">Clareza local sobre o seu sistema.</h3>
-                    </div>
-                  </div>
-                  <p className="info-summary">
-                    {pc.aboutTagline}
-                    {" "}sem enviar telemetria para a nuvem.
-                  </p>
-                  <dl className="info-details">
-                    <div>
-                      <dt>Versão</dt>
-                      <dd>
-                        <span>
-                          {selfUpdateStatus?.currentVersion ?? debugAuditInfo?.applicationVersion ?? "1.5.0"}
-                          {selfUpdateStatus?.message ? ` · ${selfUpdateStatus.message}` : ""}
-                          {selfUpdateStatus?.error ? ` · ${selfUpdateStatus.error}` : ""}
-                        </span>{" "}
-                        <button
-                          type="button"
-                          onClick={() => void handleCheckSelfUpdate()}
-                          disabled={
-                            selfUpdateBusy ||
-                            selfUpdateStatus?.phase === "checking" ||
-                            selfUpdateStatus?.phase === "downloading" ||
-                            selfUpdateStatus?.phase === "verifying" ||
-                            selfUpdateStatus?.phase === "installing"
-                          }
-                        >
-                          {selfUpdateBusy || selfUpdateStatus?.phase === "checking"
-                            ? "Verificando…"
-                            : selfUpdateStatus?.phase === "downloading" ||
-                                selfUpdateStatus?.phase === "verifying" ||
-                                selfUpdateStatus?.phase === "installing"
-                              ? "Atualizando…"
-                              : "Verificar atualização"}
-                          <span aria-hidden="true">↻</span>
-                        </button>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Autor</dt>
-                      <dd>Lucas Lagrimante</dd>
-                    </div>
-                    <div>
-                      <dt>Site</dt>
-                      <dd>
-                        <button type="button" onClick={() => void openUrl("https://lagrimante.com.br/")}>
-                          lagrimante.com.br
-                          <span aria-hidden="true">↗</span>
-                        </button>
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Contato</dt>
-                      <dd>
-                        <button type="button" onClick={() => void openUrl("mailto:llagrimante@gmail.com")}>
-                          llagrimante@gmail.com
-                          <span aria-hidden="true">↗</span>
-                        </button>
-                      </dd>
-                    </div>
-                  </dl>
-                  <p className="info-local-note"><span aria-hidden="true">●</span> Privacidade por arquitetura · processamento local</p>
-                </article>
-              </section>
-            )}
+            <InfoView
+              activeArea={activeArea}
+              debugAuditInfo={debugAuditInfo}
+              handleCheckSelfUpdate={handleCheckSelfUpdate}
+              pc={pc}
+              selfUpdateBusy={selfUpdateBusy}
+              selfUpdateStatus={selfUpdateStatus}
+            />
 
             {error && (
               <p className="collection-error" role="status">
@@ -2010,75 +1342,20 @@ function MainApp({
           </div>
           <PulseMemoryTicker />
         </section>
-
-        {showCloseDialog && (
-          <div
-            className="modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="dialog-title"
-          >
-            <div className="modal-card">
-              <p className="eyebrow">FINALIZAR OU MINIMIZAR</p>
-              <h3 id="dialog-title">Você quer fechar mesmo ou quer ir para o tray icon?</h3>
-              <p className="modal-desc">
-                Ao ir para o tray icon, o Pulse continuará em execução na bandeja do sistema
-                (no canto direito da barra de tarefas, junto aos ícones de internet e volume).
-              </p>
-              <div className="modal-actions">
-                <button
-                  className="button-primary"
-                  onClick={() => void handleMinimizeToTray(true)}
-                  autoFocus
-                >
-                  IR PARA O TRAY ICON
-                </button>
-                <button
-                  className="button-danger"
-                  onClick={() => void handleExitApp()}
-                >
-                  FECHAR MESMO
-                </button>
-                <button
-                  className="button-secondary"
-                  onClick={handleCancelClose}
-                >
-                  CANCELAR
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {processToClose && (
-          <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="process-dialog-title">
-            <div className="modal-card process-modal-card">
-              <p className="eyebrow">ENCERRAR APLICATIVO</p>
-              <h3 id="process-dialog-title">Fechar {processToClose.displayName || processToClose.name}?</h3>
-              <p className="modal-desc">
-                {isWslHostProcess(processToClose)
-                  ? "O Pulse desligará o WSL, encerrando todas as distribuições e processos Linux em execução. Trabalho não salvo pode ser perdido."
-                  : `${pc.osSubject} encerrará todos os ${processToClose.processCount ?? 1} processos deste grupo${(processToClose.processCount ?? 1) === 1 ? ` (PID ${processToClose.id})` : " ao mesmo tempo"}. Se necessário, o Pulse usará o encerramento forçado; trabalho não salvo pode ser perdido.`}
-              </p>
-              <div className="modal-actions">
-                <button className="button-danger" onClick={() => void handleTerminateProcess()} disabled={terminatingProcessId != null} autoFocus>
-                  {terminatingProcessId != null ? "FECHANDO…" : isWslHostProcess(processToClose) ? "DESLIGAR WSL" : "FECHAR APLICATIVO"}
-                </button>
-                <button className="button-secondary" onClick={() => setProcessToClose(null)} disabled={terminatingProcessId != null}>
-                  CANCELAR
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {betaFeatures.pulseAssistant && (
-          <Suspense fallback={null}>
-            <AssistantFab />
-          </Suspense>
-        )}
-
-        <ToastNotification toast={toast} onDismiss={() => setToast(null)} />
+        <ShellDialogs
+          betaFeatures={betaFeatures}
+          handleCancelClose={handleCancelClose}
+          handleExitApp={handleExitApp}
+          handleMinimizeToTray={handleMinimizeToTray}
+          handleTerminateProcess={handleTerminateProcess}
+          pc={pc}
+          processToClose={processToClose}
+          setProcessToClose={setProcessToClose}
+          setToast={setToast}
+          showCloseDialog={showCloseDialog}
+          terminatingProcessId={terminatingProcessId}
+          toast={toast}
+        />
       </main>
     </CrashBoundary>
   );
