@@ -175,7 +175,7 @@ pub fn open_beta_settings_in_main() {
 pub fn open_standalone_files_window() {
     if let Some(app) = clone_app_handle() {
         tauri::async_runtime::spawn(async move {
-            let _ = crate::tray::show_files_window(app, None);
+            let _ = crate::tray::show_files_window_sync(app, None);
         });
     }
 }

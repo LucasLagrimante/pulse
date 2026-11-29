@@ -120,6 +120,8 @@ pub fn apply_win_key_hook(enabled: bool) {
     WIN_KEY_WANTED.store(enabled, Ordering::Release);
     if enabled {
         game_guard::start(win_key_wanted, reconcile_win_key_hook);
+    } else {
+        crate::custom_dock::set_dock_hold(false);
     }
     reconcile_win_key_hook();
 }
@@ -186,22 +188,36 @@ fn ensure_launcher_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
     if let Some(window) = app.get_webview_window(LAUNCHER_WINDOW_LABEL) {
         return Some(window);
     }
-    let window = tauri::WebviewWindowBuilder::new(
-        app,
-        LAUNCHER_WINDOW_LABEL,
-        tauri::WebviewUrl::App("index.html".into()),
+    let window = match crate::webview_memory::apply_shared_browser_args(
+        tauri::WebviewWindowBuilder::new(
+            app,
+            LAUNCHER_WINDOW_LABEL,
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("Pulse Runner")
+        .inner_size(680.0, 520.0)
+        .decorations(false)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .resizable(false)
+        .center()
+        .visible(false)
+        .shadow(false),
     )
-    .title("Pulse Runner")
-    .inner_size(680.0, 520.0)
-    .decorations(false)
-    .always_on_top(true)
-    .skip_taskbar(true)
-    .resizable(false)
-    .center()
-    .visible(false)
-    .shadow(false)
     .build()
-    .ok()?;
+    {
+        Ok(window) => window,
+        Err(error) => {
+            crate::debug::record_failure(
+                "launcher_window_create",
+                0,
+                crate::debug::Failure::new("Não foi possível criar a janela do Pulse Runner")
+                    .stage("webview_build")
+                    .detail(error.to_string()),
+            );
+            return None;
+        }
+    };
     crate::window_shape::apply_to_known_window(&window);
     Some(window)
 }
@@ -222,11 +238,6 @@ pub fn toggle_launcher_window(app: &AppHandle) {
         focus::remember_previous();
     }
 
-    // Enquanto o runner estiver aberto a Dock fica visível, mesmo sobre um
-    // jogo em tela cheia; ao fechar ela volta ao auto-hide.
-    if !diag.no_dock {
-        crate::custom_dock::set_dock_hold(true);
-    }
     position_launcher_centered(&window);
     crate::window_shape::apply_rounded(&window, 20.0);
     let _ = window.unminimize();
@@ -236,6 +247,12 @@ pub fn toggle_launcher_window(app: &AppHandle) {
     } else {
         let _ = window.show();
         bring_launcher_to_front(&window);
+    }
+    // Enquanto o runner estiver aberto a Dock fica visível, mesmo sobre um
+    // jogo em tela cheia; ao fechar ela volta ao auto-hide. Só prende a Dock
+    // se a janela de fato ficou visível (evita travar auto-hide se falhar).
+    if !diag.no_dock && window.is_visible().unwrap_or(false) {
+        crate::custom_dock::set_dock_hold(true);
     }
     let _ = window.emit("pulse://foreground-changed", true);
     let _ = window.emit(EVENT_LAUNCHER_OPENED, ());
@@ -628,7 +645,7 @@ pub async fn launcher_execute(
         indexer::record_usage(&item_id, &kind, &title, &target);
         hide_launcher_window(&app);
         let res = if target == "Arquivos" {
-            crate::tray::show_files_window(app, None)
+            crate::tray::show_files_window_sync(app, None)
         } else {
             crate::tray::show_main_module(app, target.clone())
         };
@@ -718,7 +735,7 @@ pub fn launcher_hide(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn launcher_toggle(app: AppHandle) {
+pub async fn launcher_toggle(app: AppHandle) {
     toggle_launcher_window(&app);
 }
 

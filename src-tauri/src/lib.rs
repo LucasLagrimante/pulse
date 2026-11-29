@@ -147,11 +147,19 @@ pub fn run() {
                     "tray-flyout" | "launcher" | "assistant-overlay"
                 ) {
                     api.prevent_close();
+                    if window.label() == "launcher" {
+                        custom_dock::set_dock_hold(false);
+                    }
                     let _ = window.emit("pulse://foreground-changed", false);
                     let _ = window.hide();
                 }
                 // `"files"` fecha de verdade (sem prevent_close) para liberar
                 // o WebView2 do Explorador de Arquivos quando o usuário sair.
+            }
+            tauri::WindowEvent::Destroyed => {
+                if window.label() == "launcher" {
+                    custom_dock::set_dock_hold(false);
+                }
             }
             tauri::WindowEvent::Resized(_) => {
                 // O Shell redimensiona `tray-flyout` por modo; o recorte precisa

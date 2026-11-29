@@ -9,6 +9,27 @@
 
 use tauri::WebviewWindow;
 
+/// Argumentos de linha de comando compartilhados por todas as janelas WebView2.
+/// Deve coincidir exatamente com `additionalBrowserArgs` em `tauri.conf.json`:
+/// no Windows, o WebView2 rejeita a criação de qualquer janela secundária no
+/// mesmo `UserDataFolder` com argumentos diferentes (`0x8007139F`).
+pub const ADDITIONAL_BROWSER_ARGS: &str = "--num-raster-threads=2";
+
+/// Aplica os `additional_browser_args` compartilhados ao builder de janelas
+/// criadas sob demanda (`launcher`, `assistant-overlay`, `files`).
+pub fn apply_shared_browser_args<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
+    builder: tauri::WebviewWindowBuilder<'a, R, M>,
+) -> tauri::WebviewWindowBuilder<'a, R, M> {
+    #[cfg(windows)]
+    {
+        builder.additional_browser_args(ADDITIONAL_BROWSER_ARGS)
+    }
+    #[cfg(not(windows))]
+    {
+        builder
+    }
+}
+
 /// Restaura o WebView2 ao modo normal antes/ao exibir a janela.
 pub fn on_window_shown(window: &WebviewWindow) {
     #[cfg(windows)]
@@ -75,5 +96,30 @@ pub fn on_window_hidden(window: &WebviewWindow, suspend: bool) {
     #[cfg(not(windows))]
     {
         let _ = (window, suspend);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tauri_conf_windows_match_shared_browser_args() {
+        let raw = include_str!("../tauri.conf.json");
+        let parsed: serde_json::Value =
+            serde_json::from_str(raw).expect("tauri.conf.json deve ser JSON válido");
+        let windows = parsed["app"]["windows"]
+            .as_array()
+            .expect("app.windows deve ser um array");
+        assert!(!windows.is_empty());
+        for win in windows {
+            let label = win["label"].as_str().unwrap_or("<sem label>");
+            let args = win["additionalBrowserArgs"].as_str();
+            assert_eq!(
+                args,
+                Some(ADDITIONAL_BROWSER_ARGS),
+                "janela '{label}' em tauri.conf.json diverge de ADDITIONAL_BROWSER_ARGS"
+            );
+        }
     }
 }

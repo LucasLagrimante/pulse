@@ -986,7 +986,12 @@ pub fn resize_tray_flyout(app: AppHandle, logical_height: f64) -> Result<(), Str
 /// A janela é criada sob demanda (não nasce no boot) e destruída ao fechar para
 /// não manter um processo WebView2 ocioso em RAM.
 #[tauri::command]
-pub fn show_files_window(app: AppHandle, initial_path: Option<String>) -> Result<(), String> {
+pub async fn show_files_window(app: AppHandle, initial_path: Option<String>) -> Result<(), String> {
+    show_files_window_sync(app, initial_path)
+}
+
+/// Versão síncrona para callers que já executam fora da thread principal da UI.
+pub fn show_files_window_sync(app: AppHandle, initial_path: Option<String>) -> Result<(), String> {
     if let Some(flyout) = app.get_webview_window("tray-flyout") {
         let _ = flyout.hide();
     }
@@ -1000,18 +1005,20 @@ pub fn show_files_window(app: AppHandle, initial_path: Option<String>) -> Result
         }
         return Ok(());
     }
-    let window = tauri::WebviewWindowBuilder::new(
-        &app,
-        "files",
-        tauri::WebviewUrl::App("index.html".into()),
+    let window = crate::webview_memory::apply_shared_browser_args(
+        tauri::WebviewWindowBuilder::new(
+            &app,
+            "files",
+            tauri::WebviewUrl::App("index.html".into()),
+        )
+        .title("Pulse Arquivos")
+        .inner_size(1120.0, 740.0)
+        .min_inner_size(760.0, 520.0)
+        .resizable(true)
+        .center()
+        .visible(true)
+        .disable_drag_drop_handler(),
     )
-    .title("Pulse Arquivos")
-    .inner_size(1120.0, 740.0)
-    .min_inner_size(760.0, 520.0)
-    .resizable(true)
-    .center()
-    .visible(true)
-    .disable_drag_drop_handler()
     .build()
     .map_err(|e| format!("Não foi possível abrir Pulse Arquivos: {e}"))?;
     let _ = window.set_focus();

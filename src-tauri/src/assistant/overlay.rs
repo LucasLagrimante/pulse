@@ -52,7 +52,7 @@ fn ensure_window(app: &AppHandle) -> Option<WebviewWindow> {
     if let Some(w) = app.get_webview_window(LABEL) {
         return Some(w);
     }
-    let w =
+    let w = match crate::webview_memory::apply_shared_browser_args(
         tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("index.html".into()))
             .title("Pulse Assistente")
             .inner_size(64.0, 64.0)
@@ -62,9 +62,22 @@ fn ensure_window(app: &AppHandle) -> Option<WebviewWindow> {
             .resizable(false)
             .visible(false)
             .focused(false)
-            .shadow(false)
-            .build()
-            .ok()?;
+            .shadow(false),
+    )
+    .build()
+    {
+        Ok(window) => window,
+        Err(error) => {
+            crate::debug::record_failure(
+                "assistant_overlay_create",
+                0,
+                crate::debug::Failure::new("Não foi possível criar a janela do Pulse Assistente")
+                    .stage("webview_build")
+                    .detail(error.to_string()),
+            );
+            return None;
+        }
+    };
     prepare_window(&w);
     Some(w)
 }
