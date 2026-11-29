@@ -11,10 +11,15 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 
 ## P0 — dívida estrutural (maior retorno)
 
-- [ ] **P0-1 · App.tsx: 5.109 linhas → shell + views.**
+- [x] **P0-1 · App.tsx: 5.109 linhas → shell + views.** (78b953c, 97e3eb6)
   Extrair uma view por etapa (Visão geral, Atividade, Desempenho, Armazenamento, Inicialização,
   Debug), mantendo export público e testes verdes. Pronto quando: App.tsx < 1.500 linhas e
   `npm test` cobre as telas extraídas.
+  Fechado em 2026-11-29: App.tsx 5.125 → 1.486 linhas. `TrayFlyout` (1.973 linhas) e os componentes de
+  apresentação foram para módulos próprios (78b953c); as sete telas e o chrome do shell viraram
+  `src/views/*.tsx` com props explícitas (97e3eb6). A superfície pública segue exportada por
+  `App.tsx` (`export *`), então imports antigos continuam válidos; as 73 specs de shell em
+  `App.test.tsx` exercitam as telas extraídas.
 - [x] **P0-2 · Cores hardcoded fora do design system.** (b99d6ad, ee36926)
   `grep -rE '#[0-9a-fA-F]{3,8}' src --include=*.css --include=*.tsx` e substituir por tokens
   `--neu-*`/`--theme-*`. Violação direta do AGENTS.md §4.4. Pronto quando: zero hex em
@@ -112,3 +117,11 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   legíveis, mas subtítulo da marca, rótulo "MÓDULOS" e rodapé ("SEM NUVEM"/"SEM CONTA")
   ficaram com contraste abaixo de 4.5:1. Evidência: captura light-1440 do run smoke.
   Candidato: token de texto secundário mais escuro no tema claro + teste de contraste.
+
+- **2026-11-29 · P0-1 fechado (78b953c, 97e3eb6).** A extração só é segura porque os blocos de
+  JSX usam os mesmos nomes das variáveis do shell: extrair sem renomear mantém DOM e handlers
+  idênticos, e as props são o contrato explícito do que a view consome. Ordem que funcionou:
+  tipos/formatadores → componentes puros → flyout → views → chrome do shell. Ficaram no shell
+  só as oito hubs lazy pequenas (Desinstalar, Segurança, Rede, Serviços, Arquivos, Cotas,
+  Assistente, Beta), que são `<Suspense>` de uma linha. Próximo alvo natural de LOC: P0-3
+  (CSS) e P0-4 (FileExplorer), já que nenhum arquivo TSX passa de 2.000 linhas agora.
