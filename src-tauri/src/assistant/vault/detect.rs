@@ -30,6 +30,19 @@ pub fn obsidian_config_file() -> Option<PathBuf> {
     }
 }
 
+/// Nome do vault a partir do caminho registrado pelo Obsidian.
+///
+/// `Path::file_name` só reconhece o separador da plataforma: no Linux, um
+/// caminho vindo do `obsidian.json` do Windows (`C:\Notas\Pessoal`) seria
+/// devolvido inteiro como nome. Separar por `\` e `/` mantém o rótulo certo em
+/// qualquer sistema e também serve para caminhos UNC.
+fn vault_name(path: &str) -> String {
+    path.rsplit(['\\', '/'])
+        .find(|segment| !segment.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| path.to_owned())
+}
+
 pub fn parse_obsidian_json(text: &str) -> Vec<DetectedVault> {
     let Ok(v) = serde_json::from_str::<Value>(text) else {
         return Vec::new();
@@ -41,10 +54,7 @@ pub fn parse_obsidian_json(text: &str) -> Vec<DetectedVault> {
         .values()
         .filter_map(|entry| {
             let path = entry.get("path")?.as_str()?.to_owned();
-            let name = Path::new(&path)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| path.clone());
+            let name = vault_name(&path);
             let ts = entry.get("ts").and_then(Value::as_i64).unwrap_or(0);
             Some((
                 ts,
