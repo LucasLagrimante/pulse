@@ -1,6 +1,6 @@
 {
   "product": "Pulse",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "platform": "Windows 11 x64",
   "platforms": [
     "Windows 11 x64",
@@ -10,27 +10,27 @@
   "installer": {
     "filename": "Pulse-latest-x64-setup.exe",
     "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe",
-    "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.6.0/Pulse_1.6.0_x64-setup.exe",
-    "sizeBytes": 12541826,
+    "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.7.0/Pulse_1.7.0_x64-setup.exe",
+    "sizeBytes": 12537759,
     "sizeFormatted": "12,0 MB",
-    "sha256": "25f6948ed5984a7842a2cefd5e8528ccca6fa445aa78847ff32afd335e96cffa"
+    "sha256": "43576ecb1b5f75cf8dbf1a0c33d1d3dec2216e16926deb1fc8baf587839fd50c"
   },
   "linux": {
     "deb": {
       "filename": "Pulse-latest-amd64.deb",
       "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb",
-      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.6.0/Pulse_1.6.0_amd64.deb",
-      "sizeBytes": 8166602,
-      "sizeFormatted": "7,8 MB",
-      "sha256": "e6c59808faebe749aa499d0f5ad45b55a7a64948652492cbcc5c211ce479c151"
+      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.7.0/Pulse_1.7.0_amd64.deb",
+      "sizeBytes": 8706646,
+      "sizeFormatted": "8,3 MB",
+      "sha256": "c641879b7168f362a351c0150dc9fe07ae14e062f82bbc8592800af4aef35a34"
     },
     "appimage": {
       "filename": "Pulse-latest-amd64.AppImage",
       "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage",
-      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.6.0/Pulse_1.6.0_amd64.AppImage",
-      "sizeBytes": 85998072,
-      "sizeFormatted": "82,0 MB",
-      "sha256": "99803c5aa0324ef9f99c49ed8cccec52c0c3bed901cb8d3e453a91cbbcb6ba3c"
+      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.7.0/Pulse_1.7.0_amd64.AppImage",
+      "sizeBytes": 86460920,
+      "sizeFormatted": "82,5 MB",
+      "sha256": "370ffdd0cf5bb4634133fd24a3168cd0f57a9df80ca5baf634300346705081ed"
     }
   },
   "macos": {
@@ -38,10 +38,10 @@
     "dmg": {
       "filename": "Pulse-latest-macos.dmg",
       "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-macos.dmg",
-      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.6.0/Pulse_1.6.0_aarch64.dmg",
-      "sizeBytes": 6581166,
-      "sizeFormatted": "6,3 MB",
-      "sha256": "2622af6686de8e3c779785ec6f4f67ab1648d98e61e2205728489300042f5339"
+      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.7.0/Pulse_1.7.0_aarch64.dmg",
+      "sizeBytes": 7933269,
+      "sizeFormatted": "7,6 MB",
+      "sha256": "0e1d9ab93e00918a1387d20ea8f52fd153055e11e9970981a5f9e2404849da49"
     }
   },
   "updatedAt": "2026-11-29"
