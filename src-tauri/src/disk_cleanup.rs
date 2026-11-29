@@ -757,6 +757,27 @@ fn auto_status(config: AutoCleanupConfig) -> AutoCleanupStatus {
     }
 }
 
+/// Consulta rápida usada pelo Assistente para saber se a limpeza agendada está ativa.
+pub fn is_auto_cleanup_enabled() -> bool {
+    load_auto_config().enabled
+}
+
+/// Liga/desliga a limpeza automática mantendo as categorias escolhidas pelo usuário.
+pub fn set_auto_cleanup_enabled_sync(enabled: bool) -> Result<bool, String> {
+    let mut cfg = load_auto_config();
+    cfg.enabled = enabled;
+    if enabled && cfg.category_ids.is_empty() {
+        cfg.category_ids = definitions()
+            .into_iter()
+            .filter(|d| d.recommended && is_auto_eligible(d.id))
+            .map(|d| d.id.to_owned())
+            .collect();
+    }
+    let clean = sanitize_config(cfg);
+    save_auto_config(&clean)?;
+    Ok(clean.enabled)
+}
+
 #[tauri::command]
 pub async fn get_auto_cleanup() -> AutoCleanupStatus {
     tauri::async_runtime::spawn_blocking(|| auto_status(load_auto_config()))

@@ -28,6 +28,7 @@ pub mod quota_history;
 pub mod recent_files;
 pub mod resource_usage;
 pub mod security_audit;
+pub mod self_memory;
 pub mod self_update;
 pub mod services;
 #[cfg(windows)]
@@ -41,6 +42,7 @@ pub mod subscription_usage;
 pub mod system_overview;
 pub mod tray;
 pub mod uninstall;
+pub mod webview_memory;
 pub mod window_shape;
 
 use tauri::{Emitter, Manager};
@@ -82,6 +84,7 @@ pub fn run() {
                 if startup::should_start_minimized(&std::env::args().collect::<Vec<_>>()) {
                     if let Some(window) = app.get_webview_window("main") {
                         let _ = window.hide();
+                        webview_memory::on_window_hidden(&window, true);
                     }
                 } else {
                     // Splash nativa (só a marca, sem janela) até o painel ficar pronto.
@@ -103,10 +106,9 @@ pub fn run() {
                     }
                 }
             }
-            for label in ["launcher", "tray-flyout"] {
-                if let Some(window) = app.get_webview_window(label) {
-                    window_shape::apply_to_known_window(&window);
-                }
+            if let Some(window) = app.get_webview_window("tray-flyout") {
+                window_shape::apply_to_known_window(&window);
+                webview_memory::on_window_hidden(&window, false);
             }
             subscription_usage::init(app.handle().clone());
             disk_analyzer::init(app.handle().clone());
@@ -132,17 +134,24 @@ pub fn run() {
                     if tray::should_minimize_on_close() {
                         let _ = window.emit("pulse://foreground-changed", false);
                         let _ = window.hide();
+                        if let Some(wv) = window.app_handle().get_webview_window("main") {
+                            webview_memory::on_window_hidden(&wv, true);
+                        } else {
+                            self_memory::trim_working_set_tree();
+                        }
                     } else {
                         let _ = window.emit("pulse://close-requested", ());
                     }
                 } else if matches!(
                     window.label(),
-                    "tray-flyout" | "launcher" | "files" | "assistant-overlay"
+                    "tray-flyout" | "launcher" | "assistant-overlay"
                 ) {
                     api.prevent_close();
                     let _ = window.emit("pulse://foreground-changed", false);
                     let _ = window.hide();
                 }
+                // `"files"` fecha de verdade (sem prevent_close) para liberar
+                // o WebView2 do Explorador de Arquivos quando o usuário sair.
             }
             tauri::WindowEvent::Resized(_) => {
                 // O Shell redimensiona `tray-flyout` por modo; o recorte precisa
@@ -160,6 +169,9 @@ pub fn run() {
                 } else if !*focused && window.label() == "tray-flyout" {
                     // Fecha o painel rápido automaticamente ao clicar fora
                     let _ = window.hide();
+                    if let Some(wv) = window.app_handle().get_webview_window("tray-flyout") {
+                        webview_memory::on_window_hidden(&wv, false);
+                    }
                 }
             }
             _ => {}
@@ -187,6 +199,7 @@ pub fn run() {
             self_update::check_self_update,
             system_overview::get_system_overview,
             system_overview::terminate_process,
+            self_memory::get_pulse_self_memory,
             resource_usage::get_resource_processes,
             performance::get_performance_details,
             performance_devices::get_performance_devices,
@@ -299,6 +312,7 @@ pub fn run() {
             assistant::assistant_overlay_state,
             assistant::assistant_ask_text,
             assistant::assistant_test_voice,
+            assistant::assistant_unload_memory,
             custom_dock::get_dock_status,
             custom_dock::restore_windows_taskbar,
             custom_dock::list_dock_candidates,

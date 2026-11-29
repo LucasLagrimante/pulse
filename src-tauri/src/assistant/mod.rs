@@ -150,6 +150,10 @@ pub fn apply(enabled: bool) -> Result<(), String> {
         session::interrupt();
         session::dismiss();
         host::stop();
+        if let Some(app) = session::app_handle() {
+            overlay::destroy(app);
+        }
+        crate::self_memory::invalidate_cache();
         return Ok(());
     }
     if !platform_supported() {
@@ -545,6 +549,34 @@ pub async fn assistant_test_voice() -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+pub fn wake_word_active() -> bool {
+    is_enabled() && config::load().wake_word && listening_ready()
+}
+
+/// Libera memória dos modelos locais de voz e embeddings.
+/// Sem escuta contínua ("Pulse"), encerra o processo `pulse-assistant-host`
+/// para devolver 100% da RAM ao SO (sobe de novo automaticamente sob demanda).
+/// Com escuta contínua ativa, descarrega ASR/TTS/embeddings e mantém só o VAD.
+pub fn release_memory() -> bool {
+    let was_running = host::is_running();
+    if wake_word_active() {
+        host::send_if_running(&Command::Unload);
+    } else if was_running {
+        host::stop();
+    }
+    vault::release_idle();
+    crate::self_memory::trim_working_set();
+    crate::self_memory::invalidate_cache();
+    was_running
+}
+
+#[tauri::command]
+pub async fn assistant_unload_memory() -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(release_memory)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Encerramento do app.

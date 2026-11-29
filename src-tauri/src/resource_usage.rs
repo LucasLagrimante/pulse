@@ -102,6 +102,190 @@ struct RawProcess {
     user: Option<String>,
 }
 
+/// Metadados mínimos obtidos diretamente do kernel no Windows
+/// (`NtQuerySystemInformation(SystemProcessInformation)`), que não exige
+/// `OpenProcess` e portanto enxerga processos protegidos ou de VM (como
+/// `vmmemWSL` e `Memory Compression`) sem elevação.
+#[cfg(any(windows, test))]
+struct KernelProcessInfo {
+    name: String,
+    working_set_bytes: u64,
+    parent_pid: Option<u32>,
+}
+
+/// Preenche a memória ausente (`0`) nos processos vindos do `sysinfo` e
+/// acrescenta processos do kernel que o `sysinfo` não listou (ex.: `vmmemWSL`).
+#[cfg(any(windows, test))]
+fn apply_kernel_memory_fallback(
+    raw: &mut Vec<RawProcess>,
+    kernel: &HashMap<u32, KernelProcessInfo>,
+) {
+    let mut seen: std::collections::HashSet<u32> =
+        std::collections::HashSet::with_capacity(raw.len());
+    for process in raw.iter_mut() {
+        seen.insert(process.pid);
+        if process.memory_bytes == 0 {
+            if let Some(info) = kernel.get(&process.pid) {
+                process.memory_bytes = info.working_set_bytes;
+            }
+        }
+    }
+    raw.retain(|process| process.memory_bytes > 0);
+
+    for (&pid, info) in kernel {
+        if pid == 0 || info.working_set_bytes == 0 || info.name.is_empty() || seen.contains(&pid) {
+            continue;
+        }
+        raw.push(RawProcess {
+            pid,
+            name: info.name.clone(),
+            exe: None,
+            memory_bytes: info.working_set_bytes,
+            cpu_percent: None,
+            parent: info.parent_pid,
+            user: None,
+        });
+    }
+}
+
+#[cfg(windows)]
+fn windows_kernel_processes() -> HashMap<u32, KernelProcessInfo> {
+    use std::ffi::c_void;
+    use std::mem::size_of;
+
+    const SYSTEM_PROCESS_INFORMATION_CLASS: u32 = 5;
+    const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004_u32 as i32;
+
+    #[repr(C)]
+    struct UnicodeString {
+        length: u16,
+        maximum_length: u16,
+        buffer: *mut u16,
+    }
+
+    // Layout idêntico a `windows_sys::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION`.
+    #[repr(C)]
+    struct SystemProcessInformation {
+        next_entry_offset: u32,
+        number_of_threads: u32,
+        reserved1: [u8; 48],
+        image_name: UnicodeString,
+        base_priority: i32,
+        unique_process_id: *mut c_void,
+        inherited_from_unique_process_id: *mut c_void,
+        handle_count: u32,
+        session_id: u32,
+        reserved3: *mut c_void,
+        peak_virtual_size: usize,
+        virtual_size: usize,
+        reserved4: u32,
+        peak_working_set_size: usize,
+        working_set_size: usize,
+        reserved5: *mut c_void,
+        quota_paged_pool_usage: usize,
+        reserved6: *mut c_void,
+        quota_non_paged_pool_usage: usize,
+        pagefile_usage: usize,
+        peak_pagefile_usage: usize,
+        private_page_count: usize,
+        reserved7: [i64; 6],
+    }
+
+    #[link(name = "ntdll")]
+    extern "system" {
+        fn NtQuerySystemInformation(
+            system_information_class: u32,
+            system_information: *mut c_void,
+            system_information_length: u32,
+            return_length: *mut u32,
+        ) -> i32;
+    }
+
+    // Buffer em `u64` garante alinhamento de 8 bytes para `SystemProcessInformation`.
+    let mut buffer: Vec<u64> = vec![0; 32 * 1024];
+    let mut valid_len = 0usize;
+
+    for _ in 0..6 {
+        let byte_cap = buffer.len() * size_of::<u64>();
+        let Ok(byte_cap_u32) = u32::try_from(byte_cap) else {
+            return HashMap::new();
+        };
+        let mut return_len: u32 = 0;
+        let status = unsafe {
+            NtQuerySystemInformation(
+                SYSTEM_PROCESS_INFORMATION_CLASS,
+                buffer.as_mut_ptr().cast::<c_void>(),
+                byte_cap_u32,
+                &mut return_len,
+            )
+        };
+        if status == STATUS_INFO_LENGTH_MISMATCH {
+            let needed = (return_len as usize).max(byte_cap) + 64 * 1024;
+            buffer.resize(needed.div_ceil(size_of::<u64>()), 0);
+            continue;
+        }
+        if status < 0 {
+            return HashMap::new();
+        }
+        valid_len = (return_len as usize).min(byte_cap);
+        break;
+    }
+
+    if valid_len < size_of::<SystemProcessInformation>() {
+        return HashMap::new();
+    }
+
+    let base_ptr = buffer.as_ptr().cast::<u8>();
+    let base_addr = base_ptr as usize;
+    let end_addr = base_addr.saturating_add(valid_len);
+    let mut result = HashMap::new();
+    let mut offset = 0usize;
+
+    while offset + size_of::<SystemProcessInformation>() <= valid_len {
+        let entry = unsafe { &*(base_ptr.add(offset).cast::<SystemProcessInformation>()) };
+        let pid = entry.unique_process_id as usize as u32;
+        if pid != 0 && entry.working_set_size > 0 {
+            let parent = entry.inherited_from_unique_process_id as usize as u32;
+            let name = {
+                let bytes = entry.image_name.length as usize;
+                let ptr = entry.image_name.buffer;
+                let addr = ptr as usize;
+                if !ptr.is_null()
+                    && bytes >= 2
+                    && addr >= base_addr
+                    && addr.saturating_add(bytes) <= end_addr
+                    && addr.is_multiple_of(std::mem::align_of::<u16>())
+                {
+                    let slice = unsafe { std::slice::from_raw_parts(ptr, bytes / 2) };
+                    String::from_utf16_lossy(slice)
+                } else {
+                    String::new()
+                }
+            };
+            result.insert(
+                pid,
+                KernelProcessInfo {
+                    name,
+                    working_set_bytes: entry.working_set_size as u64,
+                    parent_pid: (parent != 0).then_some(parent),
+                },
+            );
+        }
+        if entry.next_entry_offset == 0 {
+            break;
+        }
+        let Some(next) = offset.checked_add(entry.next_entry_offset as usize) else {
+            break;
+        };
+        if next <= offset {
+            break;
+        }
+        offset = next;
+    }
+
+    result
+}
+
 fn group_label(process: &RawProcess) -> String {
     process
         .exe
@@ -180,6 +364,7 @@ fn collect_candidates(kind: &str) -> Result<(Vec<Candidate>, bool, Option<String
             continue;
         }
         let memory_bytes = process.memory();
+        #[cfg(not(windows))]
         if memory_bytes == 0 {
             continue;
         }
@@ -209,6 +394,12 @@ fn collect_candidates(kind: &str) -> Result<(Vec<Candidate>, bool, Option<String
     collector.previous = current;
     collector.refreshed_once = true;
     drop(guard);
+
+    #[cfg(windows)]
+    {
+        let kernel = windows_kernel_processes();
+        apply_kernel_memory_fallback(&mut raw, &kernel);
+    }
 
     let labels: HashMap<u32, String> = raw
         .iter()
@@ -570,7 +761,7 @@ pub async fn get_resource_processes(kind: String) -> Result<ResourceProcessRanki
 
 #[cfg(test)]
 mod tests {
-    use super::{owner_label, RawProcess};
+    use super::{apply_kernel_memory_fallback, owner_label, KernelProcessInfo, RawProcess};
     use std::collections::HashMap;
 
     fn raw(pid: u32, name: &str, parent: Option<u32>) -> RawProcess {
@@ -609,5 +800,96 @@ mod tests {
             owner_label(&child, &labels, &HashMap::new()),
             "msedgewebview2.exe"
         );
+    }
+
+    #[test]
+    fn fallback_do_kernel_recupera_memoria_de_vmmemwsl_e_processos_ausentes() {
+        let mut list = vec![
+            RawProcess {
+                pid: 100,
+                name: "vmmemWSL".to_owned(),
+                exe: None,
+                memory_bytes: 0,
+                cpu_percent: None,
+                parent: Some(4),
+                user: None,
+            },
+            RawProcess {
+                pid: 200,
+                name: "chrome.exe".to_owned(),
+                exe: Some("C:\\Apps\\chrome.exe".to_owned()),
+                memory_bytes: 512 * 1024 * 1024,
+                cpu_percent: Some(1.2),
+                parent: None,
+                user: Some("S-1-5-21".to_owned()),
+            },
+            RawProcess {
+                pid: 300,
+                name: "fantasma.exe".to_owned(),
+                exe: None,
+                memory_bytes: 0,
+                cpu_percent: None,
+                parent: None,
+                user: None,
+            },
+        ];
+
+        let kernel = HashMap::from([
+            (
+                0,
+                KernelProcessInfo {
+                    name: String::new(),
+                    working_set_bytes: 8192,
+                    parent_pid: None,
+                },
+            ),
+            (
+                100,
+                KernelProcessInfo {
+                    name: "vmmemWSL".to_owned(),
+                    working_set_bytes: 4 * 1024 * 1024 * 1024,
+                    parent_pid: Some(4),
+                },
+            ),
+            (
+                200,
+                KernelProcessInfo {
+                    name: "chrome.exe".to_owned(),
+                    working_set_bytes: 999,
+                    parent_pid: None,
+                },
+            ),
+            (
+                400,
+                KernelProcessInfo {
+                    name: "Memory Compression".to_owned(),
+                    working_set_bytes: 1024 * 1024 * 1024,
+                    parent_pid: Some(4),
+                },
+            ),
+        ]);
+
+        apply_kernel_memory_fallback(&mut list, &kernel);
+
+        let by_pid: HashMap<u32, &RawProcess> = list.iter().map(|p| (p.pid, p)).collect();
+        assert_eq!(by_pid.len(), 3);
+        assert_eq!(by_pid[&100].memory_bytes, 4 * 1024 * 1024 * 1024);
+        assert_eq!(by_pid[&200].memory_bytes, 512 * 1024 * 1024);
+        assert!(!by_pid.contains_key(&300));
+        assert!(!by_pid.contains_key(&0));
+        assert_eq!(by_pid[&400].name, "Memory Compression");
+        assert_eq!(by_pid[&400].memory_bytes, 1024 * 1024 * 1024);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn consulta_do_kernel_retorna_memoria_do_proprio_processo() {
+        let kernel = super::windows_kernel_processes();
+        let current_pid = std::process::id();
+        let entry = kernel
+            .get(&current_pid)
+            .expect("processo atual deve constar em SystemProcessInformation");
+        assert!(entry.working_set_bytes > 0);
+        assert!(!entry.name.is_empty());
     }
 }

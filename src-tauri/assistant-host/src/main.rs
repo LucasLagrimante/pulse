@@ -40,6 +40,27 @@ const LIVE_WINDOW_SECONDS: usize = 12;
 /// microfone é tempo real, não uma fila infinita.
 const MAX_QUEUED_SAMPLES: usize = 192_000;
 
+/// Devolve páginas livres do Working Set ao Windows após soltar modelos ONNX.
+/// O alocador do ONNX Runtime retém grandes arenas no Working Set mesmo depois
+/// do `drop`; pedir o trim explícito reduz a pegada imediatamente.
+#[cfg(windows)]
+fn trim_working_set() {
+    extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn SetProcessWorkingSetSize(
+            process: *mut std::ffi::c_void,
+            min_size: usize,
+            max_size: usize,
+        ) -> i32;
+    }
+    unsafe {
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+#[cfg(not(windows))]
+fn trim_working_set() {}
+
 fn emit(event: &Event) {
     let line = to_line(event);
     let stdout = std::io::stdout();
@@ -322,6 +343,7 @@ fn speaker_loop(rx: Receiver<SpeakCtl>, engine: Sender<Msg>) {
                 output = None;
                 if let Ok(mut b) = playback.buffer.lock() {
                     b.clear();
+                    b.shrink_to_fit();
                 }
                 playback.played.store(pushed, Ordering::SeqCst);
                 for (id, _, _, _) in pending.drain(..) {
@@ -330,6 +352,7 @@ fn speaker_loop(rx: Receiver<SpeakCtl>, engine: Sender<Msg>) {
                         interrupted: true,
                     });
                 }
+                trim_working_set();
             }
             Ok(SpeakCtl::Stop) => {
                 if let Ok(mut b) = playback.buffer.lock() {
@@ -1080,8 +1103,14 @@ impl Engine {
                 self.asr = None;
                 self.embed = None;
                 self.pending.clear();
+                self.pending.shrink_to_fit();
                 self.live.clear();
+                self.live.shrink_to_fit();
+                self.ring.clear();
+                self.ring.shrink_to_fit();
+                self.ring_start = 0;
                 let _ = self.speaker.send(SpeakCtl::Unload);
+                trim_working_set();
                 emit(&Event::Unloaded);
             }
             Command::Shutdown => return false,

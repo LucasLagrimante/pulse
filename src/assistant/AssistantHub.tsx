@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { BetaFeaturesConfig } from "../betaFeatures";
 import {
+  ASSISTANT_CONFIG_CHANGED_EVENT,
   ASSISTANT_DOWNLOAD_EVENT,
   ASSISTANT_STATE_EVENT,
   assistantApi,
@@ -334,11 +335,16 @@ export function AssistantHub({
         if (next.heard) setHeard(next.heard);
       }),
     );
+    keep(
+      listen<unknown>(ASSISTANT_CONFIG_CHANGED_EVENT, () => {
+        void refresh();
+      }),
+    );
     return () => {
       disposed = true;
       cleanups.forEach(c => c());
     };
-  }, []);
+  }, [refresh]);
 
   const save = useCallback(
     async (patch: Partial<AssistantConfig>) => {

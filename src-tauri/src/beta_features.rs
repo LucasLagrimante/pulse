@@ -386,16 +386,17 @@ pub fn get_beta_features() -> BetaFeaturesConfig {
     load()
 }
 
-#[tauri::command]
-pub async fn set_beta_feature_enabled(
-    app: AppHandle,
-    feature: String,
+/// Versão síncrona compartilhada entre o comando Tauri e as tools do Assistente.
+/// Deve sempre rodar fora da thread principal da UI (`spawn_blocking` ou thread dedicada).
+pub fn set_feature_enabled_sync(
+    app: Option<&AppHandle>,
+    feature: &str,
     enabled: bool,
 ) -> Result<BetaFeaturesConfig, String> {
     let updated = {
         let _guard = lock().lock().unwrap_or_else(|e| e.into_inner());
         let mut config = load_unlocked();
-        match feature.as_str() {
+        match feature {
             "peripheralBattery" => {
                 config.peripheral_battery = enabled;
             }
@@ -433,56 +434,58 @@ pub async fn set_beta_feature_enabled(
         sanitized
     };
 
-    // Nunca executa apply_config na thread principal da UI do Tauri para não
-    // bloquear o loop de mensagens durante ABM_SETSTATE / AppBar / TrayProxy.
     if feature == "customDock" {
-        let cfg_apply = updated.clone();
-        let res = tauri::async_runtime::spawn_blocking(move || {
-            crate::custom_dock::apply_config(&cfg_apply)
-        })
-        .await
-        .map_err(|e| format!("Falha na tarefa do Pulse Shell: {e}"))?;
+        let res = crate::custom_dock::apply_config(&updated);
         if let Err(err) = res {
             let _ = disable_custom_dock_flag();
             return Err(err);
         }
     } else if feature == "peripheralBattery" && updated.custom_dock {
-        let cfg_apply = updated.clone();
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            let _ = crate::custom_dock::apply_config(&cfg_apply);
-        })
-        .await;
+        let _ = crate::custom_dock::apply_config(&updated);
     } else if feature == "pulseAssistant" {
-        let res = tauri::async_runtime::spawn_blocking(move || crate::assistant::apply(enabled))
-            .await
-            .map_err(|e| format!("Falha ao aplicar o Pulse Assistente: {e}"))?;
+        let res = crate::assistant::apply(enabled);
         crate::debug::record_result(
             "assistant_toggle",
             0,
             &res,
             "Não foi possível aplicar o Pulse Assistente",
         );
-        // O recurso fica ligado mesmo se o atalho falhar (ex.: já em uso):
-        // o usuário troca o atalho na tela do assistente.
         if let Err(err) = res {
-            let _ = app.emit("pulse://beta-features-changed", &updated);
+            if let Some(handle) = app {
+                let _ = handle.emit("pulse://beta-features-changed", &updated);
+            }
             return Err(err);
         }
     } else if feature == "pulseRunner" || feature == "pulseRunnerWinKey" {
         let hook_active = updated.pulse_runner && updated.pulse_runner_win_key;
-        let _ = tauri::async_runtime::spawn_blocking(move || {
-            crate::launcher::apply_win_key_hook(hook_active);
-        })
-        .await;
+        crate::launcher::apply_win_key_hook(hook_active);
     }
 
-    let _ = app.emit("pulse://beta-features-changed", &updated);
+    crate::self_memory::invalidate_cache();
+    if let Some(handle) = app {
+        let _ = handle.emit("pulse://beta-features-changed", &updated);
+    }
     Ok(updated)
 }
 
 #[tauri::command]
-pub async fn update_dock_settings(
+pub async fn set_beta_feature_enabled(
     app: AppHandle,
+    feature: String,
+    enabled: bool,
+) -> Result<BetaFeaturesConfig, String> {
+    // Nunca executa apply_config na thread principal da UI do Tauri para não
+    // bloquear o loop de mensagens durante ABM_SETSTATE / AppBar / TrayProxy.
+    tauri::async_runtime::spawn_blocking(move || {
+        set_feature_enabled_sync(Some(&app), &feature, enabled)
+    })
+    .await
+    .map_err(|e| format!("Falha ao aplicar recurso Beta: {e}"))?
+}
+
+/// Versão síncrona compartilhada de `update_dock_settings`.
+pub fn update_dock_settings_sync(
+    app: Option<&AppHandle>,
     patch: DockSettingsPatch,
 ) -> Result<BetaFeaturesConfig, String> {
     let updated = {
@@ -523,14 +526,23 @@ pub async fn update_dock_settings(
     };
 
     if updated.custom_dock {
-        let cfg_apply = updated.clone();
-        tauri::async_runtime::spawn_blocking(move || crate::custom_dock::apply_config(&cfg_apply))
-            .await
-            .map_err(|e| format!("Falha ao aplicar configuração do Pulse Shell: {e}"))??;
+        crate::custom_dock::apply_config(&updated)?;
     }
 
-    let _ = app.emit("pulse://beta-features-changed", &updated);
+    if let Some(handle) = app {
+        let _ = handle.emit("pulse://beta-features-changed", &updated);
+    }
     Ok(updated)
+}
+
+#[tauri::command]
+pub async fn update_dock_settings(
+    app: AppHandle,
+    patch: DockSettingsPatch,
+) -> Result<BetaFeaturesConfig, String> {
+    tauri::async_runtime::spawn_blocking(move || update_dock_settings_sync(Some(&app), patch))
+        .await
+        .map_err(|e| format!("Falha ao aplicar configuração do Pulse Shell: {e}"))?
 }
 
 #[cfg(test)]

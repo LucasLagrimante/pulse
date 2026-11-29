@@ -316,6 +316,7 @@ pub fn toggle_shell_popup_at(
         let max_y = (monitor.bottom - flyout_h - margin).max(bar_bottom_y + margin);
         let pos_y = (bar_bottom_y + margin).min(max_y);
 
+        crate::webview_memory::on_window_shown(&flyout);
         let _ = flyout.emit("pulse://flyout-mode", mode);
         // O tamanho muda por modo: recorta de novo antes de mostrar.
         crate::window_shape::apply_rounded(&flyout, 20.0);

@@ -2,6 +2,7 @@
 
 pub mod apps;
 pub mod page;
+pub mod pulse;
 pub mod screen;
 pub mod web;
 
@@ -12,6 +13,8 @@ pub const RESPOND: &str = "responder";
 pub const OPEN_APP: &str = "abrir_app";
 pub const WEB_SEARCH: &str = "buscar_web";
 pub const READ_PAGE: &str = "ler_pagina";
+pub const PULSE_STATUS: &str = "pulse_status";
+pub const PULSE_CONFIG: &str = "pulse_configurar";
 pub const VAULT_SEARCH: &str = "vault_buscar";
 pub const VAULT_READ: &str = "vault_ler";
 pub const VAULT_CREATE: &str = "vault_criar_nota";
@@ -67,6 +70,59 @@ pub fn definitions(vault_enabled: bool) -> Vec<Value> {
                 "required": ["url"]
             }),
         ),
+        function(
+            PULSE_STATUS,
+            "Consulta o estado atual do próprio Pulse: consumo real de RAM por processo (Núcleo, WebView, Voz local) e quais funções/widgets estão ligados ou desligados.",
+            json!({
+                "type": "object",
+                "properties": {}
+            }),
+        ),
+        function(
+            PULSE_CONFIG,
+            "Liga, desliga ou otimiza funções do próprio Pulse (economizar RAM, desativar módulos ou ajustar widgets da Barra Superior).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "acao": {
+                        "type": "string",
+                        "enum": ["definir_funcao", "liberar_ram", "modo_leve", "widgets_barra"],
+                        "description": "definir_funcao altera uma função específica; liberar_ram descarrega modelos locais de voz e índice do vault da RAM; modo_leve desativa módulos pesados (Shell, Runner, Periféricos, escuta contínua, limpeza automática) e libera RAM mantendo o assistente no atalho; widgets_barra adiciona ou remove widgets da Barra Superior."
+                    },
+                    "funcao": {
+                        "type": "string",
+                        "enum": [
+                            "pulse_shell",
+                            "pulse_runner",
+                            "pulse_runner_win_key",
+                            "peripheral_battery",
+                            "pulse_assistant",
+                            "wake_word",
+                            "speak_answers",
+                            "follow_up",
+                            "dock_auto_hide",
+                            "dock_magnification",
+                            "auto_cleanup",
+                            "startup"
+                        ],
+                        "description": "Obrigatório quando acao=definir_funcao."
+                    },
+                    "ativo": {
+                        "type": "boolean",
+                        "description": "true para ativar/adicionar, false para desativar/remover. Obrigatório em definir_funcao e widgets_barra."
+                    },
+                    "widgets": {
+                        "type": "array",
+                        "items": {
+                            "type": "string",
+                            "enum": ["cpu", "ram", "gpu", "network", "peripherals", "quotas", "volume", "clock"]
+                        },
+                        "description": "Lista de widgets da Barra Superior quando acao=widgets_barra."
+                    }
+                },
+                "required": ["acao"]
+            }),
+        ),
     ];
     if vault_enabled {
         tools.push(function(
@@ -119,6 +175,9 @@ pub struct ToolOutcome {
     pub provider: Option<String>,
     /// Nota criada (caminho relativo), para o botão "Abrir no Obsidian".
     pub note: Option<String>,
+    /// Quando o usuário pediu para desligar o próprio Assistente, a sessão
+    /// conclui a resposta/fala antes de encerrar.
+    pub defer_disable_assistant: bool,
 }
 
 /// Rótulo antes de executar (mostrado enquanto a tool roda).
@@ -135,6 +194,13 @@ pub fn pending_chip(name: &str, args: &Value) -> String {
                 .unwrap_or_else(|| "página".into());
             format!("Lendo {host}")
         }
+        PULSE_STATUS => "Verificando o Pulse".into(),
+        PULSE_CONFIG => match arg("acao").as_str() {
+            "liberar_ram" => "Liberando RAM do Pulse".into(),
+            "modo_leve" => "Aplicando modo leve".into(),
+            "widgets_barra" => "Ajustando Barra Superior".into(),
+            _ => "Ajustando o Pulse".into(),
+        },
         VAULT_SEARCH => "Procurando no vault".into(),
         VAULT_READ => "Lendo nota".into(),
         VAULT_CREATE => "Salvando no vault".into(),
@@ -175,6 +241,7 @@ pub fn run(cfg: &AssistantConfig, or_key: &str, name: &str, args: &Value) -> Too
                 usage: r.usage,
                 provider: r.provider,
                 note: None,
+                ..Default::default()
             },
             Err(e) => ToolOutcome {
                 content: format!("A busca falhou: {e}"),
@@ -199,6 +266,25 @@ pub fn run(cfg: &AssistantConfig, or_key: &str, name: &str, args: &Value) -> Too
                 ..Default::default()
             },
         },
+        PULSE_STATUS => {
+            let r = pulse::status_summary();
+            ToolOutcome {
+                content: r.content,
+                chip: r.chip,
+                ok: r.ok,
+                ..Default::default()
+            }
+        }
+        PULSE_CONFIG => {
+            let r = pulse::configure(args);
+            ToolOutcome {
+                content: r.content,
+                chip: r.chip,
+                ok: r.ok,
+                defer_disable_assistant: r.defer_disable_assistant,
+                ..Default::default()
+            }
+        }
         VAULT_SEARCH => {
             let k = args.get("quantidade").and_then(Value::as_u64).unwrap_or(4) as usize;
             match super::vault::search(&s("consulta"), k, embed) {
@@ -285,6 +371,8 @@ mod tests {
         };
         let without = names(&definitions(false));
         assert!(without.contains(&RESPOND.to_owned()));
+        assert!(without.contains(&PULSE_STATUS.to_owned()));
+        assert!(without.contains(&PULSE_CONFIG.to_owned()));
         assert!(!without.iter().any(|n| n.starts_with("vault_")));
         let with = names(&definitions(true));
         assert!(with.contains(&VAULT_CREATE.to_owned()));

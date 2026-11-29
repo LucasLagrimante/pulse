@@ -7,6 +7,7 @@ import "./App.css";
 import "./identity.css";
 import "./DataTable.css";
 import { ActivityProcessTable } from "./ActivityProcessTable";
+import { PulseMemoryTicker } from "./PulseMemoryTicker";
 import { PulseMark, ModuleIcon, PulseLoading, FileIcon, ProcessFallbackIcon } from "./Identity";
 import {
   ResourceProcessPanel,
@@ -53,7 +54,6 @@ const AssistantOverlay = lazy(() => import("./assistant/AssistantOverlay").then(
 const ShellClockPopup = lazy(() => import("./ShellClockPopup").then(module => ({ default: module.ShellClockPopup })));
 import type { PeripheralBatterySnapshot, PeripheralKind } from "./PeripheralBattery";
 import { DEFAULT_BETA_FEATURES, type BetaFeaturesConfig } from "./betaFeatures";
-import { ensureDiskAnalyzerLoaded } from "./diskScanStore";
 import { formatCountdown, formatUsd, hasMeasuredQuota, safePercent, selectFlyoutQuotaWindows, shortQuotaWindowLabel, type ProviderUsage } from "./subscriptionHelpers";
 import { ProviderIcon } from "./ProviderIcon";
 import { PrivilegeIndicator } from "./PrivilegeIndicator";
@@ -3147,11 +3147,17 @@ export function TrayFlyout({
   );
 }
 
-function App() {
-  const [theme, toggleTheme] = useNeumorphicTheme();
+function MainApp({
+  theme,
+  toggleTheme,
+  isWindowForeground,
+}: {
+  theme: "light" | "dark";
+  toggleTheme: () => void;
+  isWindowForeground: boolean | null;
+}) {
   const pc = usePlatformCopy();
-  const isWindowForeground = useWindowForeground();
-  const [windowLabel, setWindowLabel] = useState<string | null>(null);
+  const windowLabel = "main";
   const [initialLoadAllowed, setInitialLoadAllowed] = useState(false);
   const [activeArea, setActiveArea] = useState("Visão geral");
   const [overview, setOverview] = useState<SystemOverview>();
@@ -3339,22 +3345,6 @@ function App() {
   );
 
 
-  useEffect(() => {
-    invoke<string>("get_current_window_label")
-      .then(label => {
-        if (label) {
-          // Marca a janela no <html> antes do primeiro CSS da árvore: o Runner
-          // precisa de fundo transparente, as demais janelas seguem opacas.
-          document.documentElement.dataset.window = label;
-          setWindowLabel(label);
-        }
-      })
-      .catch(() => {
-        document.documentElement.dataset.window = "main";
-        setWindowLabel("main");
-      });
-  }, []);
-
   // Revela a janela nativa após a primeira pintura do React: a janela `main`
   // nasce oculta (visible: false) para que o plugin window-state restaure o
   // tamanho salvo e o tema seja aplicado antes de qualquer pixel aparecer,
@@ -3363,35 +3353,26 @@ function App() {
   // até `boot_complete`; sem foreground a coleta inicial nunca começaria, então
   // ela é liberada aqui. Sem splash (Linux/macOS/falha) o fluxo antigo vale.
   useEffect(() => {
-    if (windowLabel === "main") {
-      void Promise.resolve(invoke<boolean | undefined>("frontend_ready"))
-        .then(splashActive => {
-          if (splashActive === true) setInitialLoadAllowed(true);
-        })
-        .catch(() => undefined);
-    }
-  }, [windowLabel]);
+    void Promise.resolve(invoke<boolean | undefined>("frontend_ready"))
+      .then(splashActive => {
+        if (splashActive === true) setInitialLoadAllowed(true);
+      })
+      .catch(() => undefined);
+  }, []);
 
   // Painel pronto: o Rust mostra a `main` e encerra a splash com fade.
   // Idempotente; sem splash ativa o comando não faz nada.
   useEffect(() => {
-    if (windowLabel === "main" && !booting) {
+    if (!booting) {
       void Promise.resolve(invoke("boot_complete")).catch(() => undefined);
     }
-  }, [windowLabel, booting]);
+  }, [booting]);
 
   useEffect(() => {
-    if (windowLabel === "main" && isWindowForeground === true) {
+    if (isWindowForeground === true) {
       setInitialLoadAllowed(true);
     }
-  }, [isWindowForeground, windowLabel]);
-
-  // Pré-carrega o estado do analisador de disco na janela principal: a última
-  // varredura em cache fica pronta antes de o usuário abrir Armazenamento.
-  // Nunca varre automaticamente — só o botão "Escanear" inicia uma varredura.
-  useEffect(() => {
-    if (windowLabel === "main") void ensureDiskAnalyzerLoaded();
-  }, [windowLabel]);
+  }, [isWindowForeground]);
 
   const memoryPercent =
     overview && typeof overview.memoryTotalGb === "number" && overview.memoryTotalGb > 0 && typeof overview.memoryUsedGb === "number"
@@ -4106,14 +4087,6 @@ function App() {
     }
   };
 
-  const handleOpenMainFromFlyout = async () => {
-    try {
-      await invoke("show_main_window");
-    } catch {
-      // Ignora erro
-    }
-  };
-
   const filteredFiles = useMemo(() => {
     const query = fileQuery.trim().toLocaleLowerCase("pt-BR");
     const list = files.filter(
@@ -4212,77 +4185,6 @@ function App() {
       hardwareTelemetry,
     ],
   );
-
-  if (windowLabel === "tray-flyout") {
-    return (
-      <TrayFlyout
-        isForeground={isWindowForeground}
-        onOpenMain={() => void handleOpenMainFromFlyout()}
-      />
-    );
-  }
-
-  if (windowLabel === "assistant-overlay") {
-    return (
-      <CrashBoundary onRecover={() => void invoke("assistant_overlay_dismiss").catch(() => undefined)}>
-        <Suspense fallback={null}>
-          <AssistantOverlay />
-        </Suspense>
-      </CrashBoundary>
-    );
-  }
-
-  if (windowLabel === "launcher") {
-    return (
-      <CrashBoundary onRecover={() => void invoke("launcher_hide").catch(() => undefined)}>
-        <Suspense fallback={<PulseLoading />}>
-          <LauncherWindow />
-        </Suspense>
-      </CrashBoundary>
-    );
-  }
-
-  if (windowLabel === "files") {
-    return (
-      <CrashBoundary onRecover={() => void invoke("show_main_window").catch(() => undefined)}>
-        <main className="standalone-files-shell" aria-label="Pulse Arquivos">
-          <header className="standalone-files-bar">
-            <div className="standalone-files-brand">
-              <PulseMark />
-              <strong>Pulse Arquivos</strong>
-              <span className="standalone-files-tag">EXPLORADOR NATIVO</span>
-            </div>
-            <div className="standalone-files-actions">
-              <button
-                type="button"
-                className="standalone-files-btn"
-                onClick={() => void invoke("show_main_window").catch(() => undefined)}
-              >
-                Abrir Pulse
-              </button>
-              <button
-                type="button"
-                className="flyout-theme-toggle"
-                aria-label={`Alternar para tema ${theme === "light" ? "escuro" : "claro"}`}
-                onClick={toggleTheme}
-              >
-                {theme === "light" ? (
-                  <Sun className="theme-toggle-icon" size={18} aria-hidden="true" />
-                ) : (
-                  <Moon className="theme-toggle-icon" size={18} aria-hidden="true" />
-                )}
-              </button>
-            </div>
-          </header>
-          <div className="standalone-files-body">
-            <Suspense fallback={<PulseLoading />}>
-              <FileExplorer />
-            </Suspense>
-          </div>
-        </main>
-      </CrashBoundary>
-    );
-  }
 
   const module = moduleCopyFor(activeArea, pc);
 
@@ -5177,6 +5079,7 @@ function App() {
               </p>
             )}
           </div>
+          <PulseMemoryTicker />
         </section>
 
         {showCloseDialog && (
@@ -5249,6 +5152,128 @@ function App() {
         <ToastNotification toast={toast} onDismiss={() => setToast(null)} />
       </main>
     </CrashBoundary>
+  );
+}
+
+function readInitialWindowLabel(): string {
+  try {
+    const label = (
+      window as unknown as {
+        __TAURI_INTERNALS__?: { metadata?: { currentWindow?: { label?: string } } };
+      }
+    ).__TAURI_INTERNALS__?.metadata?.currentWindow?.label;
+    if (typeof label === "string" && label.length > 0) {
+      return label;
+    }
+  } catch {
+    // Ambiente de teste ou preview web sem runtime Tauri.
+  }
+  return "main";
+}
+
+/**
+ * Roteador mínimo por janela: impede que `tray-flyout`, `launcher`, `files` e
+ * `assistant-overlay` aloquem estados, históricos de gráficos e efeitos do
+ * painel principal (`MainApp`) dentro do próprio processo WebView2.
+ */
+function App() {
+  const [theme, toggleTheme] = useNeumorphicTheme();
+  const isWindowForeground = useWindowForeground();
+  const [windowLabel, setWindowLabel] = useState<string>(() => {
+    const initial = readInitialWindowLabel();
+    document.documentElement.dataset.window = initial;
+    return initial;
+  });
+
+  const handleOpenMain = useCallback(() => {
+    void Promise.resolve(invoke("show_main_window")).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    invoke<string>("get_current_window_label")
+      .then(label => {
+        const resolved = label || "main";
+        document.documentElement.dataset.window = resolved;
+        setWindowLabel(prev => (prev === resolved ? prev : resolved));
+      })
+      .catch(() => {
+        document.documentElement.dataset.window = "main";
+        setWindowLabel(prev => (prev === "main" ? prev : "main"));
+      });
+  }, []);
+
+  if (windowLabel === "tray-flyout") {
+    return <TrayFlyout isForeground={isWindowForeground} onOpenMain={handleOpenMain} />;
+  }
+
+  if (windowLabel === "assistant-overlay") {
+    return (
+      <CrashBoundary onRecover={() => void invoke("assistant_overlay_dismiss").catch(() => undefined)}>
+        <Suspense fallback={null}>
+          <AssistantOverlay />
+        </Suspense>
+      </CrashBoundary>
+    );
+  }
+
+  if (windowLabel === "launcher") {
+    return (
+      <CrashBoundary onRecover={() => void invoke("launcher_hide").catch(() => undefined)}>
+        <Suspense fallback={<PulseLoading />}>
+          <LauncherWindow />
+        </Suspense>
+      </CrashBoundary>
+    );
+  }
+
+  if (windowLabel === "files") {
+    return (
+      <CrashBoundary onRecover={() => void invoke("show_main_window").catch(() => undefined)}>
+        <main className="standalone-files-shell" aria-label="Pulse Arquivos">
+          <header className="standalone-files-bar">
+            <div className="standalone-files-brand">
+              <PulseMark />
+              <strong>Pulse Arquivos</strong>
+              <span className="standalone-files-tag">EXPLORADOR NATIVO</span>
+            </div>
+            <div className="standalone-files-actions">
+              <button
+                type="button"
+                className="standalone-files-btn"
+                onClick={() => void invoke("show_main_window").catch(() => undefined)}
+              >
+                Abrir Pulse
+              </button>
+              <button
+                type="button"
+                className="flyout-theme-toggle"
+                aria-label={`Alternar para tema ${theme === "light" ? "escuro" : "claro"}`}
+                onClick={toggleTheme}
+              >
+                {theme === "light" ? (
+                  <Sun className="theme-toggle-icon" size={18} aria-hidden="true" />
+                ) : (
+                  <Moon className="theme-toggle-icon" size={18} aria-hidden="true" />
+                )}
+              </button>
+            </div>
+          </header>
+          <div className="standalone-files-body">
+            <Suspense fallback={<PulseLoading />}>
+              <FileExplorer />
+            </Suspense>
+          </div>
+        </main>
+      </CrashBoundary>
+    );
+  }
+
+  return (
+    <MainApp
+      theme={theme}
+      toggleTheme={toggleTheme}
+      isWindowForeground={isWindowForeground}
+    />
   );
 }
 

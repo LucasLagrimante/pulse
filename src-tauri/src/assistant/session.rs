@@ -110,6 +110,8 @@ struct Session {
     context_measured: Option<u64>,
     /// Fim da última resposta: base para "conversa nova após X min".
     last_turn_at: Option<Instant>,
+    /// Pedido pendente para desativar o próprio Assistente logo após concluir a resposta/fala.
+    defer_disable_assistant: bool,
 }
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -226,12 +228,28 @@ fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
         summary: None,
         context_measured: None,
         last_turn_at: None,
+        defer_disable_assistant: false,
     });
     f(s)
 }
 
 fn app() -> Option<&'static AppHandle> {
     APP.get()
+}
+
+pub(crate) fn app_handle() -> Option<&'static AppHandle> {
+    APP.get()
+}
+
+fn trigger_deferred_disable_assistant(delay: Duration) {
+    let _ = std::thread::Builder::new()
+        .name("pulse-assistant-self-disable".into())
+        .spawn(move || {
+            if !delay.is_zero() {
+                std::thread::sleep(delay);
+            }
+            let _ = crate::beta_features::set_feature_enabled_sync(app(), "pulseAssistant", false);
+        });
 }
 
 fn publish() {
@@ -393,7 +411,7 @@ pub fn init(handle: AppHandle) {
                 }
                 let idle = s.last_activity.elapsed();
                 let unload =
-                    !s.unloaded && s.state.phase == "idle" && idle > Duration::from_secs(300);
+                    !s.unloaded && s.state.phase == "idle" && idle > Duration::from_secs(90);
                 if unload {
                     s.unloaded = true;
                 }
@@ -408,8 +426,10 @@ pub fn init(handle: AppHandle) {
                 publish();
             }
             if unload {
-                host::send_if_running(&Command::Unload);
-                super::vault::release_idle();
+                super::release_memory();
+                if !overlay::is_visible(app) {
+                    overlay::destroy(app);
+                }
             }
         });
 }
@@ -626,17 +646,21 @@ pub fn on_host_event(event: Event) {
         Event::SpeakStarted { .. } => update(|st| st.speaking = true),
         Event::SpeakDone { id, .. } => {
             let cfg = super::config::load();
-            let (finished, answered) = with(|s| {
+            let (finished, answered, disable_now) = with(|s| {
                 let last = s.last_speak_id == Some(id);
                 if last && s.answer_done {
                     s.state.speaking = false;
+                    let disable_now = std::mem::take(&mut s.defer_disable_assistant);
                     s.hide_at = Some(Instant::now() + Duration::from_secs(cfg.card_seconds as u64));
-                    (true, s.state.phase == "answer")
+                    (true, s.state.phase == "answer", disable_now)
                 } else {
-                    (false, false)
+                    (false, false, false)
                 }
             });
-            if finished && answered && cfg.follow_up && super::listening_ready() {
+            if disable_now {
+                publish();
+                trigger_deferred_disable_assistant(Duration::from_millis(800));
+            } else if finished && answered && cfg.follow_up && super::listening_ready() {
                 // Conversa natural: reabre o microfone para continuar.
                 listen_now(true);
             } else if finished {
@@ -679,6 +703,7 @@ O resultado já traz resumo e trechos das fontes: responda com os fatos, nunca s
 Se faltar detalhe, use `ler_pagina` com a URL mais promissora.\n\
 - Nunca diga que abriu um app sem `abrir_app` ter respondido sucesso.\n\
 - Para abrir programas use `abrir_app`.\n\
+- Você pode consultar e ajustar o próprio Pulse: use `pulse_status` para ver a RAM real dos processos do Pulse e quais funções estão ativas; use `pulse_configurar` para ligar/desligar funções do Pulse (ex.: `pulse_shell`, `pulse_runner`, `peripheral_battery`, `wake_word`, `speak_answers`, `auto_cleanup`, `pulse_assistant`), ajustar widgets da Barra Superior, liberar RAM dos modelos locais (`liberar_ram`) ou aplicar `modo_leve`. Nunca afirme ter desativado uma função sem `pulse_configurar` confirmar sucesso.\n\
 Agora: {now}."
     );
     if vault {
@@ -985,6 +1010,7 @@ fn run_question(text: &str, generation: u64) -> Result<(), String> {
     let mut total_cost: Option<f64> = None;
     let mut note: Option<String> = None;
     let mut first_prompt_tokens: Option<i64> = None;
+    let mut defer_disable_assistant = false;
 
     for round in 0..MAX_ROUNDS {
         if cancelled(generation) {
@@ -1158,6 +1184,9 @@ fn run_question(text: &str, generation: u64) -> Result<(), String> {
                 if outcome.note.is_some() {
                     note = outcome.note.clone();
                 }
+                if outcome.defer_disable_assistant {
+                    defer_disable_assistant = true;
+                }
                 outcome.content
             };
             messages.push(json!({
@@ -1180,7 +1209,7 @@ fn run_question(text: &str, generation: u64) -> Result<(), String> {
         }
     }
     let cfg_card = cfg.card_seconds as u64;
-    with(|s| {
+    let disable_without_voice = with(|s| {
         s.state.phase = "answer".into();
         s.state.display = answer.display.clone();
         s.state.full_display = answer.full.clone();
@@ -1214,16 +1243,24 @@ fn run_question(text: &str, generation: u64) -> Result<(), String> {
         let previous = &s.history[..s.history.len().saturating_sub(1)];
         s.state.thread = visible_thread(previous);
         // Sem voz (ou nada a falar), o cartão some pelo tempo configurado.
+        let mut disable_without_voice = false;
         if !speak_enabled || s.last_speak_id.is_none() {
             s.hide_at = Some(Instant::now() + Duration::from_secs(cfg_card + 4));
+            disable_without_voice = defer_disable_assistant;
+        } else {
+            s.defer_disable_assistant = defer_disable_assistant;
         }
         s.last_activity = Instant::now();
+        disable_without_voice
     });
     // Sem voz não há `Speak` para fechar a janela de complemento.
     if !speak_enabled {
         host::send_if_running(&Command::ListenCancel);
     }
     publish();
+    if disable_without_voice {
+        trigger_deferred_disable_assistant(Duration::from_secs(3));
+    }
     Ok(())
 }
 

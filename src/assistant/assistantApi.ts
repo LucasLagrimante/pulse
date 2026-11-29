@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export const ASSISTANT_STATE_EVENT = "pulse://assistant-state";
 export const ASSISTANT_DOWNLOAD_EVENT = "pulse://assistant-download";
+export const ASSISTANT_CONFIG_CHANGED_EVENT = "pulse://assistant-config-changed";
 
 export type HotkeyConfig = { ctrl: boolean; alt: boolean; shift: boolean; win: boolean; key: number };
 

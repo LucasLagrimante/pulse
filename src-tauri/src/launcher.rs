@@ -180,9 +180,35 @@ pub fn shutdown() {
     let _ = win_key::set_enabled(false, || {});
 }
 
+/// Cria a janela `"launcher"` sob demanda na primeira abertura para evitar
+/// manter um WebView2 ocioso desde o arranque para quem não usa o Runner.
+fn ensure_launcher_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(window) = app.get_webview_window(LAUNCHER_WINDOW_LABEL) {
+        return Some(window);
+    }
+    let window = tauri::WebviewWindowBuilder::new(
+        app,
+        LAUNCHER_WINDOW_LABEL,
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("Pulse Runner")
+    .inner_size(680.0, 520.0)
+    .decorations(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .center()
+    .visible(false)
+    .shadow(false)
+    .build()
+    .ok()?;
+    crate::window_shape::apply_to_known_window(&window);
+    Some(window)
+}
+
 /// Alterna a visibilidade da janela `"launcher"` centralizada no monitor ativo.
 pub fn toggle_launcher_window(app: &AppHandle) {
-    let Some(window) = app.get_webview_window(LAUNCHER_WINDOW_LABEL) else {
+    let Some(window) = ensure_launcher_window(app) else {
         return;
     };
     if window.is_visible().unwrap_or(false) {

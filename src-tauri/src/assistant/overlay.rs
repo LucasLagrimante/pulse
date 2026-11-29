@@ -46,6 +46,38 @@ fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
 }
 
+/// Cria a janela `assistant-overlay` sob demanda na primeira exibição para
+/// economizar um processo WebView2 inteiro enquanto o assistente não é usado.
+fn ensure_window(app: &AppHandle) -> Option<WebviewWindow> {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        return Some(w);
+    }
+    let w =
+        tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("index.html".into()))
+            .title("Pulse Assistente")
+            .inner_size(64.0, 64.0)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .resizable(false)
+            .visible(false)
+            .focused(false)
+            .shadow(false)
+            .build()
+            .ok()?;
+    prepare_window(&w);
+    Some(w)
+}
+
+fn prepare_window(w: &WebviewWindow) {
+    let _ = w.set_ignore_cursor_events(false);
+    #[cfg(windows)]
+    if let Some(h) = hwnd_of(w) {
+        win::prepare(h);
+    }
+    crate::window_shape::apply_rounded(w, 18.0);
+}
+
 #[cfg(windows)]
 mod win {
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -221,15 +253,22 @@ fn hwnd_of(w: &WebviewWindow) -> Option<windows::Win32::Foundation::HWND> {
     w.hwnd().ok().map(|h| windows::Win32::Foundation::HWND(h.0))
 }
 
-/// Aplica os estilos sem foco (no setup).
+/// Aplica os estilos sem foco (no setup, se a janela já existir).
 pub fn prepare(app: &AppHandle) {
     let Some(w) = window(app) else { return };
-    let _ = w.set_ignore_cursor_events(false);
-    #[cfg(windows)]
-    if let Some(h) = hwnd_of(&w) {
-        win::prepare(h);
+    prepare_window(&w);
+}
+
+/// Destrói a janela do overlay quando o assistente é desligado ou após longa
+/// ociosidade, liberando o processo WebView2 da memória.
+pub fn destroy(app: &AppHandle) {
+    if let Some(w) = window(app) {
+        let _ = w.destroy();
     }
-    crate::window_shape::apply_rounded(&w, 18.0);
+    #[cfg(windows)]
+    {
+        *LAST_RECT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
 }
 
 /// Jogo em tela cheia exclusiva: nenhuma janela consegue ficar por cima.
@@ -247,7 +286,9 @@ pub fn exclusive_fullscreen_active() -> bool {
 /// Posiciona no canto inferior direito com o tamanho lógico pedido e mostra
 /// sem ativar. Devolve `true` se o foreground continuou o mesmo.
 pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
-    let Some(w) = window(app) else { return true };
+    let Some(w) = ensure_window(app) else {
+        return true;
+    };
     *LAST_SIZE.lock().unwrap_or_else(|e| e.into_inner()) = (width, height);
     #[cfg(windows)]
     {
