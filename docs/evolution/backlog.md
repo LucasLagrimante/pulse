@@ -28,10 +28,22 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   em `identity.css` (83), comentários que citam cor (2) e um data-URI de ícone (2). Mapa de
   equivalência por papel (não por valor) descrito no commit b99d6ad; `App.css` ficou com 0 hex.
 
-- [ ] **P0-3 · App.css (6.034) + identity.css (4.917): separar por domínio.**
+- [x] **P0-3 · App.css (6.034) + identity.css (4.917): separar por domínio.** (caaf460, 233e9cf, 9ef309e)
   Um arquivo por módulo (já existem `DataTable.css`, `PerformanceModule.css`, etc.);
   consolidar duplicatas e remover regras mortas. Pronto quando: nenhum CSS > 2.000 linhas e
   `npm run build` sem aviso de CSS novo.
+  Fechado em 2026-11-30: `App.css` 6.211 → 10 partes e `identity.css` 5.297 → 10 partes em
+  `src/styles/app/` e `src/styles/theme/`; o maior arquivo hoje é `theme-overlays.css` (1.802
+  linhas) e as duas entradas só declaram a ordem de cascata via `@import`. A divisão é por
+  **região contígua**, não por reagrupamento de seletor: o CSS é uma cascata única e mover uma
+  regra de domínio inverte quem vence. Cada fronteira fica em profundidade 0 (fora de regra e de
+  comentário) e a concatenação das partes reproduz o arquivo original byte a byte.
+  Prova de não-regressão sem screenshot: o bundle de CSS do vite saiu idêntico (sha `7cbe0b1`,
+  237.534 bytes) ao do `main` antes da divisão; depois de removidas as 9 regras duplicadas ele
+  mantém as mesmas 1.923 regras e o mesmo tamanho, com uma única troca de ordem sem concorrente
+  de mesma especificidade. Regras mortas: 0 candidatos (detector por token de classe contra todo
+  `src/**/*.ts{,x}`). Trava: `src/styles/cssBudget.test.ts` falha se qualquer CSS voltar a passar
+  de 2.000 linhas ou se as entradas voltarem a ter regra própria.
 - [ ] **P0-4 · FileExplorer.tsx (1.883 linhas) → split + testes.**
   Separar árvore, toolbar, preview e hooks; manter props públicas.
 - [ ] **P0-5 · Rust: módulos > 2.500 linhas.**
@@ -81,6 +93,25 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-11-30 · P0-3 fechado — divisão de CSS só vale por bloco contíguo.** Os dois arquivos
+  gigantes já estavam agrupados por domínio em blocos, mas intercalados: um analisador por
+  seletor contou 115 trocas de domínio em `App.css` e 74 em `identity.css`. Reagrupar por seletor
+  exigiria reordenar a cascata; dividir em fronteiras contíguas mantém o resultado idêntico. O
+  aceite barato é comparar o SHA do CSS empacotado, não screenshot: o `vite` inlina os `@import`
+  na ordem declarada, então qualquer inversão aparece no hash.
+- **2026-11-30 · O minificador de CSS do vite já colapsa regras idênticas adjacentes.** Na base
+  anterior, remover os 9 pares do fonte não mudou um byte do bundle; agora mudou só a posição de
+  uma regra. Duplicata no fonte é problema de legibilidade, não de peso.
+- **2026-11-30 · O maior arquivo do front agora é `src/App.test.tsx` (3.268 linhas).** Com
+  `App.tsx` em 1.486 e o CSS dividido, as 73 specs de shell herdadas do P0-1 viraram o maior
+  bloco do frontend. Candidato a um arquivo de spec por tela, reusando os mocks de IPC que já
+  existem; não é P0 — nada aqui bloqueia feature.
+- **2026-11-30 · `main` andou durante a rodada e invalidou as fronteiras.** O PR #17 mexeu em
+  `identity.css` (+109 linhas), então os números de linha do split ficaram obsoletos e o rebase
+  conflitou. Regenerar a divisão a partir de **âncoras de seção** (comentário de banner), em vez
+  de números fixos, refaz o split em um comando e elimina o conflito estrutural: só o arquivo
+  novo precisa ser reescrito, nunca mesclado à mão.
 
 - **2026-11-28 · P0-2 fechado (b99d6ad, ee36926).** Tokenização feita por **papel**, não por
   valor: 372 valores distintos de `App.css` colapsaram em 21 tokens porque o mapa usou o bloco de
