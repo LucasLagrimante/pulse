@@ -17,6 +17,7 @@ import { FileIcon, ModuleIcon } from "./Identity";
 import { AI_PROVIDERS, AiDiskAdvisorModal, type SupportedAiProvider } from "./AiDiskAdvisorModal";
 import { AiProviderCycleButton } from "./AiProviderCycleButton";
 import { currentPlatformCopy } from "./platform";
+import { DISK_TREE_COLUMNS, useDiskTreeColumns } from "./diskTreeColumns";
 
 export type {
   CachedDiskScan,
@@ -256,6 +257,10 @@ export function DiskAnalyzer({
       active = false;
     };
   }, [hasScanForAi]);
+  // Larguras das colunas da árvore ajustáveis
+  const treeHeaderRef = useRef<HTMLDivElement>(null);
+  const treeColumns = useDiskTreeColumns(treeHeaderRef, viewMode === "split");
+
   const treemapContainerRef = useRef<HTMLDivElement>(null);
   const [containerDimensions, setContainerDimensions] = useState({ width: 600, height: 400 });
 
@@ -491,9 +496,10 @@ export function DiskAnalyzer({
                   void handleOpenFile(node.path, true);
                 }
               }}
-              style={{ paddingLeft: `${14 + level * 18}px` }}
             >
-              <div className="tree-cell-name">
+              {/* Recuo do nível dentro da célula: a linha mantém o mesmo início do
+                  cabeçalho e as colunas seguintes ficam alinhadas. */}
+              <div className="tree-cell-name" style={{ paddingLeft: `${2 + level * 18}px` }}>
                 {hasChildren ? (
                   <button
                     type="button"
@@ -643,9 +649,8 @@ export function DiskAnalyzer({
           className={`tree-row ${isSelected ? "selected" : ""} is-file`}
           onClick={() => setSelectedNode(file)}
           onDoubleClick={() => void handleOpenFile(file.path, true)}
-          style={{ paddingLeft: "16px" }}
         >
-          <div className="tree-cell-name">
+          <div className="tree-cell-name" style={{ paddingLeft: "4px" }}>
             <span className="file-rank-badge font-mono">#{rank + 1}</span>
             <span className="tree-icon" aria-hidden="true">
               <FileIcon />
@@ -934,8 +939,9 @@ export function DiskAnalyzer({
         {/* Painel da Árvore Hierárquica (Tree Window) */}
         {(viewMode === "split" || viewMode === "tree") && (
           <section
-            className="disk-tree-section panel"
+            className={`disk-tree-section panel ${treeColumns.custom ? "has-custom-cols" : ""}`}
             aria-label="Árvore de ocupação de disco"
+            style={treeColumns.style}
           >
             {/* Breadcrumbs e Navegação da Tree Window */}
             {scanResult && (
@@ -993,19 +999,18 @@ export function DiskAnalyzer({
               </div>
             )}
 
-            {/* Cabeçalho da Tree Window */}
-            <div className="disk-tree-header">
-              <div className="tree-col-header tree-col-name">NOME</div>
-              <div className="tree-col-header tree-col-type">TIPO</div>
-              <div className="tree-col-header tree-col-size">TAMANHO</div>
-              <div className="tree-col-header tree-col-percent">% TOTAL</div>
-              <div className="tree-col-header tree-col-count">ARQUIVOS</div>
-              <div className="tree-col-header tree-col-count">PASTAS</div>
-              <div className="tree-col-header tree-col-date">ÚLTIMA MODIFICAÇÃO</div>
-              <div className="tree-col-header tree-col-actions">AÇÕES</div>
-            </div>
-
+            {/* Cabeçalho dentro da área de rolagem (sticky): divide com as linhas a
+                mesma largura útil, com ou sem barra vertical, e rola junto na horizontal. */}
             <div className="disk-tree-body">
+              <div className="disk-tree-header" ref={treeHeaderRef}>
+                {DISK_TREE_COLUMNS.map(col => (
+                  <div key={col.id} className={`tree-col-header ${col.className}`}>
+                    <span className="tree-col-label">{col.label}</span>
+                    <div {...treeColumns.resizerProps(col.id, col.label)} />
+                  </div>
+                ))}
+              </div>
+
               {isRestoringScan && !scanResult ? (
                 <div className="disk-panel-loading" role="status" aria-live="polite">
                   <span className="disk-panel-loading-mark" aria-hidden="true"><ModuleIcon index={3} /></span>

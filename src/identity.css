@@ -3921,6 +3921,7 @@ body:has(.tray-flyout-container),
 
 [data-theme] .tree-row {
   border-color: var(--neu-divider) !important;
+  border-left-color: transparent !important;
   color: var(--neu-text-primary);
 }
 
