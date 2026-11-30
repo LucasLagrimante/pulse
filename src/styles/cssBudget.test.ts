@@ -41,7 +41,9 @@ describe("orçamento de CSS", () => {
     const grandes: Array<{ arquivo: string; linhas: number }> = [];
     for (const nome of ARQUIVOS) {
       const total = linhas(await ler(nome));
-      if (total > LIMITE_LINHAS) grandes.push({ arquivo: nome.replace("../", "src/"), linhas: total });
+      if (total > LIMITE_LINHAS) {
+        grandes.push({ arquivo: nome.replace(/^\.\.\//, "src/"), linhas: total });
+      }
     }
     expect(grandes, `divida por domínio: ${JSON.stringify(grandes)}`).toEqual([]);
   });
