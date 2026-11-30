@@ -64,7 +64,7 @@
 .row-hl:focus-within .row-action:not(:disabled) {
   border-color: color-mix(in srgb, var(--neu-accent) 55%, var(--neu-divider));
   background: color-mix(in srgb, var(--neu-accent) 10%, transparent);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .row-hl .row-action:hover:not(:disabled),
@@ -145,7 +145,7 @@
 }
 
 .dt-search:focus-within {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   box-shadow: var(--neu-shadow-inset-xs), 0 0 0 2px var(--neu-accent-soft);
 }
 
@@ -280,7 +280,7 @@
 
 .dt-sort.is-active,
 .dt-sort.is-active:hover:not(:disabled) {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .dt-sort-arrow {
@@ -329,7 +329,7 @@
 
 .dt-row:hover .dt-rank,
 .dt-row:focus-within .dt-rank {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .dt-identity {
@@ -392,9 +392,10 @@
   margin-left: 8px;
   padding: 1px 6px;
   border-radius: 999px;
-  background: var(--neu-accent-soft);
-  color: var(--neu-accent);
-  font-size: .6rem;
+  border: 1px solid color-mix(in srgb, var(--neu-accent-text) 30%, transparent);
+  background: color-mix(in srgb, var(--neu-accent) 18%, var(--neu-surface));
+  color: var(--neu-accent-text);
+  font-size: .65rem;
   font-weight: 700;
 }
 
@@ -500,7 +501,7 @@
 }
 
 .dt-empty-reset:hover {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 @media (max-width: 760px) {

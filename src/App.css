@@ -168,7 +168,7 @@ h1 {
 }
 
 .nav-item.active .nav-index {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .sidebar-foot {
@@ -210,7 +210,7 @@ h1 {
    sem cor, o β fica parecendo um ícone qualquer do rodapé. */
 .sidebar-actions .beta-mark {
   border-color: var(--neu-accent);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   background: color-mix(in srgb, var(--neu-accent) 14%, transparent);
   font-weight: 700;
   font-size: 0.78rem;
@@ -251,7 +251,7 @@ h1 {
 
 .about-nav.active > span {
   border-color: var(--neu-accent);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .sidebar-status {
@@ -1632,7 +1632,7 @@ h1 {
 }
 
 .dt-summary .st-summary-active {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .dt-summary .st-summary-slow {
@@ -2361,7 +2361,7 @@ h1 {
   padding: 1px 5px;
   border-radius: 4px;
   background: rgba(217, 119, 6, 0.16);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   border: 1px solid rgba(217, 119, 6, 0.35);
   animation: pulse-badge-fade 1.5s ease-in-out infinite alternate;
 }
@@ -2564,7 +2564,7 @@ h1 {
   line-height: 1.35;
 }
 
-.flyout-audio-error { margin-top: 4px; color: var(--neu-accent); }
+.flyout-audio-error { margin-top: 4px; color: var(--neu-accent-text); }
 .flyout-audio-status { margin-top: 4px; color: var(--neu-text-secondary); }
 
 .flyout-mixer {
@@ -2715,7 +2715,7 @@ h1 {
 
 .flyout-mixer-mute[aria-pressed="true"] {
   border-color: color-mix(in srgb, var(--neu-danger) 45%, var(--neu-line-strong));
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .flyout-mixer-mute:disabled {
@@ -3074,7 +3074,7 @@ h1 {
 
 .flyout-process-close:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--neu-danger) 45%, var(--neu-line-strong));
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   background: var(--neu-surface-raised);
 }
 
@@ -3169,7 +3169,7 @@ h1 {
   line-height: 1.4;
 }
 
-.process-confirmation > span { color: var(--neu-accent); }
+.process-confirmation > span { color: var(--neu-accent-text); }
 
 .process-confirmation div {
   display: flex;
@@ -4232,8 +4232,11 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 .disk-tree-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: grid;
-  grid-template-columns: minmax(180px, 2fr) 75px 95px 110px 70px 60px 120px 140px;
+  grid-template-columns: var(--tree-cols, minmax(180px, 340px) 75px 100px minmax(110px, 1fr) 70px 60px 120px 145px);
   align-items: center;
   padding: 8px 12px;
   background: var(--neu-surface-raised);
@@ -4247,6 +4250,82 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 .tree-col-header {
   white-space: nowrap;
+}
+
+/* Alça de redimensionar colunas */
+.disk-tree-header .tree-col-header {
+  position: relative;
+  text-align: center;
+}
+
+/* NOME fica à esquerda, alinhado com os nomes das pastas. */
+.disk-tree-header .tree-col-header.tree-col-name {
+  text-align: left;
+}
+
+.tree-col-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Respiro entre colunas: a alça fica no vão, sem cobrir a primeira ou a última letra do rótulo vizinho. */
+.disk-tree-header,
+.tree-row {
+  column-gap: 12px;
+}
+
+/* As linhas passam a ter a soma exata das colunas e o corpo rola na horizontal, levando o cabeçalho junto. */
+.has-custom-cols .disk-tree-header,
+.has-custom-cols .tree-row {
+  width: max-content;
+  min-width: 100%;
+}
+
+/* Modo dividido fluido: largura mínima = soma dos mínimos das colunas + vãos
+   + padding. Abaixo disso o corpo rola na horizontal (todas as linhas iguais). */
+.disk-workspace.mode-split .disk-tree-section:not(.has-custom-cols) .disk-tree-header,
+.disk-workspace.mode-split .disk-tree-section:not(.has-custom-cols) .tree-row {
+  min-width: 410px;
+}
+
+.tree-col-resizer {
+  position: absolute;
+  top: -8px;
+  right: -11px;
+  bottom: -8px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.tree-col-resizer::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 4px;
+  width: 1px;
+  background: var(--neu-divider);
+  transition: background 0.15s ease, width 0.15s ease;
+}
+
+.tree-col-resizer::after {
+  background: var(--neu-line-strong);
+}
+
+.tree-col-resizer:hover::after,
+.tree-col-resizer:active::after,
+.tree-col-resizer:focus-visible::after {
+  left: 3px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--neu-accent);
+}
+
+.tree-col-resizer:focus-visible {
+  outline: none;
 }
 
 .tree-col-type {
@@ -4274,6 +4353,12 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
+}
+
+/* Modo dividido e colunas ajustadas: rola na horizontal em vez de esconder. */
+.disk-workspace.mode-split .disk-tree-body,
+.has-custom-cols .disk-tree-body {
+  overflow-x: auto;
 }
 
 .disk-panel-loading {
@@ -4373,11 +4458,16 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 .tree-row {
   display: grid;
-  grid-template-columns: minmax(180px, 2fr) 75px 95px 110px 70px 60px 120px 140px;
+  grid-template-columns: var(--tree-cols, minmax(180px, 340px) 75px 100px minmax(110px, 1fr) 70px 60px 120px 145px);
   align-items: center;
   padding-top: 4px;
   padding-bottom: 4px;
   padding-right: 12px;
+  /* O recuo por nível fica na
+     célula do nome. A borda existe sempre, transparente, para a seleção só
+     trocar a cor sem empurrar a linha. */
+  padding-left: 9px;
+  border-left: 3px solid transparent;
   border-bottom: 1px solid var(--neu-line);
   font-size: 0.77rem;
   cursor: pointer;
@@ -4388,7 +4478,12 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 /* Na visão dividida, preserve as colunas essenciais e evite uma tabela espremida. */
 .disk-workspace.mode-split .disk-tree-header,
 .disk-workspace.mode-split .tree-row {
-  grid-template-columns: minmax(150px, 1fr) 68px 86px 92px;
+  grid-template-columns: var(--tree-cols, minmax(140px, 260px) 62px 80px minmax(80px, 1fr));
+  column-gap: 8px;
+}
+
+.disk-workspace.mode-split .tree-col-resizer {
+  right: -9px;
 }
 
 .disk-workspace.mode-split .disk-tree-header > :nth-child(n + 5),
@@ -4402,7 +4497,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 .tree-row.selected {
   background: var(--neu-surface-raised);
-  border-left: 3px solid var(--neu-warning);
+  border-left-color: var(--neu-warning);
 }
 
 .tree-cell-type {
@@ -4412,6 +4507,10 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 .type-badge {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 9.5ch;
+  text-align: center;
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 0.58rem;
   padding: 1px 4px;
@@ -4452,7 +4551,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 .heavy-text {
-  color: var(--neu-accent) !important;
+  color: var(--neu-accent-text) !important;
   font-weight: 600;
 }
 
@@ -4573,9 +4672,16 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  justify-content: safe flex-end;
+  min-width: 0;
+  overflow: hidden;
   gap: 4px;
   opacity: 0.4;
   transition: opacity 120ms ease;
+}
+
+.tree-cell-actions > * {
+  flex-shrink: 0;
 }
 
 .tree-row:hover .tree-cell-actions,
@@ -5548,7 +5654,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   background: var(--neu-surface-sunken);
   border: 1px solid var(--neu-accent);
   border-radius: 4px;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 0.62rem;
   font-weight: 700;
@@ -5729,7 +5835,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   background: var(--neu-surface);
   border: 1px solid var(--neu-divider);
   border-radius: 6px;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .provider-info {
@@ -5767,7 +5873,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 
 .env-status-tag {
   font-size: 0.62rem;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-weight: 600;
 }
 
@@ -5880,7 +5986,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 .summary-stat-card.highlight .stat-value {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .stat-footnote {
@@ -6006,14 +6112,14 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   padding: 0;
   font-size: 0.68rem;
   font-weight: 600;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   cursor: pointer;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
 .text-link-btn:hover {
-  color: var(--neu-accent-hover);
+  color: var(--neu-accent-text-hover);
 }
 
 .disk-ai-prompt-input {
@@ -6067,7 +6173,7 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   margin: 0;
   font-size: 0.7rem;
   line-height: 1.35;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   white-space: pre-wrap;
   word-break: break-all;
 }

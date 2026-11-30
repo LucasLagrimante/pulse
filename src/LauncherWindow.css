@@ -86,7 +86,7 @@
   width: 26px;
   height: 26px;
   flex: none;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .launcher-brand-slot .pulse-mark {
@@ -95,7 +95,7 @@
 }
 
 .launcher-search-glyph {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   flex: none;
 }
 
@@ -176,7 +176,7 @@
 }
 
 .launcher-kbd-accent {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   background: var(--neu-accent-soft);
   border: var(--neu-border);
 }
@@ -217,7 +217,7 @@
 
 .launcher-chip.is-active {
   background: var(--neu-accent-soft);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   box-shadow: var(--neu-shadow-inset-xs);
   border: var(--neu-border);
   transform: none;
@@ -338,7 +338,7 @@
   height: 20px;
   border-radius: 6px;
   background: var(--neu-accent-soft);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-weight: 700;
 }
 
@@ -368,7 +368,7 @@
   padding: 6px 11px;
   border-radius: 999px;
   background: var(--neu-accent-soft);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   border: var(--neu-border-subtle);
   font-size: 0.72rem;
   font-weight: 700;
@@ -442,7 +442,7 @@
 }
 
 .launcher-row-icon.tone-pulse {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   background: var(--neu-accent-soft);
 }
 
@@ -463,7 +463,7 @@
 }
 
 .launcher-row-icon.tone-calc {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   background: var(--neu-accent-soft);
 }
 
@@ -518,7 +518,7 @@
   padding: 3px 8px;
   border-radius: 8px;
   background: var(--neu-accent-soft);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-size: 0.68rem;
   font-weight: 700;
 }
@@ -546,7 +546,7 @@
 }
 
 .launcher-calc-tip-head svg {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .launcher-calc-examples {
@@ -569,7 +569,7 @@
 }
 
 .launcher-example-pill:hover {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   transform: translateY(-1px);
   box-shadow: var(--neu-shadow-raised-sm);
 }
@@ -605,7 +605,7 @@
   padding: 1px 5px;
   border-radius: 6px;
   background: var(--neu-surface-sunken);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 0.74rem;
 }
@@ -665,7 +665,7 @@
 }
 
 .launcher-refresh-btn:hover {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .launcher-refresh-btn.is-spinning svg {

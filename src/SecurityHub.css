@@ -162,7 +162,7 @@
 
 .sec-btn-primary {
   border-color: var(--neu-accent);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .sec-stamp {
@@ -354,7 +354,7 @@
 
 .sec-class-rdp_service,
 .sec-class-rdp_client {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   border-color: var(--neu-accent);
 }
 
@@ -491,7 +491,7 @@
 .sec-chip-link:hover {
   background: var(--neu-surface-hover);
   border-color: var(--neu-accent);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .sec-disclaimer {

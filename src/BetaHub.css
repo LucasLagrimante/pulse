@@ -20,7 +20,7 @@
   border-radius: 10px;
   border: 1px solid var(--neu-divider);
   background: var(--neu-surface-sunken);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   flex-shrink: 0;
 }
 
@@ -74,7 +74,7 @@
 
 .storage-tab-btn.active .beta-tab-state.is-on {
   border-color: var(--neu-accent);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .beta-panel {
@@ -147,7 +147,7 @@
   height: 38px;
   border-radius: 10px;
   background: var(--neu-surface-sunken);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   flex-shrink: 0;
 }
 
@@ -170,7 +170,7 @@
   border-radius: 999px;
   border: 1px solid var(--neu-accent);
   background: var(--neu-surface-sunken);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-family: "Cascadia Mono", Consolas, monospace;
   font-size: 0.58rem;
   font-weight: 700;
@@ -313,7 +313,7 @@
 
 .beta-slider-label span {
   font-family: "Cascadia Mono", Consolas, monospace;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-weight: 700;
 }
 
@@ -586,7 +586,7 @@
 .beta-chip-toggle.is-active {
   border-color: var(--neu-accent);
   background: var(--neu-surface-active);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .beta-candidate-list {
@@ -649,7 +649,7 @@
 
 .beta-pin-btn.is-pinned {
   border-color: var(--neu-accent);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .beta-pin-btn:hover:not(:disabled) {

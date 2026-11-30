@@ -151,7 +151,7 @@ body:has(.assistant-overlay-idle) {
   border-radius: 50%;
   background: var(--neu-surface);
   box-shadow: var(--neu-shadow-inset-sm);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .assistant-orb.is-small .assistant-orb-core {
@@ -318,7 +318,7 @@ body:has(.assistant-overlay-idle) {
   padding: 1px 7px;
   border-radius: 6px;
   background: var(--neu-accent-soft);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -337,7 +337,7 @@ body:has(.assistant-overlay-idle) {
 
 .assistant-card-new:hover {
   background: var(--neu-surface-hover);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .assistant-context {
@@ -415,7 +415,7 @@ body:has(.assistant-overlay-idle) {
   display: flex;
   align-items: center;
   gap: 12px;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-weight: 600;
 }
 
@@ -446,7 +446,7 @@ body:has(.assistant-overlay-idle) {
   padding: 3px 10px;
   border-radius: 999px;
   background: var(--neu-accent-soft);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-size: 12px;
   font-weight: 600;
 }
@@ -496,7 +496,7 @@ body:has(.assistant-overlay-idle) {
 }
 
 .mini-md-link {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }

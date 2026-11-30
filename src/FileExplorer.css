@@ -63,7 +63,7 @@
 }
 
 .fe-tab-group.is-active .fe-tab-btn {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-weight: 600;
 }
 
@@ -110,7 +110,7 @@
 }
 
 .fe-tab-add:hover {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   background: var(--neu-surface-hover);
 }
 
@@ -156,7 +156,7 @@
 
 .fe-icon-btn:hover:not(:disabled) {
   background: var(--neu-surface-hover);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .fe-icon-btn:active:not(:disabled) {
@@ -165,7 +165,7 @@
 
 .fe-icon-btn.is-active {
   box-shadow: var(--neu-shadow-inset-sm);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .fe-path-bar {
@@ -255,7 +255,7 @@
 
 .fe-path-edit-btn:hover {
   background: var(--neu-surface);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .fe-path-input {
@@ -326,12 +326,12 @@
 
 .fe-pill-btn:hover:not(:disabled) {
   background: var(--neu-surface-hover);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .fe-pill-btn.is-active {
   box-shadow: var(--neu-shadow-inset-sm);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .fe-pill-btn.is-accent {
@@ -390,7 +390,7 @@
 .fe-seg-btn.is-active {
   background: var(--neu-surface);
   box-shadow: var(--neu-shadow-raised-xs);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 /* ==========================================================================
@@ -462,7 +462,7 @@
 .fe-side-item.is-active {
   background: var(--neu-surface);
   box-shadow: var(--neu-shadow-inset-sm);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-weight: 600;
 }
 
@@ -653,7 +653,7 @@
 }
 
 .fe-banner.is-info {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   background: color-mix(in srgb, var(--neu-accent) 10%, var(--neu-surface));
 }
 
@@ -706,7 +706,7 @@
 
 .fe-sort-btn:hover,
 .fe-sort-btn.is-active {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .fe-sort-btn.is-right {
@@ -785,7 +785,7 @@
 
 /* Ícones semânticos */
 .fe-glyph-dir {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   flex-shrink: 0;
 }
 
@@ -1039,7 +1039,7 @@
 
 .fe-context-item:hover:not(:disabled) {
   background: var(--neu-surface-hover);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .fe-context-item.is-danger {

@@ -161,7 +161,7 @@
   height: 34px;
   border-radius: 8px;
   background: var(--neu-surface-sunken);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   flex-shrink: 0;
 }
 
@@ -281,7 +281,7 @@
 
 .pb-rename-confirm {
   border-color: var(--neu-accent);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .pb-rename-icon-btn:disabled {
@@ -542,13 +542,13 @@
 
 .pb-kind-opt.is-active {
   border-color: var(--neu-accent);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   background: var(--neu-surface-active);
 }
 
 .pb-compact-icon {
   display: inline-flex;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   flex-shrink: 0;
 }
 

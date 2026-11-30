@@ -175,8 +175,10 @@
 }
 
 .perf-overview-hint {
-  font-size: 0.72rem;
+  font-size: 0.73rem;
   color: var(--neu-text-muted);
+  font-weight: 700;
+  -webkit-font-smoothing: antialiased;
 }
 
 .perf-sensors-shortcut {
@@ -196,7 +198,7 @@
 }
 
 .perf-sensors-shortcut:hover {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   border-color: color-mix(in srgb, var(--neu-accent) 45%, var(--neu-divider));
   transform: translateY(-1px);
   box-shadow: var(--neu-shadow-raised-sm);
@@ -294,7 +296,7 @@
 
 .perf-card-move-btn:hover:not(:disabled) {
   background: var(--neu-surface);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   border-color: color-mix(in srgb, var(--neu-accent) 45%, var(--neu-divider));
 }
 
@@ -315,7 +317,7 @@
 }
 
 .focused-card.is-interactive:hover .perf-card-chevron {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   background: var(--neu-accent-soft);
   transform: translateX(2px);
 }
@@ -393,7 +395,7 @@
 }
 
 .perf-back-btn:hover {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   box-shadow: var(--neu-shadow-raised-sm);
   transform: translateY(-1px);
 }
@@ -417,7 +419,7 @@
   font-size: 0.62rem;
   font-weight: 700;
   letter-spacing: 0.08em;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-family: "Cascadia Mono", Consolas, monospace;
 }
 
@@ -470,7 +472,7 @@
 }
 
 .perf-picker-toggle.is-active {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   box-shadow: var(--neu-shadow-inset-xs);
 }
 
@@ -502,7 +504,7 @@
 }
 
 .perf-group-tab.is-active {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   box-shadow: var(--neu-shadow-inset-xs);
 }
 
@@ -614,7 +616,7 @@
 }
 
 .perf-pin-chip.is-pinned {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   box-shadow: var(--neu-shadow-inset-xs);
 }
 
@@ -827,7 +829,7 @@
 
 .perf-filter-pill.is-active {
   background: var(--neu-surface);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   box-shadow: var(--neu-shadow-raised-xs);
 }
 
@@ -1028,7 +1030,7 @@
 
 .flyout-customize-btn:hover,
 .flyout-customize-btn.is-active {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   box-shadow: var(--neu-shadow-inset-xs);
 }
 
@@ -1096,5 +1098,5 @@
 }
 
 .flyout-reset-btn:hover {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }

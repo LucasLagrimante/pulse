@@ -132,7 +132,7 @@
 }
 
 .assistant-step-edit {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -183,7 +183,7 @@
 }
 
 .assistant-details > summary {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
@@ -655,7 +655,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .assistant-chart small {
@@ -861,7 +861,7 @@
 }
 
 .assistant-takes .is-new {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   font-weight: 600;
 }
 

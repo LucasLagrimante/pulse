@@ -115,7 +115,7 @@
   height: 46px;
   border-radius: 50%;
   background: var(--neu-surface);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .assistant-fab-core .pulse-mark {
