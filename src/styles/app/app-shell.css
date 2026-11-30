@@ -1,0 +1,443 @@
+/* Pulse — app-shell: região 'app-shell' extraída de App.css.
+   Parte contígua 1–440 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+:root {
+  color: var(--neu-text-primary);
+  background: var(--neu-bg);
+  font-family: Bahnschrift, "Arial Narrow", "Segoe UI", sans-serif;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body, #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: var(--neu-bg);
+}
+
+/* Janela do Runner é opaca e do tamanho do painel: o documento pinta o mesmo
+   fundo da superfície, então não há moldura visível em volta do painel. */
+html:has(.launcher-window),
+html:has(.launcher-window) body,
+html:has(.launcher-window) #root {
+  /* Mesma cor da superfície do shell: os cantos de 20px não revelam fundo. */
+  background: var(--neu-bg) !important;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+}
+
+button, input, select {
+  font: inherit;
+}
+
+h1, h2, h3, p {
+  margin: 0;
+}
+
+ul, ol {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.app-shell {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background-color: var(--neu-bg);
+}
+
+/* Sidebar */
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border-right: 1px solid var(--neu-divider);
+  background: var(--neu-surface);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 80px;
+  padding: 0 24px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--neu-divider);
+}
+
+.brand-mark {
+  display: flex;
+  align-items: end;
+  gap: 3px;
+  width: 30px;
+  height: 30px;
+  padding: 5px;
+  border: 1px solid var(--neu-accent);
+}
+
+.brand-mark i {
+  display: block;
+  flex: 1;
+  background: var(--neu-accent);
+}
+
+.brand-mark i:nth-child(1) { height: 40%; }
+.brand-mark i:nth-child(2) { height: 70%; }
+.brand-mark i:nth-child(3) { height: 100%; }
+
+h1 {
+  color: var(--neu-text-title);
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+.brand p, .sidebar-foot p {
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.sidebar nav {
+  flex: 1;
+  min-height: 0;
+  margin-top: 24px;
+  overflow-y: auto;
+}
+
+.nav-label {
+  padding: 0 24px 10px;
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+  letter-spacing: .13em;
+}
+
+.nav-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 44px;
+  gap: 14px;
+  padding: 0 24px;
+  border: 0;
+  color: var(--neu-text-secondary);
+  line-height: 1;
+  text-align: left;
+  background: transparent;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.nav-index {
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .67rem;
+  transition: color 220ms ease;
+}
+
+.nav-title {
+  transition: color 220ms ease;
+}
+
+.nav-item:hover {
+  color: var(--neu-text-title);
+  background: var(--neu-surface-hover);
+}
+
+.nav-item.active {
+  color: var(--neu-text-title);
+  background: var(--neu-surface-active);
+  font-weight: 600;
+}
+
+.nav-item.active .nav-index {
+  color: var(--neu-accent-text);
+}
+
+.sidebar-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  margin-top: auto;
+  padding: 18px 24px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--neu-divider);
+}
+
+.sidebar-actions {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  width: 100%;
+}
+
+/* Três atalhos lado a lado: largura igual e conteúdo centrado. O rótulo vive
+   em `aria-label`/`title` (a coluna de ~64px não cabe texto). */
+.sidebar-actions .about-nav {
+  position: relative;
+  flex: 1 1 0;
+  justify-content: center;
+  padding: 8px 0;
+}
+
+.sidebar-actions .beta-nav-count {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  margin-left: 0;
+  z-index: 1;
+}
+
+/* Atalho beta: a marca precisa se distinguir dos outros dois (i e power) —
+   sem cor, o β fica parecendo um ícone qualquer do rodapé. */
+.sidebar-actions .beta-mark {
+  border-color: var(--neu-accent);
+  color: var(--neu-accent-text);
+  background: color-mix(in srgb, var(--neu-accent) 14%, transparent);
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+
+.sidebar-actions .about-nav-exit:hover {
+  color: var(--neu-danger);
+}
+
+.about-nav {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 0;
+  border: 0;
+  color: var(--neu-text-muted);
+  background: transparent;
+  font-size: .72rem;
+  text-align: left;
+  cursor: pointer;
+  transition: color 140ms ease;
+}
+
+.about-nav > span {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border: 1px solid var(--neu-divider);
+  border-radius: 50%;
+  font: .66rem Georgia, serif;
+}
+
+.about-nav:hover,
+.about-nav.active {
+  color: var(--neu-text-title);
+}
+
+.about-nav.active > span {
+  border-color: var(--neu-accent);
+  color: var(--neu-accent-text);
+}
+
+.sidebar-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.connection-state {
+  padding: 3px 5px;
+  color: var(--neu-on-accent);
+  background: var(--neu-accent);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .6rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+
+/* Content Area - Expands fully in width & height */
+.content {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0 clamp(20px, 3.5vw, 44px);
+}
+
+.command-bar {
+  display: flex;
+  align-items: stretch;
+  justify-content: flex-end;
+  min-height: 50px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--neu-line);
+}
+
+.command-bar div {
+  display: grid;
+  align-content: center;
+  gap: 2px;
+  min-width: 130px;
+  padding: 0 16px;
+  border-left: 1px solid var(--neu-line);
+}
+
+.command-bar span, .command-bar b {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .61rem;
+  letter-spacing: .08em;
+}
+
+.command-bar span {
+  color: var(--neu-text-muted);
+}
+
+.command-bar b {
+  color: var(--neu-text-primary);
+  font-weight: 500;
+}
+
+.state-good {
+  color: var(--neu-text-secondary) !important;
+}
+
+.state-pending {
+  color: var(--neu-warning) !important;
+}
+
+.header-toggle {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 14px;
+  border-left: 1px solid var(--neu-line);
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .58rem;
+  letter-spacing: .06em;
+  cursor: pointer;
+}
+
+.header-toggle input {
+  accent-color: var(--neu-line-strong);
+  cursor: pointer;
+}
+
+.tray-minimize-button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  border: 0;
+  border-left: 1px solid var(--neu-line);
+  color: var(--neu-text-primary);
+  background: transparent;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .63rem;
+  font-weight: 700;
+  letter-spacing: .05em;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.tray-minimize-button:hover {
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-secondary);
+}
+
+.refresh-button {
+  min-width: 130px;
+  padding: 0 16px;
+  border: 0;
+  border-left: 1px solid var(--neu-line);
+  color: var(--neu-on-accent);
+  background: var(--neu-warning);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .67rem;
+  font-weight: 700;
+  letter-spacing: .04em;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.refresh-button:hover {
+  background: var(--neu-accent);
+}
+
+.refresh-button span {
+  color: inherit;
+  font-size: 1rem;
+}
+
+.overview-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 32px;
+  padding: clamp(16px, 2.5vw, 24px) 0 16px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--neu-line);
+}
+
+.eyebrow {
+  color: var(--neu-warning);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .66rem;
+  font-weight: 600;
+  letter-spacing: .12em;
+}
+
+.overview-heading h2 {
+  margin-top: 6px;
+  color: var(--neu-text-primary);
+  font-size: clamp(1.7rem, 2.8vw, 2.6rem);
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -.04em;
+}
+
+.intro {
+  max-width: 440px;
+  padding-bottom: 4px;
+  color: var(--neu-text-secondary);
+  font-size: .92rem;
+  line-height: 1.5;
+}
+
+/* Workspace fills remaining height */
+.workspace {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  padding: 16px 0 20px;
+  animation: workspace-in 200ms ease;
+}
+
+@keyframes workspace-in {
+  from { opacity: .4; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+

@@ -1,0 +1,585 @@
+/* Pulse — app-telemetry: região 'app-telemetry' extraída de App.css.
+   Parte contígua 4937–5518 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* GRÁFICOS DE TELEMETRIA EM TEMPO REAL (Sparklines, Barras e Linha do Tempo) */
+/* ========================================================================= */
+
+.sparkline-container {
+  display: block;
+  width: 100%;
+  position: relative;
+  overflow: hidden;
+  margin: 6px 0 4px;
+  contain: content;
+}
+
+.chart-skeleton {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+  border: 0;
+  contain: content;
+}
+
+.chart-skeleton-compact {
+  position: absolute;
+  inset: 0;
+  border: 0;
+}
+
+.chart-skeleton-grid {
+  position: absolute;
+  inset: 0;
+  background-image: linear-gradient(rgba(255, 255, 255, .08) 1px, transparent 1px);
+  background-size: 100% 33.333%;
+}
+
+.chart-skeleton-caption {
+  position: absolute;
+  left: 10px;
+  bottom: 7px;
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .52rem;
+  letter-spacing: .1em;
+}
+
+.capacity-skeleton {
+  position: relative;
+  height: 4px;
+  margin: 6px 0 21px;
+  overflow: hidden;
+  background: var(--neu-surface-raised);
+}
+
+.capacity-skeleton-fill {
+  display: block;
+  width: 42%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, var(--neu-accent), var(--neu-warning), transparent);
+  animation: capacity-skeleton-scan 1.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.chart-loading-stats .stat-badge {
+  color: transparent !important;
+  border-color: var(--neu-line) !important;
+  background: linear-gradient(90deg, var(--neu-surface-raised) 25%, var(--neu-surface-sunken) 50%, var(--neu-surface-raised) 75%) !important;
+  background-size: 200% 100% !important;
+  animation: pulse-skeleton-shimmer 1.5s ease-in-out infinite;
+}
+
+.chart-loading-stats .stat-badge strong {
+  color: transparent;
+}
+
+@keyframes capacity-skeleton-scan {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(340%); }
+}
+
+.sparkline-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  shape-rendering: geometricPrecision;
+}
+
+.sparkline-bars {
+  pointer-events: none;
+}
+
+/* Mini Barra de Capacidade de Armazenamento */
+.mini-capacity-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 4px 0 2px;
+  width: 100%;
+  contain: content;
+}
+
+.mini-capacity-bar-track {
+  width: 100%;
+  height: 4px;
+  background: var(--neu-surface-raised);
+  overflow: hidden;
+  position: relative;
+}
+
+.mini-capacity-bar-fill {
+  height: 100%;
+  transition: width 0.35s ease;
+}
+
+.mini-capacity-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.56rem;
+  color: var(--neu-text-muted);
+  letter-spacing: 0.05em;
+}
+
+.mini-capacity-labels span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Gráficos Detalhados no Módulo Desempenho */
+.detailed-chart-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+  padding: 9px 11px;
+  margin: 5px 0;
+  gap: 6px;
+}
+
+.detailed-chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.detailed-chart-title-box {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.detailed-chart-title {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--neu-text-secondary);
+}
+
+.detailed-chart-sub {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.58rem;
+  color: var(--neu-text-secondary);
+}
+
+.detailed-chart-stats {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.stat-badge {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.56rem;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+  padding: 2px 6px;
+  color: var(--neu-text-secondary);
+  letter-spacing: 0.04em;
+}
+
+.stat-badge strong {
+  color: var(--neu-text-primary);
+  font-weight: 600;
+}
+
+.stat-badge.stat-current {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.detailed-chart-body {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  flex: 1;
+  min-height: 40px;
+  position: relative;
+}
+
+.detailed-chart-y-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.52rem;
+  color: var(--neu-text-secondary);
+  padding-right: 6px;
+  border-right: 1px dashed rgba(255, 255, 255, 0.08);
+  user-select: none;
+}
+
+.detailed-chart-plot {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.detailed-chart-timeline {
+  display: flex;
+  justify-content: space-between;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.54rem;
+  color: var(--neu-text-secondary);
+  padding-top: 2px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.08);
+}
+
+.timeline-window-label {
+  color: var(--neu-text-secondary);
+  letter-spacing: 0.04em;
+}
+
+/* Indicadores de Hardware (GPU / VRAM / Temperatura) */
+.hw-gauge-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+  padding: 7px 10px;
+  margin-top: 6px;
+}
+
+.hw-gauge-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.hw-gauge-label {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.60rem;
+  color: var(--neu-text-secondary);
+  letter-spacing: 0.06em;
+}
+
+.hw-gauge-value {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.74rem;
+  color: var(--neu-text-primary);
+}
+
+.hw-gauge-bar-track {
+  width: 100%;
+  height: 5px;
+  background: var(--neu-surface-raised);
+  overflow: hidden;
+}
+
+.hw-gauge-bar-fill {
+  height: 100%;
+  transition: width 0.3s ease;
+}
+
+.hw-track-disabled {
+  opacity: 0.4;
+  background: var(--neu-surface-raised);
+}
+
+.hw-gauge-status {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.56rem;
+  color: var(--neu-text-secondary);
+}
+
+.thermal-sensor-list {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.thermal-sensor-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.72rem;
+}
+
+.thermal-sensor-label {
+  color: var(--neu-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.thermal-sensor-value {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  white-space: nowrap;
+}
+
+/* Linha dividida do flyout (disco + GPU), com a mesma largura da linha de cima. */
+.flyout-metrics-row.flyout-metrics-row--split {
+  grid-template-columns: 1fr 1fr;
+}
+
+.flyout-metrics-row--split > * {
+  min-width: 0;
+}
+
+.flyout-metrics-row--split .flyout-metric-head strong {
+  white-space: nowrap;
+}
+
+/* Legenda das barras em card de meia largura: garante USADO/LIVRE inteiros. */
+.flyout-metrics-row--split .mini-capacity-labels {
+  font-size: 0.5rem;
+  letter-spacing: 0.02em;
+}
+
+/* Cabeçalho dos cards de métrica com badge ao vivo */
+.metric-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+}
+
+.disk-health-card {
+  position: relative;
+  overflow: hidden;
+}
+
+.disk-health-card.disk-health-warning {
+  box-shadow: inset 3px 0 var(--neu-warning);
+}
+
+.disk-health-card.disk-health-critical {
+  box-shadow: inset 3px 0 var(--neu-danger);
+}
+
+.disk-health-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px;
+  border: 1px solid currentColor;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .5rem;
+  font-weight: 700;
+  letter-spacing: .07em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.disk-health-badge i {
+  display: block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.disk-health-badge.warning {
+  color: var(--neu-warning);
+  background: rgba(221, 167, 109, .08);
+}
+
+.disk-health-badge.critical {
+  color: var(--neu-danger);
+  background: rgba(227, 106, 69, .1);
+}
+
+.disk-health-badge.critical i {
+  animation: disk-alert-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes disk-alert-pulse {
+  0%, 100% { opacity: .5; transform: scale(.85); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+
+.metric-badge-live {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.52rem;
+  letter-spacing: 0.06em;
+  color: var(--neu-text-secondary);
+  background: rgba(70, 236, 146, 0.08);
+  padding: 1px 5px;
+  border: 1px solid rgba(70, 236, 146, 0.25);
+}
+
+.startup-active-badge {
+  flex-shrink: 0;
+  padding: 2px 5px;
+  border: 1px solid rgba(102, 196, 142, .28);
+  color: var(--neu-success);
+  background: rgba(102, 196, 142, .08);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .5rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .06em;
+  white-space: nowrap;
+}
+
+/* Indicador de distribuição de inicialização */
+.startup-metric-visual {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+.startup-dots {
+  display: flex;
+  gap: 4px;
+}
+
+.startup-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: var(--neu-surface-raised);
+}
+
+.startup-dot.active {
+  background: var(--neu-accent);
+  box-shadow: 0 0 6px rgba(185, 211, 106, 0.4);
+}
+
+/* Toast Notification Flutuante */
+.pulse-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+  border-left: 4px solid var(--neu-line-strong);
+  border-radius: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.4);
+  z-index: 1000;
+  max-width: 440px;
+  animation: pulse-toast-slide-in 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.pulse-toast:hover {
+  border-color: var(--neu-line-strong);
+}
+
+.pulse-toast-loading {
+  border-left-color: var(--neu-warning);
+}
+
+.pulse-toast-success {
+  border-left-color: color-mix(in srgb, var(--neu-success) 45%, var(--neu-line-strong));
+}
+
+.pulse-toast-error {
+  border-left-color: color-mix(in srgb, var(--neu-danger) 45%, var(--neu-line-strong));
+}
+
+.toast-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+}
+
+.toast-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid rgba(229, 169, 59, 0.25);
+  border-top-color: var(--neu-warning);
+  border-radius: 50%;
+  animation: pulse-toast-spin 0.75s linear infinite;
+}
+
+.toast-check {
+  color: var(--neu-success);
+  font-weight: bold;
+  font-size: 15px;
+}
+
+.toast-err-mark {
+  color: var(--neu-danger);
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.toast-info-mark {
+  color: var(--neu-text-secondary);
+  font-weight: bold;
+  font-size: 14px;
+}
+
+.toast-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.toast-title {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.60rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--neu-text-secondary);
+  text-transform: uppercase;
+}
+
+.toast-message {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 0.78rem;
+  color: var(--neu-text-primary);
+  line-height: 1.35;
+}
+
+.toast-close {
+  background: transparent;
+  border: none;
+  color: var(--neu-text-muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.toast-close:hover {
+  color: var(--neu-text-primary);
+}
+
+@keyframes pulse-toast-slide-in {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes pulse-toast-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+

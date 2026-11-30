@@ -1,0 +1,390 @@
+/* Pulse — app-modules: região 'app-modules' extraída de App.css.
+   Parte contígua 1279–1665 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* Atividade - full height and a single scan-friendly column */
+.tall-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  max-height: none;
+  overflow: hidden;
+}
+
+.tall-panel .process-list {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  max-height: none;
+  overflow-y: auto;
+}
+
+.tall-panel .process-list-shell {
+  flex: 1;
+  min-height: 0;
+}
+
+.tall-panel .process-list-shell .process-list {
+  scrollbar-gutter: stable;
+}
+
+.process-list-shell .process-list {
+  height: auto;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Desempenho (Performance) - grade alinhada de recursos do sistema */
+.focused-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(max-content, 1fr);
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.focused-grid > .focused-card.span-2 {
+  grid-column: span 2;
+}
+
+.focused-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  padding: 14px 16px;
+}
+
+.focused-card > p {
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .67rem;
+  letter-spacing: .08em;
+}
+
+.focused-card > strong {
+  display: block;
+  margin: 8px 0;
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: clamp(1.2rem, 1.7vw, 1.75rem);
+  font-weight: 500;
+  letter-spacing: -.07em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.focused-card > small {
+  display: block;
+  margin-top: 6px;
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .64rem;
+  letter-spacing: .06em;
+}
+
+/* Armazenamento Module */
+.storage-module {
+  min-height: 0;
+  height: 100%;
+  /* Os paineis usam --neu-shadow-raised (8+18): o recorte precisa de ar. */
+  overflow: clip;
+  overflow-clip-margin: 28px;
+}
+
+/* Subview de Armazenamento (analise, recentes, limpeza): antes era style inline
+   com overflow hidden, que cortava a sombra dos paineis na primeira linha. */
+.storage-subview {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  overflow: clip;
+  overflow-clip-margin: 28px;
+}
+
+/* A subview inativa usa o atributo `hidden`: some do layout e da arvore de
+   acessibilidade, e o teste de modulo continua enxergando o mesmo DOM. */
+.storage-subview[hidden] {
+  display: none;
+}
+
+.storage-module .recent-panel {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+/* Painel de Escopo de Pastas de Varredura */
+.scan-folders-panel {
+  margin-bottom: 12px;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+  border-radius: 4px;
+  padding: 14px 16px;
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.scan-folders-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.scan-folders-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scan-folder-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+  border-radius: 4px;
+  padding: 6px 10px;
+  font-size: 0.78rem;
+  color: var(--neu-text-primary);
+}
+
+.scan-folder-chip.custom-chip {
+  border-color: var(--neu-line-strong);
+  background: var(--neu-surface-raised);
+}
+
+.scan-folder-chip .folder-icon {
+  font-size: 0.9rem;
+}
+
+.scan-folder-chip .folder-name {
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.scan-folder-chip .folder-badge {
+  font-size: 0.6rem;
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-secondary);
+}
+
+.scan-folder-chip .custom-badge {
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-secondary);
+}
+
+.scan-folder-chip .folder-remove-btn {
+  background: transparent;
+  border: none;
+  color: var(--neu-text-secondary);
+  cursor: pointer;
+  padding: 0 4px;
+  font-size: 0.85rem;
+  line-height: 1;
+  transition: color 0.15s;
+}
+
+.scan-folder-chip .folder-remove-btn:hover {
+  color: var(--neu-danger);
+}
+
+.add-folder-form {
+  display: flex;
+  gap: 8px;
+}
+
+.add-folder-input {
+  flex: 1;
+  background: var(--neu-surface-sunken);
+  border: 1px solid var(--neu-line);
+  border-radius: 4px;
+  padding: 8px 12px;
+  color: var(--neu-text-primary);
+  font-size: 0.82rem;
+}
+
+.add-folder-input:focus {
+  outline: none;
+  border-color: var(--neu-line-strong);
+}
+
+.add-folder-btn {
+  white-space: nowrap;
+  padding: 8px 14px;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.disk-custom-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.disk-preset-chip {
+  background: var(--neu-surface-raised);
+  border: 1px solid var(--neu-line-strong);
+  color: var(--neu-text-secondary);
+  border-radius: 3px;
+  padding: 3px 8px;
+  font-size: 0.72rem;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  cursor: pointer;
+}
+
+.disk-preset-chip:hover {
+  background: var(--neu-surface-raised);
+  border-color: var(--neu-line-strong);
+}
+
+/* Inicialização e segurança */
+/* Startup Module - Enhanced */
+.stat-label {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+  letter-spacing: .06em;
+  color: var(--neu-text-secondary);
+  text-transform: uppercase;
+}
+
+.stat-value {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--neu-text-primary);
+  line-height: 1.1;
+}
+
+.startup-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--neu-warning) 30%, var(--neu-divider));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--neu-warning) 9%, var(--neu-surface));
+}
+
+.startup-alert-badge {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--neu-warning);
+  color: var(--neu-on-accent);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .56rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  white-space: nowrap;
+}
+
+.startup-alert p {
+  margin: 0;
+  color: var(--neu-text-secondary);
+  font-size: .75rem;
+  line-height: 1.45;
+}
+
+.startup-alert p strong {
+  color: var(--neu-warning);
+}
+
+/* Inicialização no padrão `.dt-*` (DataTable.css) */
+.st-hub {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.dt--startup {
+  --dt-cols: minmax(0, 1fr) 170px 104px 96px;
+}
+
+.dt--startup .dt-icon svg {
+  color: var(--neu-text-muted);
+}
+
+.st-impact-cell,
+.st-status-cell {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.st-row.is-disabled .dt-name strong {
+  color: var(--neu-text-muted);
+}
+
+.st-row.is-disabled .dt-icon {
+  opacity: .6;
+}
+
+/* Alto impacto: faixa de aviso fixa, sem depender do hover */
+.st-row.is-high-impact::before {
+  box-shadow: inset 3px 0 0 var(--neu-warning);
+}
+
+.st-readonly {
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.dt-summary .st-summary-active {
+  color: var(--neu-accent-text);
+}
+
+.dt-summary .st-summary-slow {
+  color: var(--neu-warning);
+}
+
+@media (max-width: 760px) {
+  .dt--startup {
+    --dt-cols: minmax(0, 1fr) 120px 88px 56px;
+  }
+}
+
+.startup-toggle-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-left: 8px;
+}
+
+.startup-toggle-cell input[type="checkbox"] {
+  cursor: pointer;
+  accent-color: var(--neu-accent);
+}
+
+.source-note {
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+}
+

@@ -1,0 +1,425 @@
+/* Pulse — app-dashboard: região 'app-dashboard' extraída de App.css.
+   Parte contígua 441–862 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* Dashboard Overview */
+.dashboard {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  gap: 16px;
+}
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  flex-shrink: 0;
+  border: 1px solid var(--neu-line);
+  background: var(--neu-surface-raised);
+}
+
+.metric-card {
+  appearance: none;
+  min-height: 110px;
+  padding: 14px 18px;
+  border: 0;
+  border-radius: 0;
+  text-align: left;
+  background: var(--neu-surface-raised);
+  cursor: pointer;
+  transition: background-color 160ms ease, transform 160ms ease;
+}
+
+.metric-card:hover {
+  background: var(--neu-surface-raised);
+  transform: translateY(-1px);
+}
+
+.metric-card:active {
+  transform: translateY(0);
+  background: var(--neu-surface-raised);
+}
+
+.metric-card p {
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .67rem;
+  letter-spacing: .08em;
+}
+
+.metric-card strong {
+  display: block;
+  margin-top: 14px;
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: clamp(1.5rem, 2.2vw, 2.1rem);
+  font-weight: 500;
+  letter-spacing: -.06em;
+  white-space: nowrap;
+}
+
+.metric-card small {
+  display: block;
+  margin-top: 8px;
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .58rem;
+  letter-spacing: .06em;
+}
+
+/* Detail Grid in Overview - expands fully */
+.detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.25fr);
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  padding: 18px 20px;
+  border: 1px solid var(--neu-line);
+  background: var(--neu-surface);
+  overflow: hidden;
+}
+
+.process-panel {
+  background: var(--neu-surface);
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.panel-title h3, .panel h3 {
+  color: var(--neu-text-primary);
+  font-size: 1.15rem;
+  font-weight: 500;
+  letter-spacing: -.03em;
+}
+
+.panel-title-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.panel-title-copy small {
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .6rem;
+  letter-spacing: .02em;
+}
+
+.live-dot {
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+  letter-spacing: .08em;
+}
+
+.live-dot::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 6px 1px 0;
+  background: currentColor;
+}
+
+/* Process List - adapts to height */
+.process-list-shell {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.process-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.process-list li {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--neu-line);
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .75rem;
+}
+
+.process-list li:last-child {
+  border-bottom: 0;
+}
+
+.process-rank {
+  color: var(--neu-warning);
+  font-weight: 600;
+}
+
+.process-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.process-icon {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.process-icon img,
+.process-icon-img {
+  display: block;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+}
+
+.process-fallback-symbol {
+  width: 16px;
+  height: 16px;
+}
+
+.process-name {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  color: var(--neu-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.process-name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--neu-text-muted);
+  font-size: .59rem;
+}
+
+.process-memory {
+  color: var(--neu-text-secondary);
+  font-weight: 500;
+  text-align: right;
+}
+
+/* Recent Files Panel - Enhanced with Visible Dates */
+.recent-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.file-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  flex-shrink: 0;
+}
+
+.file-tools input, .file-tools select {
+  min-width: 0;
+  border: 1px solid var(--neu-line);
+  padding: 8px 10px;
+  color: var(--neu-text-primary);
+  background: var(--neu-surface-sunken);
+  font-size: .75rem;
+}
+
+.file-tools input {
+  flex: 1;
+  min-width: 140px;
+}
+
+.sort-select {
+  border-color: var(--neu-line-strong) !important;
+  color: var(--neu-text-secondary) !important;
+  font-weight: 500;
+}
+
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+}
+
+.file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(130px, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--neu-line);
+}
+
+.file-row:last-child {
+  border-bottom: 0;
+}
+
+.file-main {
+  min-width: 0;
+}
+
+.file-entry-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.file-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  flex: 1;
+}
+
+.file-badge {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.file-badge .file-symbol {
+  width: 18px;
+  height: 18px;
+}
+
+.file-preview-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.skeleton-file-badge {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+}
+
+.file-name {
+  color: var(--neu-text-primary);
+  font-size: .8rem;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.file-category-tag {
+  padding: 1px 4px;
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .56rem;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+}
+
+.file-size {
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .6rem;
+}
+
+.file-date-block {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 3px 8px;
+  border-left: 2px solid var(--neu-line);
+}
+
+.file-date-label {
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .52rem;
+  letter-spacing: .08em;
+}
+
+.file-date-value {
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .68rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.file-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.text-button, .file-actions button {
+  border: 0;
+  color: var(--neu-text-secondary);
+  background: transparent;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.text-button:disabled {
+  opacity: .5;
+  cursor: wait;
+}
+
+.file-actions button:hover {
+  color: var(--neu-text-primary);
+  text-decoration: underline;
+}
+

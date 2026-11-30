@@ -1,0 +1,475 @@
+/* Pulse — app-crash-responsive: região 'app-crash-responsive' extraída de App.css.
+   Parte contígua 3240–3711 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* Crash Screen Error Boundary */
+.crash-screen {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  min-height: 100vh;
+  padding: clamp(32px, 8vw, 100px);
+  color: var(--neu-text-primary);
+  background: var(--neu-surface-sunken);
+}
+
+.crash-screen h1 {
+  max-width: 720px;
+  color: var(--neu-text-primary);
+  font-size: clamp(1.8rem, 4vw, 3.2rem);
+}
+
+.crash-message {
+  max-width: 680px;
+  color: var(--neu-warning);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .95rem;
+}
+
+.crash-details {
+  max-width: 760px;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 14px;
+  border: 1px solid var(--neu-line);
+  background: var(--neu-surface);
+  color: var(--neu-text-secondary);
+  font: .68rem/1.5 "Cascadia Mono", Consolas, monospace;
+}
+
+.crash-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.crash-actions button {
+  padding: 12px 16px;
+  border: 1px solid var(--neu-accent);
+  color: var(--neu-on-accent);
+  background: var(--neu-accent);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .7rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.crash-actions .crash-secondary {
+  color: var(--neu-text-primary);
+  border-color: var(--neu-line);
+  background: transparent;
+}
+
+.crash-actions .crash-secondary:hover {
+  background: var(--neu-surface);
+}
+
+.collection-error {
+  margin-top: 12px;
+  color: var(--neu-warning);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .82rem;
+}
+
+.muted {
+  margin-top: 16px;
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .68rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--neu-line-strong);
+  outline-offset: -2px;
+}
+
+/* Responsividade */
+@media (max-width: 1050px) {
+  .focused-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    height: auto;
+    overflow-y: auto;
+  }
+}
+
+@media (max-width: 980px) {
+  .metric-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .detail-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: repeat(2, minmax(260px, 1fr));
+  }
+  .overview-heading {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .file-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .file-date-block {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .app-shell {
+    grid-template-columns: 1fr;
+  }
+  .sidebar {
+    height: auto;
+  }
+  .brand {
+    height: 64px;
+  }
+  .sidebar nav {
+    margin-top: 12px;
+    overflow-x: auto;
+  }
+  .nav-label {
+    display: none;
+  }
+  .sidebar ul {
+    display: flex;
+    width: max-content;
+  }
+  .nav-item {
+    min-height: 40px;
+    padding: 0 14px;
+  }
+  .sidebar-foot {
+    display: none;
+  }
+  .command-bar div {
+    display: none;
+  }
+  .metric-grid {
+    grid-template-columns: 1fr;
+  }
+  .detail-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   MÓDULO 4: ARMAZENAMENTO — TREE SIZE & ANÁLISE DE DISCO
+   ========================================================================== */
+
+.storage-tabs-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--neu-line);
+  padding-bottom: 6px;
+}
+
+.storage-tab-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border: 1px solid var(--neu-line-strong);
+  background: var(--neu-surface);
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.storage-tab-btn:hover {
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-primary);
+  border-color: var(--neu-line-strong);
+}
+
+.storage-tab-btn.active {
+  background: var(--neu-surface-raised);
+  color: var(--neu-on-accent);
+  border-color: var(--neu-warning);
+  border-bottom: 2px solid var(--neu-warning);
+}
+
+.storage-tab-badge {
+  font-size: 0.6rem;
+  padding: 1px 5px;
+  background: var(--neu-surface-raised);
+  color: var(--neu-warning);
+  border-radius: 2px;
+}
+
+/* Limpeza de disco: seleção explícita, leitura compacta e scroll interno. */
+.disk-cleanup-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  gap: 10px;
+  container-type: inline-size;
+  overflow: hidden;
+}
+
+.cleanup-dialog h3 {
+  margin: 6px 0 8px;
+  color: var(--neu-text-primary);
+  font-size: clamp(1.15rem, 2vw, 1.65rem);
+}
+
+.cleanup-dialog p {
+  max-width: 720px;
+  margin: 0;
+  color: var(--neu-text-secondary);
+  line-height: 1.55;
+}
+
+
+.cleanup-toolbar {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 0;
+  padding: 9px;
+  container-type: inline-size;
+}
+
+.cleanup-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.cleanup-selection-summary {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.cleanup-selection-summary > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.cleanup-selection-summary strong {
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 1.2rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cleanup-selection-summary small,
+.cleanup-category small,
+.cleanup-item small { color: var(--neu-text-secondary); }
+
+.cleanup-toolbar-actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.cleanup-secondary-btn,
+.cleanup-clean-btn {
+  min-height: 36px;
+  white-space: nowrap;
+}
+
+.cleanup-secondary-btn {
+  border-color: var(--neu-line-strong);
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-primary);
+}
+
+.cleanup-secondary-btn:hover:not(:disabled) {
+  border-color: var(--neu-line-strong);
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-title);
+}
+
+.cleanup-message {
+  padding: 9px 12px;
+  border: 1px solid var(--neu-line-strong);
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-primary);
+  font-size: 0.82rem;
+}
+
+.cleanup-message.error {
+  border-color: color-mix(in srgb, var(--neu-danger) 45%, var(--neu-line-strong));
+  background: var(--neu-surface-raised);
+  color: var(--neu-warning);
+}
+
+.cleanup-category-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-content: start;
+  align-items: start;
+  gap: 10px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  padding-right: 4px;
+}
+
+.cleanup-category {
+  display: grid;
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: start;
+  gap: 12px 18px;
+  padding: 14px;
+  border-color: var(--neu-line);
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.cleanup-category.selected {
+  border-color: color-mix(in srgb, var(--neu-danger) 45%, var(--neu-line-strong));
+  background: linear-gradient(145deg, rgba(221, 167, 109, 0.07), rgba(27, 30, 34, 0.94));
+}
+
+.cleanup-category-choice {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 10px;
+  cursor: pointer;
+}
+
+.cleanup-category-choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.cleanup-checkmark {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border: 1px solid var(--neu-line-strong);
+  background: var(--neu-surface);
+}
+
+.cleanup-category-choice input:checked + .cleanup-checkmark {
+  border-color: var(--neu-warning);
+  background: var(--neu-warning);
+  box-shadow: inset 0 0 0 3px var(--neu-line);
+}
+
+.cleanup-category-choice input:focus-visible + .cleanup-checkmark { outline: 2px solid var(--neu-line-strong); outline-offset: 2px; }
+.cleanup-category-choice input:disabled + .cleanup-checkmark { opacity: 0.4; }
+
+.cleanup-category-choice > span:last-child {
+  display: grid;
+  gap: 5px;
+}
+
+.cleanup-category-choice strong { color: var(--neu-text-primary); font-size: 0.88rem; }
+.cleanup-category-choice small { line-height: 1.4; }
+
+.cleanup-category-size {
+  display: grid;
+  align-content: start;
+  justify-items: end;
+  gap: 4px;
+  text-align: right;
+}
+
+.cleanup-category-size strong {
+  color: var(--neu-warning);
+  font-size: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cleanup-largest {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--neu-line);
+  padding-top: 9px;
+}
+
+.cleanup-largest summary {
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.65rem;
+  letter-spacing: 0.07em;
+  cursor: pointer;
+}
+
+.cleanup-largest > div { display: grid; gap: 2px; margin-top: 8px; }
+
+.cleanup-item {
+  display: grid;
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 4px;
+}
+
+.cleanup-item > span:nth-child(2) { display: grid; min-width: 0; gap: 1px; }
+.cleanup-item strong { overflow: hidden; color: var(--neu-text-primary); font-size: 0.76rem; text-overflow: ellipsis; white-space: nowrap; }
+.cleanup-item small { font-size: 0.66rem; }
+.cleanup-item b { color: var(--neu-text-secondary); font-size: 0.72rem; font-variant-numeric: tabular-nums; }
+.cleanup-item .folder,
+.cleanup-item .file { width: 7px; height: 7px; background: var(--neu-accent); }
+.cleanup-item .folder { background: var(--neu-warning); }
+
+.cleanup-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(8, 10, 12, 0.76);
+  backdrop-filter: blur(3px);
+}
+
+.cleanup-dialog { width: min(520px, 100%); padding: 22px; box-shadow: 0 22px 70px rgba(0, 0, 0, 0.45); }
+.cleanup-dialog { flex: 0 1 auto; height: auto; min-height: 0; }
+.cleanup-dialog > div { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+
+@container (max-width: 800px) {
+  .cleanup-category-list { grid-template-columns: 1fr; }
+}
+
+@container (max-width: 560px) {
+  .cleanup-toolbar-row { align-items: stretch; flex-direction: column; }
+  .cleanup-toolbar-actions { justify-content: stretch; }
+  .cleanup-toolbar-actions button { width: 100%; }
+  .cleanup-category { grid-template-columns: 1fr; }
+  .cleanup-category-size { justify-items: start; text-align: left; padding-left: 28px; }
+}
+
+@media (max-width: 680px) {
+  .storage-tabs-bar { overflow-x: auto; }
+  .storage-tab-btn { flex: 0 0 auto; }
+}
+
