@@ -58,6 +58,13 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   Pronto quando: nenhum filho com `--neu-shadow-raised*` estiver em container cujo padding seja
   menor que `|offset| + blur`, e as telas principais (Visão geral, Atividade, Armazenamento,
   Desempenho, Serviços) mostrarem a sombra terminando nos dois temas.
+  Medido em 2026-11-30 (`shadow-clipping-audit.mjs`, DOM, não screenshot): **0 sombras cortadas**
+  em 9 configurações — app 1440×900 nos dois temas (6 views cada), launcher 680×520 (2 temas),
+  flyout 476×796 (2 temas) e as 4 larguras do Shell (áudio 360×380, periféricos 360×320, cotas
+  360×350, relógio 340×420). Fundo de `html`/`body`/`#root` casa com a superfície em ambos os
+  temas (`rgb(24, 27, 32)` no escuro, `rgb(230, 237, 245)` no claro). Ponto aberto: Serviços cai
+  no error boundary sob o fixture (falta mock de IPC), então essa tela não foi medida — fechar o
+  item exige o mock primeiro.
 
 ## P1 — qualidade e robustez
 
@@ -93,6 +100,16 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-11-30 · P0-6 medido: nenhuma sombra cortada no que o fixture renderiza.** O detector
+  (`--theme dark|light`, `--mount launcher|flyout`, `--shell audio|peripherals|quotas|clock`)
+  devolve `clipped: []` em todas as configurações; o único `overflowing` é o botão
+  `flyout-process-close` passando do fim da lista de processos — conteúdo maior que a área de
+  rolagem, que o script classifica fora do total e é esperado.
+  Armadilha registrada: `clipped: []` de Serviços é **falso limpo** — a tela cai no
+  `CrashBoundary` (`Cannot read properties of undefined (reading 'length')` em
+  `ServicesHub.tsx`) porque o fixture não mocka aquele IPC. Antes de declarar um módulo auditado,
+  confira o screenshot: um módulo que não renderiza também não reporta sombra cortada.
 
 - **2026-11-30 · P0-3 fechado — divisão de CSS só vale por bloco contíguo.** Os dois arquivos
   gigantes já estavam agrupados por domínio em blocos, mas intercalados: um analisador por
