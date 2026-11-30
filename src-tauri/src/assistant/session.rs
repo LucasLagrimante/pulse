@@ -5,7 +5,7 @@ use super::answer::{self, Answer, SentenceStream};
 use super::config::AssistantConfig;
 use super::context::{self, Room};
 use super::host::protocol::{Command, Event};
-use super::{host, intent, llm, overlay, tools, usage_db};
+use super::{host, intent, llm, overlay, secrets, tools, usage_db};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -537,10 +537,11 @@ pub fn on_host_event(event: Event) {
             }
         }
         Event::Partial { text } => {
-            // Ao vivo: mostra o que já entendeu enquanto o usuário fala.
+            // Ao vivo: mostra o que já entendeu enquanto o usuário fala (sem expor credenciais).
+            let safe = secrets::redact_text(&text).text;
             let changed = with(|s| {
-                if s.state.phase == "listening" && s.state.transcript != text {
-                    s.state.transcript = text;
+                if s.state.phase == "listening" && s.state.transcript != safe {
+                    s.state.transcript = safe;
                     true
                 } else {
                     false
@@ -625,7 +626,7 @@ pub fn on_host_event(event: Event) {
                 // Durante uma resposta, fala sem o nome é ignorada (pode ser
                 // a própria voz do assistente saindo na caixa de som).
                 if idle {
-                    let sample = intent::wake_miss_sample(&text);
+                    let sample = secrets::redact_text(&intent::wake_miss_sample(&text)).text;
                     with(|s| s.state.heard = sample);
                     publish();
                 }
@@ -704,6 +705,7 @@ Se faltar detalhe, use `ler_pagina` com a URL mais promissora.\n\
 - Nunca diga que abriu um app sem `abrir_app` ter respondido sucesso.\n\
 - Para abrir programas use `abrir_app`.\n\
 - Você pode consultar e ajustar o próprio Pulse: use `pulse_status` para ver a RAM real dos processos do Pulse e quais funções estão ativas; use `pulse_configurar` para ligar/desligar funções do Pulse (ex.: `pulse_shell`, `pulse_runner`, `peripheral_battery`, `wake_word`, `speak_answers`, `auto_cleanup`, `pulse_assistant`), ajustar widgets da Barra Superior, liberar RAM dos modelos locais (`liberar_ram`) ou aplicar `modo_leve`. Nunca afirme ter desativado uma função sem `pulse_configurar` confirmar sucesso.\n\
+- Segurança e privacidade (inviolável): você NUNCA lê, solicita, armazena nem repassa credenciais, senhas, chaves de API, tokens ou CPF. O Pulse bloqueia e substitui automaticamente qualquer dado sensível por marcadores como `[CREDENCIAL BLOQUEADA]` ou `[CPF BLOQUEADO]` antes de chegar até você; nunca peça ao usuário que repita ou contorne esse bloqueio.\n\
 Agora: {now}."
     );
     if vault {
@@ -725,6 +727,11 @@ Descreva só o necessário para ajudar no pedido.",
 }
 
 fn spawn_question(text: String) {
+    // Bloqueia credenciais, chaves, tokens e CPF antes de guardar em histórico,
+    // exibir no overlay ou enviar ao modelo na nuvem.
+    let redacted = secrets::redact_text(&text);
+    let had_secrets = redacted.redactions > 0;
+    let text = redacted.text;
     // "Nova conversa, …": limpa o contexto e segue com o resto da frase.
     let text = match context::new_chat_request(&text) {
         Some(rest) => {
@@ -748,6 +755,9 @@ fn spawn_question(text: String) {
         st.phase = "thinking".into();
         st.transcript = text.clone();
         st.error = None;
+        if had_secrets {
+            st.chips.push("🔒 Credenciais bloqueadas".into());
+        }
     });
     let _ = std::thread::Builder::new()
         .name("pulse-assistant-question".into())

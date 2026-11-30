@@ -3,6 +3,7 @@
 //! O assistente **nunca sobrescreve nem apaga**: se o nome já existe, cria
 //! "Título (2).md", "Título (3).md"…
 
+use super::super::secrets;
 use std::fs;
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
@@ -100,9 +101,24 @@ pub fn unique_note_path(dir: &Path, title: &str) -> PathBuf {
 }
 
 pub fn read_note(root: &Path, relative: &str) -> Result<(String, bool), String> {
+    if secrets::is_sensitive_path(relative) {
+        return Err(
+            "Leitura bloqueada: arquivo identificado como credencial ou dado sensível.".into(),
+        );
+    }
     let path = resolve_inside(root, relative)?;
     if path.extension().and_then(|e| e.to_str()) != Some("md") {
         return Err("Só notas .md podem ser lidas.".into());
+    }
+    if let Ok(root_canon) = root.canonicalize() {
+        if let Ok(rel_real) = path.strip_prefix(&root_canon) {
+            if secrets::is_sensitive_path(&rel_real.to_string_lossy()) {
+                return Err(
+                    "Leitura bloqueada: arquivo identificado como credencial ou dado sensível."
+                        .into(),
+                );
+            }
+        }
     }
     let bytes = fs::read(&path).map_err(|_| "Nota não encontrada.".to_owned())?;
     let truncated = bytes.len() > READ_MAX_BYTES;
@@ -110,10 +126,14 @@ pub fn read_note(root: &Path, relative: &str) -> Result<(String, bool), String> 
     while end > 0 && std::str::from_utf8(&bytes[..end]).is_err() {
         end -= 1;
     }
-    Ok((
-        String::from_utf8_lossy(&bytes[..end]).into_owned(),
-        truncated,
-    ))
+    let raw = String::from_utf8_lossy(&bytes[..end]);
+    if secrets::has_sensitive_frontmatter(&raw) {
+        return Err(
+            "Leitura bloqueada: nota marcada como privada ou contendo dados sensíveis.".into(),
+        );
+    }
+    let clean = secrets::redact_text(&raw).text;
+    Ok((clean, truncated))
 }
 
 /// Cria uma nota nova; devolve o caminho relativo ao vault.
@@ -132,13 +152,14 @@ pub fn create_note(
     } else {
         folder
     };
+    let clean_content = secrets::redact_text(content).text;
     let dir = resolve_inside(root, folder)?;
     fs::create_dir_all(&dir).map_err(|e| format!("Falha ao criar a pasta: {e}"))?;
     let path = unique_note_path(&dir, title);
     let body = format!(
         "---\ncreated: {now_iso}\nsource: pulse-assistant\n---\n\n# {}\n\n{}\n",
         sanitize_title(title),
-        content.trim()
+        clean_content.trim()
     );
     // `create_new` garante que nada existente é sobrescrito (corrida inclusa).
     let mut file = fs::OpenOptions::new()
@@ -217,6 +238,33 @@ mod tests {
         let v = temp_vault("read");
         fs::write(v.join("segredo.txt"), "x").unwrap();
         assert!(read_note(&v, "segredo.txt").is_err());
+        let _ = fs::remove_dir_all(v);
+    }
+
+    #[test]
+    fn read_blocks_sensitive_files_and_redacts_inline_secrets() {
+        let v = temp_vault("read-secrets");
+        let fake_aws = concat!("AKIA", "IOSFODNN7EXAMPLE");
+        let fake_gh = concat!("ghp", "_", "1234567890abcdef1234567890abcdef1234");
+        fs::create_dir_all(v.join("Credenciais")).unwrap();
+        fs::write(v.join("Credenciais/aws.md"), fake_aws).unwrap();
+        fs::write(
+            v.join("Privada.md"),
+            "---\nprivate: true\n---\nConteúdo privado",
+        )
+        .unwrap();
+        fs::write(
+            v.join("Anotacao.md"),
+            format!("Resumo normal\nCPF: 123.456.789-00\nTOKEN={fake_gh}"),
+        )
+        .unwrap();
+
+        assert!(read_note(&v, "Credenciais/aws.md").is_err());
+        assert!(read_note(&v, "Privada.md").is_err());
+        let (text, _) = read_note(&v, "Anotacao.md").unwrap();
+        assert!(text.contains("Resumo normal"));
+        assert!(!text.contains("123.456.789-00"));
+        assert!(!text.contains(fake_gh));
         let _ = fs::remove_dir_all(v);
     }
 }

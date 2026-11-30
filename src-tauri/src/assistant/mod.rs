@@ -17,6 +17,7 @@ pub mod llm;
 pub mod models;
 pub mod openrouter_models;
 pub mod overlay;
+pub mod secrets;
 pub mod session;
 pub mod tools;
 pub mod usage_db;

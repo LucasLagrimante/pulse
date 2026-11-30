@@ -274,6 +274,10 @@ export function PrivacySettings({
       <p className="assistant-muted">
         Vai em cada requisição como regra de roteamento: o OpenRouter só usa provedores que cumprem o que você marcar.
       </p>
+      <p className="assistant-ok">
+        Proteção local sempre ativa: chaves de API, tokens, senhas, chaves privadas e CPF são bloqueados e removidos
+        automaticamente antes de qualquer leitura ou envio à nuvem (e prints de cofres de senha ou arquivos <code>.env</code> são bloqueados).
+      </p>
       <label className="beta-option-row">
         <div>
           <strong>Retenção zero de dados (ZDR)</strong>

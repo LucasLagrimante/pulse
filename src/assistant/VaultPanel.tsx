@@ -116,6 +116,7 @@ export function VaultPanel({
         <p className="assistant-muted">
           O assistente pesquisa, lê e cria notas no seu vault. O índice (palavras + significado) fica em disco local;
           só os trechos que o modelo pedir vão ao OpenRouter. Notas existentes nunca são sobrescritas nem apagadas.
+          Arquivos/pastas de credenciais, chaves, tokens, senhas ou CPF são bloqueados automaticamente na indexação e na leitura.
         </p>
         {detected && detected.length > 0 && (
           <ul className="assistant-vault-list">

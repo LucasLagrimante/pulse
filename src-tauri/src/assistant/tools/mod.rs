@@ -209,6 +209,12 @@ pub fn pending_chip(name: &str, args: &Value) -> String {
 }
 
 pub fn run(cfg: &AssistantConfig, or_key: &str, name: &str, args: &Value) -> ToolOutcome {
+    let mut outcome = run_inner(cfg, or_key, name, args);
+    outcome.content = super::secrets::redact_text(&outcome.content).text;
+    outcome
+}
+
+fn run_inner(cfg: &AssistantConfig, or_key: &str, name: &str, args: &Value) -> ToolOutcome {
     let s = |k: &str| {
         args.get(k)
             .and_then(Value::as_str)

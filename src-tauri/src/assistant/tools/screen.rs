@@ -5,6 +5,8 @@
 //! no jogo. A imagem fica só em memória (nunca vai para o disco), é reduzida a
 //! no máximo 1280 px no lado maior e codificada em JPEG antes do envio.
 
+#[cfg(windows)]
+use super::super::secrets;
 use base64::Engine;
 
 pub const MAX_SIDE: u32 = 1280;
@@ -85,6 +87,13 @@ pub fn capture_foreground_monitor() -> Result<Capture, String> {
         let mut title_buf = [0u16; 256];
         let n = GetWindowTextW(fg, &mut title_buf).max(0) as usize;
         let window_title = String::from_utf16_lossy(&title_buf[..n]);
+        if secrets::is_sensitive_window_title(&window_title) {
+            return Err(
+                "Captura de tela bloqueada: a janela ativa exibe credenciais ou dados sensíveis."
+                    .into(),
+            );
+        }
+        let window_title = secrets::redact_text(&window_title).text;
 
         let factory: IDXGIFactory1 =
             CreateDXGIFactory1().map_err(|e| format!("DXGI indisponível: {e}"))?;

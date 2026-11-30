@@ -2,7 +2,7 @@
 //! chave própria do usuário (camada gratuita). Só roda quando o modelo pede.
 
 use super::super::config::AssistantConfig;
-use super::super::llm;
+use super::super::{llm, secrets};
 use serde_json::{json, Value};
 use std::time::Duration;
 
@@ -33,12 +33,22 @@ pub fn search(cfg: &AssistantConfig, or_key: &str, query: &str) -> Result<WebRes
     if query.is_empty() {
         return Err("Consulta vazia.".into());
     }
-    if cfg.web_search == "brave" {
-        if let Some(key) = brave_key() {
-            return brave(&key, &query);
-        }
+    if secrets::contains_sensitive(&query) {
+        return Err(
+            "Busca bloqueada: a consulta contém credenciais, chaves, tokens ou CPF.".into(),
+        );
     }
-    openrouter(cfg, or_key, &query)
+    let mut result = if cfg.web_search == "brave" {
+        if let Some(key) = brave_key() {
+            brave(&key, &query)?
+        } else {
+            openrouter(cfg, or_key, &query)?
+        }
+    } else {
+        openrouter(cfg, or_key, &query)?
+    };
+    result.text = secrets::redact_text(&result.text).text;
+    Ok(result)
 }
 
 fn openrouter(cfg: &AssistantConfig, key: &str, query: &str) -> Result<WebResult, String> {

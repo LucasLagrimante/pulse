@@ -5,6 +5,7 @@
 //! bloqueados). A chave vem do chaveiro e nunca é registrada em log.
 
 use super::config::PrivacyConfig;
+use super::secrets;
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader};
 use std::time::Duration;
@@ -67,7 +68,7 @@ pub fn build_body(req: &ChatRequest) -> Value {
     if let Some(plugins) = &req.plugins {
         body["plugins"] = plugins.clone();
     }
-    body
+    secrets::sanitize_llm_body(&body).0
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -334,10 +335,11 @@ pub fn stream_chat(
     body: &Value,
     mut on_event: impl FnMut(&StreamAccumulator, &StreamEvent) -> bool,
 ) -> Result<StreamAccumulator, String> {
+    let (safe_body, _) = secrets::sanitize_llm_body(body);
     let resp = client(Duration::from_secs(90))?
         .post(ENDPOINT)
         .bearer_auth(key)
-        .json(body)
+        .json(&safe_body)
         .send()
         .map_err(|e| {
             if e.is_timeout() {
@@ -372,10 +374,11 @@ pub fn stream_chat(
 
 /// Chamada simples (sem streaming), usada pela busca web.
 pub fn complete(key: &str, body: &Value) -> Result<StreamAccumulator, String> {
+    let (safe_body, _) = secrets::sanitize_llm_body(body);
     let resp = client(Duration::from_secs(60))?
         .post(ENDPOINT)
         .bearer_auth(key)
-        .json(body)
+        .json(&safe_body)
         .send()
         .map_err(|_| "Sem conexão com o OpenRouter.".to_owned())?;
     let status = resp.status().as_u16();
@@ -530,5 +533,31 @@ mod tests {
         )
         .contains("privacidade"));
         assert!(describe_http_error(500, r#"{"error":{"message":"boom"}}"#).contains("boom"));
+    }
+
+    #[test]
+    fn build_body_redacts_credentials_before_cloud_send() {
+        let p = PrivacyConfig::default();
+        let fake_or = concat!("sk", "-or-v1-", "1234567890abcdef1234567890abcdef");
+        let fake_gh = concat!("ghp", "_", "1234567890abcdef1234567890abcdef1234");
+        let msgs = vec![
+            json!({"role":"user","content": format!("Meu CPF é 123.456.789-00 e minha chave {fake_or}")}),
+            json!({"role":"tool","tool_call_id":"call_1","content": format!("TOKEN={fake_gh}")}),
+        ];
+        let body = build_body(&ChatRequest {
+            model: "a/b",
+            messages: &msgs,
+            tools: &[],
+            privacy: &p,
+            stream: true,
+            max_tokens: 100,
+            plugins: None,
+        });
+        let raw = body.to_string();
+        assert!(!raw.contains("123.456.789-00"));
+        assert!(!raw.contains(fake_or));
+        assert!(!raw.contains(fake_gh));
+        assert!(raw.contains(secrets::REDACTED_CPF));
+        assert!(raw.contains(secrets::REDACTED_CREDENTIAL));
     }
 }

@@ -4,6 +4,7 @@
 //! Pulse (ignora links, pastas ocultas e de sistema, cede a CPU a cada 15
 //! arquivos e tem cota de arquivos).
 
+use super::super::secrets;
 use super::chunk::chunk_markdown;
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -111,6 +112,9 @@ pub fn scan_notes(root: &Path, excluded: &[String]) -> (Vec<(String, i64, u64)>,
             }) {
                 continue;
             }
+            if secrets::is_sensitive_path(&rel) {
+                continue;
+            }
             if ft.is_dir() {
                 if matches!(name.as_str(), "node_modules" | "_resources") {
                     continue;
@@ -167,9 +171,16 @@ fn index_note(
     rel: &str,
     mtime: i64,
     size: u64,
-) -> Result<Vec<(i64, String)>, String> {
+) -> Result<(Vec<(i64, String)>, bool), String> {
     delete_note(conn, rel)?;
-    let text = std::fs::read_to_string(root.join(rel)).unwrap_or_default();
+    if secrets::is_sensitive_path(rel) {
+        return Ok((Vec::new(), true));
+    }
+    let raw = std::fs::read_to_string(root.join(rel)).unwrap_or_default();
+    if secrets::has_sensitive_frontmatter(&raw) {
+        return Ok((Vec::new(), true));
+    }
+    let text = secrets::redact_text(&raw).text;
     let title = Path::new(rel)
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
@@ -195,7 +206,7 @@ fn index_note(
         params![rel, mtime, size as i64],
     )
     .map_err(|e| e.to_string())?;
-    Ok(new_chunks)
+    Ok((new_chunks, false))
 }
 
 fn embed_missing(
@@ -264,14 +275,24 @@ pub fn sync(
     embed: Option<EmbedFn>,
 ) -> Result<IndexReport, String> {
     let mut report = IndexReport::default();
-    // Vault diferente do indexado: começa do zero.
+    // Vault diferente ou versão antiga do filtro de segredos: reindexa do zero
+    // para expurgar qualquer nota sensível indexada anteriormente.
     let root_key = root.to_string_lossy().into_owned();
     let indexed_root: Option<String> = conn
         .query_row("SELECT value FROM meta WHERE key = 'root'", [], |r| {
             r.get(0)
         })
         .ok();
-    if indexed_root.as_deref() != Some(root_key.as_str()) {
+    let filter_ver: Option<String> = conn
+        .query_row(
+            "SELECT value FROM meta WHERE key = 'secrets_filter_version'",
+            [],
+            |r| r.get(0),
+        )
+        .ok();
+    if indexed_root.as_deref() != Some(root_key.as_str())
+        || filter_ver.as_deref() != Some(secrets::VAULT_FILTER_VERSION)
+    {
         conn.execute_batch(
             "DELETE FROM vectors; DELETE FROM chunks; DELETE FROM notes;
              INSERT INTO chunks_fts(chunks_fts) VALUES('delete-all');",
@@ -280,6 +301,11 @@ pub fn sync(
         conn.execute(
             "INSERT OR REPLACE INTO meta (key, value) VALUES ('root', ?1)",
             params![root_key],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR REPLACE INTO meta (key, value) VALUES ('secrets_filter_version', ?1)",
+            params![secrets::VAULT_FILTER_VERSION],
         )
         .map_err(|e| e.to_string())?;
     }
@@ -312,9 +338,13 @@ pub fn sync(
             continue;
         }
         let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-        index_note(&tx, root, rel, *mtime, *size)?;
+        let (_, skipped) = index_note(&tx, root, rel, *mtime, *size)?;
         tx.commit().map_err(|e| e.to_string())?;
-        report.updated += 1;
+        if skipped {
+            report.skipped += 1;
+        } else {
+            report.updated += 1;
+        }
         if i % 15 == 0 {
             std::thread::yield_now();
         }
@@ -412,6 +442,8 @@ mod tests {
     #[test]
     fn sync_is_incremental_and_tracks_removals() {
         let v = temp_vault("sync");
+        // Privado/Senhas.md é bloqueado automaticamente pelo filtro de credenciais.
+        fs::write(v.join("Privado/Notas.md"), "# Notas\nLembrete simples.").unwrap();
         let conn = open(None).unwrap();
         let r1 = sync(&conn, &v, &[], Some(&fake_embed)).unwrap();
         assert_eq!(r1.notes, 3);
@@ -422,11 +454,52 @@ mod tests {
         let r2 = sync(&conn, &v, &[], Some(&fake_embed)).unwrap();
         assert_eq!(r2.updated, 0);
 
-        fs::remove_file(v.join("Privado/Senhas.md")).unwrap();
+        fs::remove_file(v.join("Privado/Notas.md")).unwrap();
         let r3 = sync(&conn, &v, &[], None).unwrap();
         assert_eq!(r3.removed, 1);
         assert_eq!(r3.notes, 2);
         assert_eq!(r3.vectors, r3.chunks, "vetores órfãos removidos junto");
+        let _ = fs::remove_dir_all(v);
+    }
+
+    #[test]
+    fn sync_blocks_sensitive_files_and_redacts_secrets_in_notes() {
+        let v = temp_vault("secrets");
+        let fake_or = concat!("sk", "-or-v1-", "1234567890abcdef1234567890abcdef");
+        fs::write(
+            v.join("Projetos/Config.md"),
+            format!("# Config\nAPI_KEY={fake_or}\nCPF: 123.456.789-00\nTexto comum."),
+        )
+        .unwrap();
+        fs::write(
+            v.join("Projetos/Pessoal.md"),
+            "---\nsensitive: true\n---\nSegredo total",
+        )
+        .unwrap();
+        let conn = open(None).unwrap();
+        let report = sync(&conn, &v, &[], None).unwrap();
+        assert!(
+            report.skipped >= 1,
+            "nota com frontmatter sensível deve ser pulada"
+        );
+        let stored: String = conn
+            .query_row(
+                "SELECT text FROM chunks WHERE path = 'Projetos/Config.md'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(!stored.contains(fake_or));
+        assert!(!stored.contains("123.456.789-00"));
+        assert!(stored.contains("Texto comum."));
+        let senhas_count: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM notes WHERE path LIKE '%Senhas%'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(senhas_count, 0);
         let _ = fs::remove_dir_all(v);
     }
 

@@ -1,5 +1,6 @@
 //! Busca híbrida no vault: BM25 (FTS5) + cosseno dos vetores, fundidos por RRF.
 
+use super::super::secrets;
 use super::index::blob_to_vec;
 use crate::launcher::indexer::normalize_text;
 use rusqlite::{params, Connection};
@@ -196,6 +197,9 @@ pub fn search(
         let Some((path, heading, body)) = row else {
             continue;
         };
+        if secrets::is_sensitive_path(&path) {
+            continue;
+        }
         let n = per_note.entry(path.clone()).or_insert(0);
         if *n >= 2 {
             continue;
@@ -203,8 +207,8 @@ pub fn search(
         *n += 1;
         hits.push(Hit {
             path,
-            heading,
-            snippet: snippet(&body),
+            heading: secrets::redact_text(&heading).text,
+            snippet: snippet(&secrets::redact_text(&body).text),
             score,
         });
         if hits.len() >= k {

@@ -4,6 +4,7 @@
 //! Salvaguardas: só http(s), nunca endereço local/privado (nem por DNS ou
 //! redirecionamento), até 1,5 MB, 12 s, e no máximo `MAX_CHARS` de texto.
 
+use super::super::secrets;
 use std::io::Read;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::time::Duration;
@@ -41,6 +42,9 @@ pub fn is_blocked_ip(ip: IpAddr) -> bool {
 pub fn check_url(url: &reqwest::Url) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("Só páginas http(s).".into());
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("URLs com credenciais embutidas não são permitidas.".into());
     }
     let host = url
         .host_str()
@@ -240,6 +244,7 @@ pub fn read_page(raw_url: &str) -> Result<(String, bool), String> {
     } else {
         raw.into_owned()
     };
+    let text = secrets::redact_text(&text).text;
     if text.trim().is_empty() {
         return Err("A página não tem texto legível (provavelmente depende de JavaScript).".into());
     }
