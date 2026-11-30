@@ -385,7 +385,6 @@ button:focus-visible, input:focus-visible, select:focus-visible {
 }
 
 .cleanup-category-choice input:focus-visible + .cleanup-checkmark { outline: 2px solid var(--neu-line-strong); outline-offset: 2px; }
-.cleanup-category-choice input:disabled + .cleanup-checkmark { opacity: 0.4; }
 
 .cleanup-category-choice > span:last-child {
   display: grid;

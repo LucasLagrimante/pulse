@@ -268,9 +268,6 @@
   scrollbar-width: none;
 }
 
-.tray-flyout-container::-webkit-scrollbar {
-  display: none;
-}
 
 .flyout-header {
   display: flex;
@@ -281,11 +278,6 @@
   flex-shrink: 0;
 }
 
-.flyout-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
 
 .flyout-brand h2 {
   color: var(--neu-text-primary);
@@ -417,11 +409,6 @@
   flex-shrink: 0;
 }
 
-.flyout-metrics-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
-}
 
 .flyout-metric-card {
   display: flex;
@@ -904,14 +891,6 @@
   opacity: .65;
 }
 
-.flyout-processes {
-  display: flex;
-  flex-direction: column;
-  flex: 1 1 auto;
-  min-height: 170px;
-  overflow: hidden;
-  padding: 2px 0;
-}
 
 .flyout-section-title {
   display: flex;
@@ -924,19 +903,6 @@
   flex-shrink: 0;
 }
 
-.flyout-process-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-  min-height: 0;
-  overflow: hidden;
-  scrollbar-width: none;
-}
-
-.flyout-process-list::-webkit-scrollbar {
-  display: none;
-}
 
 .flyout-process-list li {
   display: grid;

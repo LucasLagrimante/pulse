@@ -260,9 +260,6 @@
 }
 
 /* No tema claro o badge ATUAL herdava texto quase branco do skin legado. */
-[data-theme] .stat-badge strong {
-  color: var(--neu-text-title);
-}
 
 [data-theme] .stat-badge {
   background: var(--neu-surface);

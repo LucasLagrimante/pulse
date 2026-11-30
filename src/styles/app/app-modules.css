@@ -46,9 +46,6 @@
   height: 100%;
 }
 
-.focused-grid > .focused-card.span-2 {
-  grid-column: span 2;
-}
 
 .focused-card {
   display: flex;
