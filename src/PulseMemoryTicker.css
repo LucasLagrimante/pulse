@@ -35,7 +35,7 @@
 }
 
 .pulse-mem-summary-btn:hover .pulse-mem-total {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .pulse-mem-title {
@@ -243,7 +243,7 @@
 
 .pulse-mem-action-btn:hover:not(:disabled) {
   background: var(--neu-surface-hover);
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .pulse-mem-action-btn:disabled {

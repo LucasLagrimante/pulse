@@ -307,7 +307,7 @@
   content: "·";
   position: absolute;
   left: -9px;
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 .ns-signal-rationale {

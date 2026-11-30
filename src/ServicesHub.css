@@ -48,7 +48,7 @@
 }
 
 .sh-chip.active {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
   border-color: var(--neu-accent);
   background: var(--neu-surface-active);
   font-weight: 600;
@@ -60,7 +60,7 @@
 }
 
 .sh-chip.active .sh-chip-count {
-  color: var(--neu-accent);
+  color: var(--neu-accent-text);
 }
 
 /* Badge de origem do serviço */
