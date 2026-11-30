@@ -8,6 +8,8 @@
 [data-theme="light"] {
   font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
   color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 
   /* Superfícies e Fundos Neumórficos */
   --neu-bg: #e6edf5;
@@ -51,6 +53,8 @@
   --neu-accent: #d97706;
   --neu-accent-hover: #b45309;
   --neu-accent-text: #9a3b00;
+  --viz-label: #f1f5f9;
+  --viz-label-muted: rgba(255, 255, 255, 0.82);
   /* Texto sobre preenchimento âmbar/vermelho (contraste ≥ 4.5:1 nos dois temas) */
   --neu-on-accent: #141619;
   --neu-on-danger: #ffffff;
@@ -146,6 +150,8 @@
 
   /* Tipografia Escura */
   --neu-text-title: #f1f5f9;
+  --viz-label: var(--neu-text-title);
+  --viz-label-muted: rgba(255, 255, 255, 0.82);
   --neu-text-primary: #e2e8f0;
   --neu-text-secondary: #94a3b8;
   --neu-text-muted: #64748b;
@@ -1095,6 +1101,26 @@ button:disabled {
   color: var(--neu-surface);
 }
 
+[data-theme="light"] .storage-tab-btn {
+  font-size: 0.75rem !important;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: #1f2937;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+[data-theme="light"] .storage-tab-btn:not(.active):not(:hover) {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme="light"] .storage-tab-badge {
+  border: 1px solid color-mix(in srgb, var(--neu-accent-text) 30%, transparent);
+  background: color-mix(in srgb, var(--neu-accent) 18%, var(--neu-surface));
+  font-size: 0.6rem;
+  font-weight: 800;
+}
+
 /* ==========================================================================
    Limpeza de disco — grade de categorias com respiro para sombras e
    cores 100% temáticas (Porcelain claro / Obsidian escuro).
@@ -1404,6 +1430,10 @@ button:disabled {
   background: var(--neu-accent-soft) !important;
 }
 
+[data-theme="light"] .cleanup-category.selected small {
+  color: var(--neu-text-secondary);
+}
+
 .cleanup-dialog h3 {
   color: var(--neu-text-title);
 }
@@ -1432,6 +1462,15 @@ button:disabled {
 
 .cleanup-category-size small {
   color: var(--neu-text-muted);
+}
+
+[data-theme="light"] .cleanup-category small,
+[data-theme="light"] .cleanup-group-head small,
+[data-theme="light"] .cleanup-insight-head small,
+[data-theme="light"] .cleanup-insight-size small,
+[data-theme="light"] .cleanup-insight p,
+[data-theme="light"] .cleanup-selection-summary small {
+  font-weight: 500;
 }
 
 .cleanup-secondary-btn {
@@ -3923,6 +3962,16 @@ body:has(.tray-flyout-container),
 [data-theme] .breadcrumb-btn.current,
 [data-theme] .disk-empty-state strong {
   color: var(--neu-accent-text) !important;
+}
+
+/* Blocos do treemap são escuros nos dois temas: rótulo igual em ambos. */
+[data-theme] .treemap-label-name {
+  color: var(--viz-label) !important;
+}
+
+[data-theme] .treemap-label-size {
+  color: var(--viz-label-muted) !important;
+  font-weight: 600;
 }
 
 [data-theme] .treemap-canvas {
