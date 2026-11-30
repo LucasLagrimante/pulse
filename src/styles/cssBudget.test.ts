@@ -17,6 +17,14 @@ const LIMITE_LINHAS = 2000;
 const ARQUIVOS = Object.keys(import.meta.glob("../**/*.css"));
 const PARTES = ARQUIVOS.filter((nome) => nome.startsWith("./"));
 
+/** `../app/x.css` → `src/styles/app/x.css`, sem regex de prefixo. */
+function paraCaminhoDeSrc(nome: string): string {
+  const prefixo = "../";
+  return nome.startsWith(prefixo)
+    ? ["src/styles", nome.slice(prefixo.length)].join("/")
+    : nome;
+}
+
 type LeitorFs = { readFileSync: (caminho: URL, encoding: "utf8") => string };
 
 async function ler(nome: string): Promise<string> {
@@ -42,7 +50,7 @@ describe("orçamento de CSS", () => {
     for (const nome of ARQUIVOS) {
       const total = linhas(await ler(nome));
       if (total > LIMITE_LINHAS) {
-        grandes.push({ arquivo: nome.replace(/^\.\.\//, "src/"), linhas: total });
+        grandes.push({ arquivo: paraCaminhoDeSrc(nome), linhas: total });
       }
     }
     expect(grandes, `divida por domínio: ${JSON.stringify(grandes)}`).toEqual([]);
