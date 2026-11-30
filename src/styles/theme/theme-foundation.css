@@ -1,0 +1,533 @@
+/* Pulse — theme-foundation: região 'theme-foundation' extraída de identity.css.
+   Parte contígua 217–746 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* ==========================================================================
+   Base e Reset Neumórfico
+   ========================================================================== */
+
+html, body, #root {
+  background: var(--neu-bg) !important;
+  color: var(--neu-text-primary);
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+/* A troca de tema é instantânea: enquanto .theme-switching está ativa as
+   transições ficam desligadas e o novo data-theme é aplicado sem cross-fade. */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}
+
+button, input, select {
+  border-radius: 12px;
+  font-family: inherit;
+}
+
+button:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--neu-accent);
+  outline-offset: 2px;
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  box-shadow: none !important;
+}
+
+/* ==========================================================================
+   App Shell & Estrutura
+   ========================================================================== */
+
+.app-shell {
+  display: grid;
+  /* Largura medida para o maior rótulo ("Inicialização e segurança": ~158px em
+     Segoe UI semibold 0.88rem, ~169px em fontes de fallback) caber numa linha
+     ao lado do ícone, com folga. */
+  grid-template-columns: 268px minmax(0, 1fr);
+  background: var(--neu-bg) !important;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Sidebar Neumórfica */
+.sidebar {
+  background: var(--neu-surface) !important;
+  border-right: var(--neu-border-subtle) !important;
+  /* A sidebar encosta na borda da janela: a sombra projetada morria no recorte do
+     app-shell. O relevo vem do bisel interno, que nao e cortado por ninguem. */
+  box-shadow: inset 0 1px 0 var(--neu-bevel-light), inset -1px 0 0 var(--neu-bevel-dark);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  z-index: 10;
+}
+
+.brand {
+  padding: 0 20px;
+  gap: 12px;
+  height: 80px;
+  border-bottom: var(--neu-border-subtle) !important;
+  display: flex;
+  align-items: center;
+}
+
+.brand h1 {
+  color: var(--neu-text-title) !important;
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+
+.brand p {
+  color: var(--neu-text-muted) !important;
+  font-size: 0.58rem;
+  letter-spacing: 0.08em;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+/* Ícone PulseMark Neumórfico */
+.pulse-mark {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(1px 2px 3px rgba(0, 0, 0, 0.08));
+}
+
+.pulse-mark-rail {
+  stroke: var(--neu-signal-secondary) !important;
+  stroke-width: 2.2;
+}
+
+.pulse-mark-signal {
+  stroke: var(--neu-accent) !important;
+  stroke-width: 3.4;
+  filter: drop-shadow(0 0 4px var(--neu-accent-soft));
+}
+
+.module-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--neu-text-muted);
+  transition: color 0.2s ease, transform 0.2s ease;
+}
+
+.file-symbol {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--neu-signal-secondary);
+}
+
+/* Itens de Navegação Neumórficos */
+.nav-item {
+  width: calc(100% - 24px) !important;
+  margin: 6px 12px !important;
+  padding: 10px 14px !important;
+  height: auto !important;
+  min-height: 44px !important;
+  gap: 12px !important;
+  line-height: 1.35;
+  font-size: 0.88rem !important;
+  font-weight: 500;
+  border-radius: 14px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--neu-text-secondary) !important;
+  box-shadow: none;
+  transition: all 0.22s cubic-bezier(0.4, 0, 0.2, 1);
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Rótulo sempre em uma linha; reticências só como rede de segurança */
+.nav-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nav-item:hover {
+  background: var(--neu-surface) !important;
+  color: var(--neu-text-title) !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+  transform: translateY(-1px);
+}
+
+.nav-item:hover .module-icon {
+  color: var(--neu-accent-text);
+  transform: scale(1.08);
+}
+
+.nav-item.active {
+  background: var(--neu-surface) !important;
+  color: var(--neu-accent-text) !important;
+  box-shadow: var(--neu-shadow-inset-sm) !important;
+  font-weight: 600 !important;
+  transform: none !important;
+}
+
+.nav-item.active .module-icon {
+  color: var(--neu-accent-text) !important;
+}
+
+.sidebar-foot {
+  padding: 16px 20px;
+  border-top: var(--neu-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.version-tag {
+  color: var(--neu-text-caption);
+  font-size: 0.65rem;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+/* ==========================================================================
+   Header & Command Bar Neumórfica
+   ========================================================================== */
+
+.content {
+  padding: 0 24px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--neu-bg);
+}
+
+.command-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px !important;
+  padding: 12px 0 !important;
+  min-height: 60px;
+  border-bottom: var(--neu-border-subtle) !important;
+}
+
+/* Pílulas de Status na Command Bar */
+.command-bar > div {
+  min-width: 0 !important;
+  padding: 6px 14px !important;
+  border: var(--neu-border) !important;
+  border-radius: 999px !important;
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.62rem;
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.command-bar > div b {
+  color: var(--neu-text-primary);
+  font-weight: 600;
+}
+
+.command-bar > div b.state-good {
+  color: var(--neu-success) !important;
+}
+
+.command-bar > div b.state-pending {
+  color: var(--neu-warning) !important;
+}
+
+/* Indicador de permissão: a pílula é o próprio botão que abre os detalhes */
+.command-bar > .privilege-indicator {
+  position: relative;
+  padding: 0 !important;
+}
+
+.command-bar .privilege-indicator .privilege-trigger {
+  padding: 6px 14px !important;
+  border: 0 !important;
+  border-radius: 999px !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  font-size: 0.62rem !important;
+  font-weight: 400;
+  color: var(--neu-text-muted) !important;
+  gap: 8px;
+}
+
+.command-bar .privilege-indicator .privilege-trigger:hover {
+  transform: none;
+  color: var(--neu-text-primary) !important;
+}
+
+.command-bar .privilege-indicator .privilege-trigger:focus-visible {
+  outline: 2px solid var(--neu-accent);
+  outline-offset: 2px;
+}
+
+.privilege-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: min(380px, 86vw);
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: var(--neu-border);
+  border-radius: 14px;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-lg);
+  color: var(--neu-text-secondary);
+  /* A pílula usa fonte mono; o painel volta à fonte de leitura do app */
+  font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  white-space: normal;
+}
+
+.privilege-panel strong {
+  color: var(--neu-text-title);
+  font-size: 0.86rem;
+}
+
+.privilege-panel p {
+  margin: 0;
+}
+
+/* Neutraliza a tipografia mono herdada de `.command-bar span/b` (App.css) */
+.command-bar .privilege-panel b,
+.command-bar .privilege-panel span:not(.privilege-area) {
+  font-family: inherit;
+  font-size: inherit;
+  letter-spacing: normal;
+}
+
+.privilege-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.privilege-list li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--neu-surface-sunken);
+}
+
+.privilege-list b {
+  color: var(--neu-text-primary);
+  font-weight: 600;
+}
+
+.privilege-list small,
+.privilege-note {
+  color: var(--neu-text-muted);
+  font-size: 0.72rem;
+}
+
+.privilege-area {
+  color: var(--neu-accent-text);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.58rem;
+  letter-spacing: 0.08em;
+}
+
+.command-bar .privilege-panel .privilege-relaunch {
+  justify-content: center;
+  color: var(--neu-accent-text) !important;
+}
+
+/* Botões da Command Bar */
+.command-bar button,
+.theme-toggle-button {
+  padding: 8px 16px !important;
+  border: var(--neu-border) !important;
+  border-radius: 12px !important;
+  font-size: 0.65rem !important;
+  font-weight: 600;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  background: var(--neu-surface) !important;
+  color: var(--neu-text-primary) !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.command-bar button:hover,
+.theme-toggle-button:hover {
+  box-shadow: var(--neu-shadow-raised) !important;
+  color: var(--neu-text-title) !important;
+  transform: translateY(-1px);
+}
+
+.command-bar button:active,
+.theme-toggle-button:active {
+  box-shadow: var(--neu-shadow-inset-sm) !important;
+  transform: translateY(1px) scale(0.98);
+}
+
+/* Ícones reais da lucide-react: sem traçado manual e alinhados ao texto do botão */
+.theme-toggle-icon {
+  display: block;
+  flex-shrink: 0;
+  stroke-width: 2.1;
+}
+
+.command-bar > .header-toggle:first-of-type {
+  margin-left: auto;
+}
+
+.command-bar .refresh-button {
+  color: var(--neu-accent-text) !important;
+}
+
+.command-bar .refresh-button span {
+  display: inline-block;
+  transition: transform 0.4s ease;
+}
+
+.command-bar .refresh-button:hover span {
+  transform: rotate(180deg);
+}
+
+.tray-minimize-button {
+  border-left: 0 !important;
+}
+
+/* ==========================================================================
+   Switches Neumórficos Físicos (Soft UI Toggles)
+   Inspirados no controle On/Off de ar condicionado e aparelhos da referência
+   ========================================================================== */
+
+.header-toggle,
+.debug-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 14px !important;
+  border: var(--neu-border) !important;
+  border-radius: 999px !important;
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.6rem;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  user-select: none;
+}
+
+.header-toggle input[type="checkbox"],
+.debug-switch input[type="checkbox"],
+.startup-toggle-cell input[type="checkbox"] {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 36px !important;
+  height: 20px !important;
+  border-radius: 999px !important;
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-inset-sm) !important;
+  border: var(--neu-border-subtle) !important;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  display: inline-block;
+  vertical-align: middle;
+  flex-shrink: 0;
+  margin: 0;
+}
+
+.header-toggle input[type="checkbox"]::before,
+.debug-switch input[type="checkbox"]::before,
+.startup-toggle-cell input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  transition: transform 0.25s cubic-bezier(0.4, 0, 0.2, 1), background 0.25s ease;
+}
+
+.header-toggle input[type="checkbox"]:checked,
+.debug-switch input[type="checkbox"]:checked,
+.startup-toggle-cell input[type="checkbox"]:checked {
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-inset-sm) !important;
+}
+
+.header-toggle input[type="checkbox"]:checked::before,
+.debug-switch input[type="checkbox"]:checked::before,
+.startup-toggle-cell input[type="checkbox"]:checked::before {
+  transform: translateX(16px);
+  background: var(--neu-accent);
+  box-shadow: 0 0 10px var(--neu-accent-soft), var(--neu-shadow-raised-xs);
+}
+
+/* ==========================================================================
+   Títulos e Headings
+   ========================================================================== */
+
+.overview-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 20px;
+  padding: 22px 0 16px !important;
+}
+
+.overview-heading h2 {
+  font-size: clamp(1.5rem, 2.2vw, 2.1rem);
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+  color: var(--neu-text-title);
+}
+
+.eyebrow {
+  color: var(--neu-accent-text);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  margin-bottom: 4px;
+}
+
+.intro {
+  max-width: 420px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--neu-text-muted);
+}
+

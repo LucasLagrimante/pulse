@@ -1,0 +1,219 @@
+/* Pulse — theme-tokens: região 'theme-tokens' extraída de identity.css.
+   Parte contígua 1–216 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* ==========================================================================
+   Pulse — Neumorphic Design System (Soft UI)
+   Inspirado em superfícies táteis puras, relevos suaves, canaletas esculpidas
+   e iluminação direcional orgânica. Suporte a temas Claro (Porcelain) e Escuro (Obsidian).
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  color-scheme: light;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+
+  /* Superfícies e Fundos Neumórficos */
+  --neu-bg: #e6edf5;
+  --neu-surface: #e6edf5;
+  --neu-surface-card: #e6edf5;
+  --neu-surface-sunken: #dee6ef;
+  --neu-surface-hover: #ebf2fa;
+  --neu-surface-active: #d9e2ec;
+
+  /* Sombras de Relevo (Raised / Convex) */
+  --neu-shadow-raised: 8px 8px 18px rgba(166, 180, 202, 0.55), -8px -8px 18px rgba(255, 255, 255, 0.95);
+  --neu-shadow-raised-sm: 4px 4px 10px rgba(166, 180, 202, 0.5), -4px -4px 10px rgba(255, 255, 255, 0.9);
+  --neu-shadow-raised-xs: 2px 2px 6px rgba(166, 180, 202, 0.45), -2px -2px 6px rgba(255, 255, 255, 0.95);
+  --neu-shadow-raised-lg: 14px 14px 28px rgba(166, 180, 202, 0.6), -14px -14px 28px rgba(255, 255, 255, 0.98);
+
+  /* Elevação de janela flutuante (Runner, flyout): cai sobre o desktop, não
+     sobre a superfície do app. O par neumórfico claro/escuro vira um bloco
+     opaco nesse contexto — aqui a sombra é alpha e só para baixo. */
+  --pulse-elevation-window: 0 10px 24px rgba(31, 45, 61, 0.16), 0 2px 6px rgba(31, 45, 61, 0.08);
+  --neu-bevel-light: rgba(255, 255, 255, 0.85);
+  --neu-bevel-dark: rgba(166, 180, 202, 0.55);
+
+  /* Sombras de Rebaixo (Inset / Debossed / Concave / Pressed) */
+  --neu-shadow-inset: inset 4px 4px 8px rgba(166, 180, 202, 0.5), inset -4px -4px 8px rgba(255, 255, 255, 0.95);
+  --neu-shadow-inset-sm: inset 2px 2px 5px rgba(166, 180, 202, 0.45), inset -2px -2px 5px rgba(255, 255, 255, 0.9);
+  --neu-shadow-inset-xs: inset 1px 1px 3px rgba(166, 180, 202, 0.4), inset -1px -1px 3px rgba(255, 255, 255, 0.85);
+
+  /* Bordas sutis de toque */
+  --neu-border: 1px solid rgba(255, 255, 255, 0.7);
+  --neu-border-subtle: 1px solid rgba(166, 180, 202, 0.25);
+  --neu-border-inset: 1px solid rgba(166, 180, 202, 0.35);
+
+  /* Tipografia de alto contraste e legibilidade */
+  --neu-text-title: #1a2332;
+  --neu-text-primary: #2d3748;
+  --neu-text-secondary: #4a5568;
+  --neu-text-muted: #718096;
+  --neu-text-caption: #8d9dae;
+
+  /* Identidade Pulse (Âmbar Solar / Cobre com excelente contraste) */
+  --neu-accent: #d97706;
+  --neu-accent-hover: #b45309;
+  --neu-accent-text: #9a3b00;
+  --viz-label: #f1f5f9;
+  --viz-label-muted: rgba(255, 255, 255, 0.82);
+  /* Texto sobre preenchimento âmbar/vermelho (contraste ≥ 4.5:1 nos dois temas) */
+  --neu-on-accent: #141619;
+  --neu-on-danger: #ffffff;
+  --neu-scrim: rgba(0, 0, 0, 0.55);
+  --neu-accent-soft: rgba(217, 119, 6, 0.12);
+  --neu-accent-glow: 0 0 16px rgba(217, 119, 6, 0.25);
+  --neu-signal-secondary: #4b6b88;
+
+  /* Status */
+  --neu-success: #059669;
+  --neu-warning: #d97706;
+  --neu-danger: #dc2626;
+  --neu-info: #2563eb;
+
+  /* Trilhos e canaletas */
+  --neu-track-bg: #dee5ee;
+  --neu-track-inset: inset 2px 2px 5px rgba(166, 180, 202, 0.5), inset -2px -2px 5px rgba(255, 255, 255, 0.85);
+
+  /* Scrollbars */
+  --neu-scroll-thumb: #b8c7d9;
+  --neu-scroll-track: #e0e7f1;
+
+  /* Escala neutra densa (tabelas, consola de cotas, árvore de disco).
+     Substitui a paleta legada de App.css: os blocos de dados deixam de ter
+     hex próprio e passam a acompanhar o tema. */
+  --neu-surface-raised: #ebf2fa;
+  --neu-line: rgba(26, 35, 50, 0.12);
+  --neu-line-strong: rgba(26, 35, 50, 0.22);
+
+  /* Cores de marca dos provedores de cota (usadas em gráficos e flanges) */
+  --provider-claude: #b4442a;
+  --provider-codex: #0f766e;
+  --provider-antigravity: #4338ca;
+  --provider-openrouter: #15803d;
+  --provider-opencode: #b45309;
+  --provider-default: #1d4ed8;
+
+  /* Escala do treemap de disco (dado, não superfície: fixa nos dois temas) */
+  --viz-depth-0: #283530;
+  --viz-depth-1: #34463f;
+  --viz-depth-2: #41584f;
+  --viz-depth-3: #4d695e;
+  --viz-depth-4: #5a7b6e;
+  --viz-depth-5: #688d7f;
+  --viz-depth-6: #77a090;
+
+  /* Contrato semântico para componentes e temas futuros */
+  --theme-surface-page: var(--neu-bg);
+  --theme-surface-panel: var(--neu-surface);
+  --theme-surface-inset: var(--neu-surface-sunken);
+  --theme-surface-hover: var(--neu-surface-hover);
+  --theme-surface-active: var(--neu-surface-active);
+  --theme-text-title: var(--neu-text-title);
+  --theme-text-primary: var(--neu-text-primary);
+  --theme-text-secondary: var(--neu-text-secondary);
+  --theme-text-muted: var(--neu-text-muted);
+  --theme-border: var(--neu-border);
+  --theme-border-subtle: var(--neu-border-subtle);
+  --theme-accent: var(--neu-accent);
+  --theme-danger: var(--neu-danger);
+  --theme-track: var(--neu-track-bg);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Superfícies Escuras Neumórficas */
+  --neu-bg: #181b20;
+  --neu-surface: #181b20;
+  --neu-surface-card: #181b20;
+  --neu-surface-sunken: #131519;
+  --neu-surface-hover: #1e2229;
+  --neu-surface-active: #14161a;
+
+  /* Sombras de Relevo Escuro */
+  --neu-shadow-raised: 8px 8px 18px #0e1013, -8px -8px 18px #22262d;
+  --neu-shadow-raised-sm: 4px 4px 10px #0e1013, -4px -4px 10px #22262d;
+  --neu-shadow-raised-xs: 2px 2px 6px #0e1013, -2px -2px 6px #22262d;
+  --neu-shadow-raised-lg: 14px 14px 30px #090b0d, -14px -14px 30px #272c35;
+  --pulse-elevation-window: 0 10px 24px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.22);
+  --neu-bevel-light: rgba(255, 255, 255, 0.07);
+  --neu-bevel-dark: rgba(0, 0, 0, 0.5);
+
+  /* Sombras de Rebaixo Escuro */
+  --neu-shadow-inset: inset 4px 4px 8px #0e1013, inset -4px -4px 8px #22262d;
+  --neu-shadow-inset-sm: inset 2px 2px 5px #0e1013, inset -2px -2px 5px #22262d;
+  --neu-shadow-inset-xs: inset 1px 1px 3px #0e1013, inset -1px -1px 3px #22262d;
+
+  /* Bordas sutis */
+  --neu-border: 1px solid rgba(255, 255, 255, 0.06);
+  --neu-border-subtle: 1px solid rgba(255, 255, 255, 0.04);
+  --neu-border-inset: 1px solid rgba(0, 0, 0, 0.35);
+
+  /* Tipografia Escura */
+  --neu-text-title: #f1f5f9;
+  --viz-label: var(--neu-text-title);
+  --viz-label-muted: rgba(255, 255, 255, 0.82);
+  --neu-text-primary: #e2e8f0;
+  --neu-text-secondary: #94a3b8;
+  --neu-text-muted: #64748b;
+  --neu-text-caption: #475569;
+
+  /* Acentos Pulse no Escuro */
+  --neu-accent: #f59e0b;
+  --neu-accent-hover: #fbbf24;
+  --neu-accent-text: var(--neu-accent);
+  --neu-accent-text-hover: var(--neu-accent-hover);
+  /* Texto sobre preenchimento âmbar/vermelho (contraste ≥ 4.5:1 nos dois temas) */
+  --neu-on-accent: #141619;
+  --neu-on-danger: #ffffff;
+  --neu-scrim: rgba(0, 0, 0, 0.55);
+  --neu-accent-soft: rgba(245, 158, 11, 0.16);
+  --neu-accent-glow: 0 0 18px rgba(245, 158, 11, 0.3);
+  --neu-signal-secondary: #8da9bf;
+
+  /* Status */
+  --neu-success: #10b981;
+  --neu-warning: #f59e0b;
+  --neu-danger: #ef4444;
+  --neu-info: #3b82f6;
+
+  /* Trilhos e canaletas */
+  --neu-track-bg: #121417;
+  --neu-track-inset: inset 2px 2px 5px #0a0b0d, inset -2px -2px 5px #22262d;
+
+  /* Scrollbars */
+  --neu-scroll-thumb: #333a44;
+  --neu-scroll-track: #15171b;
+
+  /* Escala neutra densa (ver bloco do tema claro) */
+  --neu-surface-raised: #20242a;
+  --neu-line: rgba(255, 255, 255, 0.10);
+  --neu-line-strong: rgba(255, 255, 255, 0.22);
+
+  /* Cores de marca dos provedores de cota */
+  --provider-claude: #e9876b;
+  --provider-codex: #34c6a1;
+  --provider-antigravity: #7f9eff;
+  --provider-openrouter: #8ec9a3;
+  --provider-opencode: #f2b66d;
+  --provider-default: #83a9c4;
+
+  /* Contrato semântico para componentes e temas futuros */
+  --theme-surface-page: var(--neu-bg);
+  --theme-surface-panel: var(--neu-surface);
+  --theme-surface-inset: var(--neu-surface-sunken);
+  --theme-surface-hover: var(--neu-surface-hover);
+  --theme-surface-active: var(--neu-surface-active);
+  --theme-text-title: var(--neu-text-title);
+  --theme-text-primary: var(--neu-text-primary);
+  --theme-text-secondary: var(--neu-text-secondary);
+  --theme-text-muted: var(--neu-text-muted);
+  --theme-border: var(--neu-border);
+  --theme-border-subtle: var(--neu-border-subtle);
+  --theme-accent: var(--neu-accent);
+  --theme-danger: var(--neu-danger);
+  --theme-track: var(--neu-track-bg);
+}
+

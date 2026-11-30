@@ -1,0 +1,1025 @@
+/* Pulse — theme-surfaces: região 'theme-surfaces' extraída de identity.css.
+   Parte contígua 747–1768 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* ==========================================================================
+   Workspace e Painéis Neumórficos
+   ========================================================================== */
+
+.workspace {
+  overflow-y: auto;
+  overflow-x: hidden;
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 24px;
+}
+
+.panel {
+  background: var(--neu-surface) !important;
+  border-radius: 22px !important;
+  box-shadow: var(--neu-shadow-raised) !important;
+  border: var(--neu-border) !important;
+  transition: all 0.25s ease;
+}
+
+/* Grid de Foco e Cards Principais */
+.focused-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px !important;
+  margin-bottom: 12px;
+}
+
+.focused-card,
+.metric-card {
+  background: var(--neu-surface) !important;
+  border-radius: 22px !important;
+  padding: 14px 16px !important;
+  box-shadow: var(--neu-shadow-raised) !important;
+  border: var(--neu-border) !important;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  text-align: left;
+}
+
+.focused-card:hover,
+.metric-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--neu-shadow-raised-lg) !important;
+}
+
+.focused-card:active,
+.metric-card:active {
+  transform: translateY(1px) scale(0.985);
+  box-shadow: var(--neu-shadow-inset-sm) !important;
+}
+
+.metric-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.metric-card-top p,
+.focused-card small {
+  color: var(--neu-text-muted) !important;
+  font-size: 0.63rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.metric-badge-live {
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  border: var(--neu-border);
+  border-radius: 999px;
+  padding: 3px 8px;
+  font-size: 0.55rem;
+  font-weight: 700;
+  color: var(--neu-success);
+  letter-spacing: 0.06em;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.metric-badge-live::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--neu-success);
+  box-shadow: 0 0 6px var(--neu-success);
+}
+
+.focused-card > strong,
+.metric-card > strong {
+  font-size: clamp(1.15rem, 1.55vw, 1.6rem) !important;
+  font-weight: 700;
+  letter-spacing: -0.04em;
+  color: var(--neu-text-title);
+  line-height: 1.1;
+  margin: 2px 0 4px;
+}
+
+/* Nomes de GPUs podem ser longos; preserve o valor completo no card. */
+.focused-card > strong.gpu-name {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  text-overflow: clip;
+}
+
+/* ==========================================================================
+   Gráficos e Indicadores Neumórficos
+   ========================================================================== */
+
+/* Sparkline e canaletas embutidas */
+.sparkline-container {
+  border-radius: 12px;
+  padding: 4px 6px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-xs);
+  border: var(--neu-border-subtle);
+  will-change: transform;
+}
+
+/* Barra de Capacidade e Mini Gauge */
+.mini-capacity-wrapper {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.mini-capacity-bar-track,
+.hw-gauge-bar-track {
+  height: 8px !important;
+  border-radius: 999px !important;
+  background: var(--neu-track-bg) !important;
+  box-shadow: var(--neu-track-inset) !important;
+  overflow: hidden;
+  border: var(--neu-border-subtle);
+}
+
+/* Sem leitura: trilho hachurado sobre o fundo do tema — nunca aparenta 0% medido. */
+.mini-capacity-bar-track.is-unavailable {
+  background: repeating-linear-gradient(
+      135deg,
+      var(--neu-divider) 0 3px,
+      transparent 3px 8px
+    ),
+    var(--neu-track-bg) !important;
+}
+
+.mini-capacity-bar-fill,
+.hw-gauge-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background-color: var(--neu-accent);
+  transition: width 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.mini-capacity-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.55rem;
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+/* Painel de Gráfico Detalhado */
+.detailed-chart-panel {
+  background: var(--neu-surface) !important;
+  border-radius: 16px !important;
+  padding: 10px 12px !important;
+  box-shadow: var(--neu-shadow-inset-xs) !important;
+  border: var(--neu-border-subtle) !important;
+  margin-bottom: 6px;
+}
+
+[data-theme] .detailed-chart-title {
+  color: var(--neu-text-secondary);
+}
+
+[data-theme] .detailed-chart-sub,
+[data-theme] .detailed-chart-y-axis,
+[data-theme] .detailed-chart-timeline {
+  color: var(--neu-text-muted);
+  border-color: var(--neu-divider);
+}
+
+[data-theme] .timeline-window-label {
+  color: var(--neu-text-secondary);
+}
+
+[data-theme] .stat-badge {
+  background: var(--neu-surface-sunken);
+  border: var(--neu-border-subtle);
+  border-radius: 8px;
+  color: var(--neu-text-muted);
+  padding: 2px 7px;
+}
+
+[data-theme] .stat-badge strong {
+  color: var(--neu-text-title);
+}
+
+[data-theme] .stat-badge.stat-current {
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+}
+
+.detailed-chart-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.detailed-chart-header h3 {
+  font-size: 1.1rem;
+  font-weight: 700;
+  color: var(--neu-text-title);
+}
+
+/* Segmented Control Neumórfico para Período (1m, 5m, 15m) */
+.detailed-chart-timeframes,
+.disk-view-modes {
+  display: inline-flex;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-inset-sm);
+  border: var(--neu-border-subtle);
+  gap: 4px;
+}
+
+.chart-timeframe-btn,
+.disk-view-btn {
+  padding: 6px 14px !important;
+  border: 0 !important;
+  border-radius: 12px !important;
+  background: transparent !important;
+  color: var(--neu-text-secondary) !important;
+  font-size: 0.7rem !important;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: all 0.2s ease;
+}
+
+.chart-timeframe-btn:hover,
+.disk-view-btn:hover {
+  color: var(--neu-text-title) !important;
+}
+
+.chart-timeframe-btn.active,
+.disk-view-btn.active {
+  background: var(--neu-surface) !important;
+  color: var(--neu-accent-text) !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+}
+
+/* ==========================================================================
+   Abas de Armazenamento — trilho com indicador inferior para deixar
+   explícito qual ferramenta (Tree Size, Recentes, Limpeza) está selecionada.
+   ========================================================================== */
+
+.storage-tabs-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  margin: 0 0 14px;
+  padding: 0 0 0 2px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--neu-divider);
+  box-shadow: none;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.storage-tabs-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.storage-tab-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 0 auto;
+  padding: 9px 16px !important;
+  border: 0 !important;
+  border-radius: 12px 12px 0 0 !important;
+  background: transparent !important;
+  color: var(--neu-text-secondary) !important;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.7rem !important;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none !important;
+  transition: color 0.2s ease, background 0.2s ease;
+}
+
+.storage-tab-btn::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: transparent;
+  transition: background 0.2s ease;
+}
+
+.storage-tab-btn:hover {
+  background: var(--neu-surface-hover) !important;
+  color: var(--neu-text-title) !important;
+}
+
+.storage-tab-btn.active {
+  background: var(--neu-accent-soft) !important;
+  color: var(--neu-accent-text) !important;
+  box-shadow: none !important;
+}
+
+.storage-tab-btn.active::after {
+  background: var(--neu-accent);
+  box-shadow: 0 0 10px var(--neu-accent-soft);
+}
+
+.storage-tab-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--neu-accent-soft);
+  color: var(--neu-accent-text);
+  font-size: 0.55rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.storage-tab-btn.active .storage-tab-badge {
+  background: var(--neu-accent);
+  color: var(--neu-surface);
+}
+
+[data-theme="light"] .storage-tab-btn {
+  font-size: 0.75rem !important;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: #1f2937;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+[data-theme="light"] .storage-tab-btn:not(.active):not(:hover) {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme="light"] .storage-tab-badge {
+  border: 1px solid color-mix(in srgb, var(--neu-accent-text) 30%, transparent);
+  background: color-mix(in srgb, var(--neu-accent) 18%, var(--neu-surface));
+  font-size: 0.6rem;
+  font-weight: 800;
+}
+
+/* ==========================================================================
+   Limpeza de disco — grade de categorias com respiro para sombras e
+   cores 100% temáticas (Porcelain claro / Obsidian escuro).
+
+   A lista é o ÚNICO rolador do módulo: o respiro (padding) impede que a
+   sombra raised-sm seja cortada nas bordas e no fim (Lixeira), e o
+   align-items: start impede que abrir "Maiores itens" estique o card
+   vizinho da mesma linha e desloque a barra de comandos.
+   ========================================================================== */
+
+.cleanup-category-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 6px 12px 26px;
+  margin: 0;
+}
+
+/* Grupos por natureza (sistema, GPU, dev…): cabeçalho com total do grupo e
+   grade 2-col própria, para que "Maiores itens" não estique o vizinho. */
+.cleanup-group {
+  /* Filho do rolador flex: sem flex-shrink os grupos não colapsam e sobrepõem. */
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cleanup-group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--neu-divider);
+  padding-bottom: 6px;
+}
+
+.cleanup-group-head small {
+  flex: 1;
+  min-width: 0;
+  color: var(--neu-text-muted);
+  font-size: 0.75rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cleanup-group-head b {
+  margin-left: auto;
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.cleanup-group-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+
+@container (max-width: 800px) {
+  .cleanup-group-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.cleanup-hero {
+  display: flex;
+  align-items: flex-end;
+  gap: 28px;
+  min-width: 0;
+}
+
+.cleanup-hero-stat {
+  display: grid;
+  gap: 4px;
+  padding-right: 28px;
+  border-right: 1px solid var(--neu-divider);
+}
+
+.cleanup-hero-stat strong {
+  color: var(--neu-accent-text);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 1.6rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.cleanup-hero-stat small {
+  color: var(--neu-text-muted);
+}
+
+.cleanup-hero-stat strong,
+.cleanup-selection-summary strong {
+  white-space: nowrap;
+}
+
+.cleanup-share-track,
+.cleanup-size-track {
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--neu-track-bg);
+  overflow: hidden;
+}
+
+.cleanup-share-track {
+  width: min(260px, 100%);
+}
+
+.cleanup-share-track > span,
+.cleanup-size-track > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--neu-accent);
+  transition: width 0.25s ease;
+}
+
+.cleanup-size-track {
+  grid-column: 1 / -1;
+}
+
+.cleanup-category.is-empty {
+  opacity: 0.62;
+}
+
+.cleanup-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.56rem;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}
+
+.cleanup-badge.is-safe {
+  color: var(--neu-success);
+  background: color-mix(in srgb, var(--neu-success) 12%, var(--neu-surface));
+}
+
+.cleanup-badge.is-review {
+  color: var(--neu-warning);
+  background: color-mix(in srgb, var(--neu-warning) 12%, var(--neu-surface));
+}
+
+.cleanup-badge.is-admin {
+  color: var(--neu-accent-text);
+  background: color-mix(in srgb, var(--neu-accent) 12%, var(--neu-surface));
+  cursor: help;
+}
+
+.cleanup-ghost-btn {
+  min-height: 36px;
+  white-space: nowrap;
+  background: transparent !important;
+  border-color: transparent !important;
+  color: var(--neu-text-muted) !important;
+  box-shadow: none !important;
+}
+
+.cleanup-ghost-btn:hover:not(:disabled) {
+  color: var(--neu-text-title) !important;
+  background: var(--neu-surface-hover) !important;
+}
+
+.cleanup-insight.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: 18px !important;
+  background: var(--neu-surface) !important;
+  border: var(--neu-border) !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+}
+
+.cleanup-insight-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cleanup-insight-head > span:first-child {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.cleanup-insight-head strong {
+  color: var(--neu-text-title);
+  font-size: 0.88rem;
+}
+
+.cleanup-insight-head small,
+.cleanup-insight-size small {
+  color: var(--neu-text-muted);
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cleanup-insight-size {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  max-width: 45%;
+  text-align: right;
+}
+
+.cleanup-insight-size small {
+  white-space: normal;
+}
+
+.cleanup-insight-size b {
+  color: var(--neu-signal-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cleanup-insight p {
+  margin: 0;
+  color: var(--neu-text-secondary);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.cleanup-insight .cleanup-insight-warning {
+  color: var(--neu-warning);
+}
+
+.cleanup-insight-command {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-sm);
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.7rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.cleanup-dialog-list {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  list-style: none;
+  border-radius: 12px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-sm);
+}
+
+.cleanup-dialog-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--neu-text-primary);
+  font-size: 0.8rem;
+}
+
+.cleanup-dialog-list b {
+  color: var(--neu-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 900px) {
+  .cleanup-toolbar-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cleanup-toolbar-actions {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+.cleanup-category.panel {
+  border-radius: 18px !important;
+  background: var(--neu-surface) !important;
+  border: var(--neu-border) !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+  transition: box-shadow 0.2s ease, border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.cleanup-category.panel:hover {
+  box-shadow: var(--neu-shadow-raised) !important;
+}
+
+.cleanup-category.selected {
+  border-color: var(--neu-accent) !important;
+  background: var(--neu-accent-soft) !important;
+}
+
+[data-theme="light"] .cleanup-category.selected small {
+  color: var(--neu-text-secondary);
+}
+
+.cleanup-dialog h3 {
+  color: var(--neu-text-title);
+}
+
+.cleanup-dialog p {
+  color: var(--neu-text-muted);
+}
+
+.cleanup-selection-summary strong {
+  color: var(--neu-text-title);
+}
+
+.cleanup-selection-summary small,
+.cleanup-category small,
+.cleanup-item small {
+  color: var(--neu-text-muted);
+}
+
+.cleanup-category-choice strong {
+  color: var(--neu-text-title);
+}
+
+.cleanup-category-size strong {
+  color: var(--neu-accent-text);
+}
+
+.cleanup-category-size small {
+  color: var(--neu-text-muted);
+}
+
+[data-theme="light"] .cleanup-category small,
+[data-theme="light"] .cleanup-group-head small,
+[data-theme="light"] .cleanup-insight-head small,
+[data-theme="light"] .cleanup-insight-size small,
+[data-theme="light"] .cleanup-insight p,
+[data-theme="light"] .cleanup-selection-summary small {
+  font-weight: 500;
+}
+
+.cleanup-secondary-btn {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+  color: var(--neu-text-secondary) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+}
+
+.cleanup-secondary-btn:hover:not(:disabled) {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-text-title) !important;
+}
+
+.cleanup-message {
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--neu-success) 12%, var(--neu-surface));
+  border: 1px solid color-mix(in srgb, var(--neu-success) 32%, var(--neu-divider));
+  color: var(--neu-text-primary);
+}
+
+.cleanup-message.error {
+  background: color-mix(in srgb, var(--neu-danger) 12%, var(--neu-surface));
+  border-color: color-mix(in srgb, var(--neu-danger) 36%, var(--neu-divider));
+  color: var(--neu-text-primary);
+}
+
+.cleanup-checkmark {
+  border: var(--neu-border-subtle);
+  border-radius: 5px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-xs);
+}
+
+/* O checkbox real fica oculto sobre a marca visual. Sem o label posicionado,
+   o input absoluto ancorava fora da área rolável e o foco do clique rolava o
+   shell (overflow: hidden), deslocando a janela inteira. */
+.cleanup-category-choice {
+  position: relative;
+}
+
+.cleanup-category-choice input {
+  top: 0;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.cleanup-category-choice input:checked + .cleanup-checkmark {
+  border-color: var(--neu-accent);
+  background: var(--neu-accent);
+  box-shadow: inset 0 0 0 3px var(--neu-surface);
+}
+
+.cleanup-category-choice input:focus-visible + .cleanup-checkmark {
+  outline: 2px solid var(--neu-accent);
+  outline-offset: 2px;
+}
+
+.cleanup-category-choice input:disabled + .cleanup-checkmark {
+  opacity: 0.4;
+}
+
+.cleanup-largest {
+  border-top-color: var(--neu-divider);
+}
+
+.cleanup-largest summary {
+  color: var(--neu-text-muted);
+}
+
+.cleanup-item strong {
+  color: var(--neu-text-primary);
+}
+
+.cleanup-item b {
+  color: var(--neu-text-secondary);
+}
+
+.cleanup-item .file {
+  background: var(--neu-signal-secondary);
+}
+
+.cleanup-item .folder {
+  background: var(--neu-accent);
+}
+
+.disk-toolbar-label {
+  color: var(--neu-text-muted);
+}
+
+/* Limpeza automática: faixa compacta fixa; a lista de categorias segue como
+   único rolador do módulo. */
+.auto-cleanup.panel {
+  /* .panel herda height: 100%; aqui a faixa só ocupa o próprio conteúdo. */
+  flex: 0 0 auto;
+  height: auto !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 10px 14px;
+  border-radius: 18px !important;
+  background: var(--neu-surface) !important;
+  border: var(--neu-border) !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+}
+
+.auto-cleanup-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.auto-cleanup-copy {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.auto-cleanup-copy small,
+.auto-cleanup-settings p,
+.auto-cleanup-category small {
+  color: var(--neu-text-muted);
+}
+
+.auto-cleanup-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.auto-cleanup-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--neu-divider);
+}
+
+.auto-cleanup-settings p {
+  margin: 0;
+  font-size: 0.8rem;
+  line-height: 1.5;
+}
+
+.auto-cleanup-intervals {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.auto-cleanup-chip {
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--neu-divider);
+  background: var(--neu-surface);
+  color: var(--neu-text-secondary);
+  box-shadow: var(--neu-shadow-raised-xs);
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.auto-cleanup-chip:hover:not(:disabled) {
+  background: var(--neu-surface-hover);
+  color: var(--neu-text-title);
+}
+
+.auto-cleanup-chip.is-active {
+  border-color: var(--neu-accent);
+  background: var(--neu-accent-soft);
+  color: var(--neu-text-title);
+  box-shadow: var(--neu-shadow-inset-sm);
+}
+
+.auto-cleanup-chip:focus-visible {
+  outline: 2px solid var(--neu-accent);
+  outline-offset: 2px;
+}
+
+.auto-cleanup-categories {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 8px 16px;
+}
+
+.auto-cleanup-category strong {
+  font-size: 0.8rem;
+}
+
+/* ==========================================================================
+   Tabelas e Listas de Processos (Soft UI Table)
+   ========================================================================== */
+
+.top-processes-panel,
+.activity-panel,
+.recent-panel {
+  background: var(--neu-surface) !important;
+  border-radius: 24px !important;
+  padding: 22px !important;
+  box-shadow: var(--neu-shadow-raised) !important;
+  border: var(--neu-border) !important;
+}
+
+.process-list,
+.recent-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.process-item,
+.recent-item,
+.cleanup-category-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  border: var(--neu-border-subtle);
+  transition: all 0.2s ease;
+}
+
+.process-item:hover,
+.recent-item:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--neu-shadow-raised-sm);
+}
+
+.process-rank {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-inset-xs);
+  display: grid;
+  place-items: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.process-name strong {
+  color: var(--neu-text-title);
+  font-size: 0.85rem;
+}
+
+.process-name small {
+  color: var(--neu-text-muted);
+  font-size: 0.68rem;
+}
+
+.process-mem {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--neu-text-primary);
+  margin-left: auto;
+}
+
+.btn-terminate-inline,
+.flyout-process-close {
+  width: 26px;
+  height: 26px;
+  border-radius: 50% !important;
+  border: 0 !important;
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+  color: var(--neu-danger) !important;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 0.75rem;
+}
+
+.btn-terminate-inline:hover,
+.flyout-process-close:hover {
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+  transform: scale(1.08);
+}
+
+.btn-terminate-inline:active,
+.flyout-process-close:active {
+  box-shadow: var(--neu-shadow-inset-xs) !important;
+  transform: scale(0.95);
+}
+

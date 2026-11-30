@@ -1,0 +1,1802 @@
+/* Pulse — theme-overlays: região 'theme-overlays' extraída de identity.css.
+   Parte contígua 2302–4100 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* ==========================================================================
+   Modais, Toasts e Skeletons
+   ========================================================================== */
+
+.dialog-box {
+  background: var(--neu-surface) !important;
+  border-radius: 24px !important;
+  box-shadow: var(--neu-shadow-raised-lg) !important;
+  border: var(--neu-border) !important;
+  padding: 28px !important;
+  color: var(--neu-text-primary);
+}
+
+.dialog-box h3 {
+  color: var(--neu-text-title);
+  font-size: 1.15rem;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.dialog-actions button {
+  padding: 8px 18px;
+  border-radius: 12px;
+  font-weight: 600;
+}
+
+.pulse-toast {
+  background: var(--neu-surface) !important;
+  border-radius: 999px !important;
+  box-shadow: var(--neu-shadow-raised-lg) !important;
+  border: var(--neu-border) !important;
+  padding: 10px 20px !important;
+  color: var(--neu-text-primary) !important;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+/* ══════════════════════════════════════════════════════════════════════════
+   Painel rápido — seções como cartões individuais
+   O flyout deixou de ser uma pilha de blocos colados: cada assunto (áudio,
+   cotas, periféricos, processos) tem superfície própria, respiro e hierarquia.
+   Sobrescreve as regras legadas de App.css sem editá-las (skin vence).
+   ══════════════════════════════════════════════════════════════════════════ */
+
+.tray-flyout-container {
+  gap: 10px !important;
+  overflow-y: auto !important;
+  scrollbar-width: none;
+}
+
+.flyout-section-title {
+  padding: 0 2px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--neu-divider);
+  color: var(--neu-text-muted);
+  font-size: 0.58rem;
+  letter-spacing: 0.1em;
+}
+
+.flyout-audio,
+.flyout-quotas,
+.flyout-processes,
+.flyout-peripherals {
+  background: var(--neu-surface-card);
+  border: var(--neu-border) !important;
+  border-radius: 16px !important;
+  padding: 12px 14px !important;
+  box-shadow: var(--neu-shadow-raised-xs);
+}
+
+.flyout-audio { border-top: var(--neu-border) !important; border-bottom: var(--neu-border) !important; }
+
+/* Áudio: uma coluna — em 420px, dois selects lado a lado truncam o nome do dispositivo */
+.flyout-audio-grid {
+  grid-template-columns: 1fr !important;
+  gap: 8px !important;
+}
+
+.flyout-audio-field > span {
+  color: var(--neu-text-muted);
+  font-size: 0.56rem;
+  letter-spacing: 0.08em;
+}
+
+.flyout-audio-field select {
+  height: 32px;
+  padding: 0 26px 0 10px;
+  border: var(--neu-border) !important;
+  border-radius: 10px;
+  background: var(--neu-surface-sunken) !important;
+  color: var(--neu-text-primary) !important;
+  font-size: 0.68rem;
+}
+
+.flyout-mixer { margin-top: 10px; gap: 6px; }
+
+.flyout-mixer-toggle {
+  min-height: 34px;
+  border-radius: 10px;
+  padding: 0 10px;
+  border: var(--neu-border);
+}
+
+.flyout-mixer-row {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--neu-surface-sunken);
+}
+
+.flyout-mixer-controls input[type="range"] { height: 20px; }
+
+/* Cotas: um provedor por linha — nome, plano, barra e percentual com espaço */
+.flyout-quota-grid {
+  grid-template-columns: 1fr !important;
+  gap: 8px !important;
+}
+
+.flyout-quota-mini-card {
+  padding: 10px 12px !important;
+  border: var(--neu-border) !important;
+  border-radius: 12px !important;
+  background: var(--neu-surface-sunken) !important;
+  gap: 6px !important;
+}
+
+.flyout-quota-empty {
+  padding: 14px 12px;
+  border-radius: 12px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-text-muted);
+  font-size: 0.64rem;
+  text-align: center;
+}
+
+/* Periféricos: cada dispositivo com área própria em vez de faixa espremida */
+.flyout-peripheral-strip {
+  gap: 8px !important;
+  flex-wrap: wrap;
+}
+
+.flyout-peripheral-chip {
+  flex: 1 1 46%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "kind pct"
+    "name pct";
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  padding: 8px 10px;
+  min-height: 48px;
+  border-radius: 12px;
+  background: var(--neu-surface-sunken);
+  border: var(--neu-border);
+  text-align: left;
+}
+
+.flyout-peripheral-chip .flyout-peripheral-kind {
+  grid-area: kind;
+  justify-self: start;
+}
+
+.flyout-peripheral-chip .flyout-peripheral-name {
+  grid-area: name;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.25;
+}
+
+.flyout-peripheral-chip .flyout-peripheral-pct {
+  grid-area: pct;
+  justify-self: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Processos: linha mais alta e legível */
+.flyout-process-list { gap: 6px !important; }
+
+/* O botão de encerrar tem sombra raised-xs (2+6): 4px de respiro no topo da
+   lista para o realce não morrer na borda do scroll. */
+.flyout-process-list { padding-top: 4px; }
+
+.flyout-process-list li {
+  padding: 7px 8px;
+  border-radius: 12px;
+  background: var(--neu-surface-sunken);
+}
+
+/* Tela de Boot */
+.boot-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 36px;
+  padding: 24px;
+  background: var(--neu-bg) !important;
+}
+
+.boot-overlay > button {
+  padding: 8px 16px;
+  border: var(--neu-border-subtle);
+  border-radius: 10px;
+  color: var(--neu-text-secondary);
+  background: transparent;
+}
+
+.pulse-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  color: var(--neu-text-primary);
+  text-align: center;
+}
+
+.pulse-loading .pulse-mark {
+  width: 96px;
+  height: 96px;
+}
+
+.pulse-loading strong {
+  font-size: 2.5rem;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+
+.pulse-loading p {
+  margin-top: 8px;
+  color: var(--neu-text-muted) !important;
+  font-size: 0.85rem;
+}
+
+.boot-caption {
+  color: var(--neu-signal-secondary);
+  font: 0.6rem "Cascadia Mono", Consolas, monospace;
+  letter-spacing: 0.2em;
+}
+
+.boot-author {
+  margin-top: -16px;
+  color: var(--neu-text-caption);
+  font: 0.52rem "Cascadia Mono", Consolas, monospace;
+  letter-spacing: 0.14em;
+}
+
+.pulse-mark-loading .pulse-mark-signal {
+  stroke-dasharray: 100;
+  animation: signal-trace 1.8s ease-in-out infinite;
+}
+
+.pulse-loading.minimal .pulse-mark {
+  width: 140px;
+  height: 140px;
+}
+
+.pulse-loading.compact {
+  flex-direction: row;
+  gap: 12px;
+  padding: 12px 0;
+  text-align: left;
+}
+
+.pulse-loading.compact .pulse-mark {
+  width: 30px;
+  height: 30px;
+}
+
+.pulse-loading.compact strong {
+  font-size: 0.8rem;
+  letter-spacing: 0;
+}
+
+.pulse-loading.compact p {
+  margin-top: 3px;
+  font-size: 0.7rem;
+}
+
+@keyframes signal-trace {
+  0% { stroke-dashoffset: 100; opacity: 0.4; }
+  55%, 100% { stroke-dashoffset: 0; opacity: 1; }
+}
+
+.pulse-loading strong {
+  color: var(--neu-text-title) !important;
+}
+
+/* Custom Scrollbars Neumórficas */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--neu-scroll-track);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--neu-scroll-thumb);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--neu-accent);
+}
+
+/* Responsividade */
+@media (max-width: 1050px) {
+  .app-shell { grid-template-columns: 228px minmax(0, 1fr); }
+  .focused-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nav-item {
+    width: calc(100% - 16px) !important;
+    margin: 6px 8px !important;
+    padding: 10px !important;
+    gap: 8px !important;
+    font-size: 0.8rem !important;
+  }
+}
+
+@media (max-width: 760px) {
+  .app-shell { grid-template-columns: 160px minmax(0, 1fr); }
+  .focused-grid { grid-template-columns: minmax(0, 1fr); }
+  .brand p, .intro { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Correções de integração — sombras, temas e tray sem overflow */
+
+:root,
+[data-theme="light"] {
+  --neu-accent-raised: 4px 4px 10px rgba(166, 180, 202, 0.48), -4px -4px 10px rgba(255, 255, 255, 0.88);
+  --neu-divider: rgba(166, 180, 202, 0.28);
+  --neu-shadow-focus: 0 0 0 3px rgba(217, 119, 6, 0.18);
+}
+
+[data-theme="dark"] {
+  --neu-accent-raised: 4px 4px 10px #0e1013, -4px -4px 10px #252a31;
+  --neu-divider: rgba(255, 255, 255, 0.08);
+  --neu-shadow-focus: 0 0 0 3px rgba(245, 158, 11, 0.2);
+}
+
+/* A sombra precisa de espaço físico no contêiner. O padding impede que a
+   primeira/última superfície seja cortada pela área rolável do shell. */
+.workspace {
+  overflow-y: auto;
+  overflow-x: clip;
+  /* Reserva de sombra: os cartões usam --neu-shadow-raised (8px de deslocamento
+     + 18px de blur = 26px). Com 10px a sombra morria reta na divisa com a
+     sidebar e no rodapé do scroll — o efeito de "card preso" que o produto
+     evita. Overflow-y auto força o outro eixo a clipar, então
+     overflow-clip-margin não se aplica aqui: a reserva é por padding. */
+  padding-inline: 26px;
+  padding-bottom: 28px;
+}
+
+.dashboard,
+.module-dashboard,
+.metric-grid,
+.focused-grid {
+  overflow: visible;
+}
+
+.metric-grid {
+  gap: 18px;
+  border: 0;
+  background: transparent;
+  isolation: isolate;
+}
+
+.metric-grid > .metric-card,
+.focused-grid > .focused-card {
+  position: relative;
+  z-index: 0;
+  overflow: visible;
+}
+
+.metric-grid > .metric-card:hover,
+.focused-grid > .focused-card:hover {
+  z-index: 2;
+}
+
+/* A grade de desempenho usa toda a largura em três colunas: CPU, RAM e GPU na
+   primeira linha; rede e armazenamento físico na segunda. O card de
+   armazenamento ocupa duas colunas quando não há métricas opcionais de GPU. */
+.focused-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-auto-rows: minmax(max-content, 1fr);
+  gap: 12px;
+}
+
+.focused-grid > .focused-card.span-2 {
+  grid-column: span 2;
+}
+
+/* O painel de filtros deve medir o próprio conteúdo; o flex: 1 global de
+   .panel é reservado para as áreas de visualização. */
+.disk-analyzer-container > .disk-toolbar.panel {
+  flex: 0 0 auto;
+  height: auto;
+  min-height: 0;
+}
+
+.disk-analyzer-container > .disk-workspace {
+  flex: 1 1 auto;
+  height: auto;
+}
+
+/* Conteúdo que ainda vinha com cores do tema legado. */
+[data-theme] .metric-card,
+[data-theme] .panel,
+[data-theme] .process-list li,
+[data-theme] .file-row {
+  color: var(--neu-text-primary);
+}
+
+[data-theme] .panel-title h3,
+[data-theme] .panel h3,
+[data-theme] .focused-card > p,
+[data-theme] .focused-card > small,
+[data-theme] .process-name,
+[data-theme] .process-name strong,
+[data-theme] .file-name,
+[data-theme] .quota-toolbar h3,
+[data-theme] .quota-provider-title strong,
+[data-theme] .quota-modal-header h3,
+[data-theme] .info-identity h3 {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .process-list li,
+[data-theme] .file-row,
+[data-theme] .info-details > div,
+[data-theme] .debug-stats,
+[data-theme] .debug-transparency,
+[data-theme] .debug-toolbar,
+[data-theme] .info-identity {
+  border-color: var(--neu-divider) !important;
+}
+
+[data-theme] .process-name small,
+[data-theme] .file-size,
+[data-theme] .file-date-label,
+[data-theme] .quota-toolbar p:not(.eyebrow),
+[data-theme] .quota-toolbar-actions > span,
+[data-theme] .quota-provider-heading small,
+[data-theme] .quota-meter-heading span,
+[data-theme] .quota-meter-value small,
+[data-theme] .quota-provider-footer,
+[data-theme] .quota-value-row small,
+[data-theme] .info-summary,
+[data-theme] .info-details dt,
+[data-theme] .info-local-note,
+[data-theme] .muted {
+  color: var(--neu-text-muted) !important;
+}
+
+[data-theme] .process-memory,
+[data-theme] .file-date-value,
+[data-theme] .file-actions button,
+[data-theme] .text-button,
+[data-theme] .quota-meter-value b,
+[data-theme] .quota-value-row strong,
+[data-theme] .info-details dd {
+  color: var(--neu-text-primary) !important;
+}
+
+[data-theme] .file-tools input,
+[data-theme] .file-tools select,
+[data-theme] .quota-toolbar button,
+[data-theme] .quota-page-empty button,
+[data-theme] .debug-actions button,
+[data-theme] .debug-filters input,
+[data-theme] .debug-filters select,
+[data-theme] .quota-key-form input,
+[data-theme] .quota-key-actions button,
+[data-theme] .quota-modal-close {
+  color: var(--neu-text-primary) !important;
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+}
+
+[data-theme] .file-category-tag,
+[data-theme] .scan-folder-chip,
+[data-theme] .quota-summary-panel,
+[data-theme] .quota-provider-card,
+[data-theme] .quota-page-empty,
+[data-theme] .quota-provider-empty,
+[data-theme] .quota-value-row > span,
+[data-theme] .quota-credit-summary,
+[data-theme] .quota-privacy-note,
+[data-theme] .debug-overview,
+[data-theme] .debug-events-panel,
+[data-theme] .info-card {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+  color: var(--neu-text-primary);
+}
+
+[data-theme] .quota-provider-card {
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+}
+
+[data-theme] .quota-track {
+  background: var(--neu-track-bg) !important;
+  box-shadow: var(--neu-track-inset);
+}
+
+[data-theme] .quota-icon-btn {
+  color: var(--neu-text-primary) !important;
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+  box-shadow: var(--neu-shadow-raised-sm);
+}
+
+[data-theme] .quota-history-btn {
+  color: var(--neu-text-primary) !important;
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+  box-shadow: var(--neu-shadow-raised-sm);
+}
+
+[data-theme] .quota-history-popover {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+  box-shadow: var(--neu-shadow-raised-sm);
+}
+
+[data-theme] .quota-history-popover-title,
+[data-theme] .quota-history-stats b,
+[data-theme] .quota-history-tooltip strong {
+  color: var(--neu-text-primary) !important;
+}
+
+[data-theme] .quota-history-popover-title span,
+[data-theme] .quota-history-stats span,
+[data-theme] .quota-history-tooltip span,
+[data-theme] .quota-history-empty,
+[data-theme] .quota-history-loading {
+  color: var(--neu-text-muted) !important;
+}
+
+[data-theme] .quota-history-tooltip {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+}
+
+[data-theme] .quota-history-stats {
+  border-top-color: var(--neu-divider) !important;
+}
+
+[data-theme] .quota-history-svg line:not(.quota-history-projection-line) {
+  stroke: var(--neu-divider);
+}
+
+[data-theme] .quota-history-tick {
+  fill: var(--neu-text-muted);
+}
+
+/* Ritmo de consumo, projeção até o reset e destaque de cota esgotada */
+.quota-reset-urgent {
+  color: var(--neu-danger) !important;
+  font-weight: 700 !important;
+  text-transform: uppercase;
+  letter-spacing: .05em;
+}
+
+.quota-exhausted-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--neu-danger) 42%, var(--neu-divider));
+  background: color-mix(in srgb, var(--neu-danger) 11%, var(--neu-surface-sunken));
+  color: var(--neu-danger);
+  font: 600 .64rem "Cascadia Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+}
+
+.quota-exhausted-icon {
+  flex: 0 0 auto;
+  font-size: .78rem;
+  line-height: 1;
+}
+
+.quota-meter-pace {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font: 500 .61rem "Cascadia Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--neu-text-secondary);
+  line-height: 1.3;
+}
+
+.quota-pace-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: var(--neu-text-muted);
+}
+
+.quota-meter-pace.is-ok .quota-pace-dot,
+.quota-history-pace.is-ok .quota-pace-dot {
+  background: var(--neu-success);
+}
+
+.quota-meter-pace.is-warning .quota-pace-dot,
+.quota-history-pace.is-warning .quota-pace-dot {
+  background: var(--neu-warning);
+}
+
+.quota-meter-pace.is-danger .quota-pace-dot,
+.quota-history-pace.is-danger .quota-pace-dot {
+  background: var(--neu-danger);
+}
+
+.quota-meter-pace .quota-pace-rate {
+  color: var(--neu-text-primary);
+  font-weight: 600;
+}
+
+.quota-meter-pace .quota-pace-sep {
+  color: var(--neu-text-muted);
+}
+
+.quota-meter-pace.is-ok .quota-pace-verdict {
+  color: var(--neu-success);
+}
+
+.quota-meter-pace.is-warning .quota-pace-verdict {
+  color: var(--neu-warning);
+}
+
+.quota-meter-pace.is-danger .quota-pace-verdict {
+  color: var(--neu-danger);
+  font-weight: 600;
+}
+
+.quota-meter-pace .quota-pace-trend {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--neu-divider);
+  background: var(--neu-surface-sunken);
+  font-size: .57rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.quota-meter-pace .quota-pace-trend.is-ok {
+  color: var(--neu-success);
+  border-color: color-mix(in srgb, var(--neu-success) 38%, var(--neu-divider));
+  background: color-mix(in srgb, var(--neu-success) 9%, var(--neu-surface-sunken));
+}
+
+.quota-meter-pace .quota-pace-trend.is-warning {
+  color: var(--neu-warning);
+  border-color: color-mix(in srgb, var(--neu-warning) 44%, var(--neu-divider));
+  background: color-mix(in srgb, var(--neu-warning) 10%, var(--neu-surface-sunken));
+}
+
+.quota-meter-pace .quota-pace-trend.is-danger {
+  color: var(--neu-danger);
+  border-color: color-mix(in srgb, var(--neu-danger) 48%, var(--neu-divider));
+  background: color-mix(in srgb, var(--neu-danger) 12%, var(--neu-surface-sunken));
+}
+
+.quota-matrix-pace {
+  display: inline-block;
+  font: 600 .56rem "Cascadia Mono", Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.25;
+}
+
+.quota-matrix-pace.is-ok {
+  color: var(--neu-success);
+}
+
+.quota-matrix-pace.is-warning {
+  color: var(--neu-warning);
+}
+
+.quota-matrix-pace.is-danger {
+  color: var(--neu-danger);
+}
+
+.quota-matrix-pace.is-exhausted-pill {
+  padding: 2px 5px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--neu-danger) 42%, var(--neu-divider));
+  background: color-mix(in srgb, var(--neu-danger) 12%, var(--neu-surface-sunken));
+}
+
+.quota-history-pace {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--neu-divider);
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-xs);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.quota-history-pace.is-ok {
+  border-color: color-mix(in srgb, var(--neu-success) 38%, var(--neu-divider));
+}
+
+.quota-history-pace.is-warning {
+  border-color: color-mix(in srgb, var(--neu-warning) 44%, var(--neu-divider));
+}
+
+.quota-history-pace.is-danger {
+  border-color: color-mix(in srgb, var(--neu-danger) 46%, var(--neu-divider));
+  background: color-mix(in srgb, var(--neu-danger) 9%, var(--neu-surface-sunken));
+}
+
+.quota-history-pace-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: .64rem;
+}
+
+.quota-history-pace-head strong {
+  color: var(--neu-text-title);
+  font-weight: 700;
+}
+
+.quota-history-pace.is-danger .quota-history-pace-head strong {
+  color: var(--neu-danger);
+}
+
+.quota-history-pace.is-warning .quota-history-pace-head strong {
+  color: var(--neu-warning);
+}
+
+.quota-history-pace.is-ok .quota-history-pace-head strong {
+  color: var(--neu-success);
+}
+
+.quota-history-pace-head span {
+  margin-left: auto;
+  color: var(--neu-text-primary);
+  font: 700 .62rem "Cascadia Mono", Consolas, monospace;
+}
+
+.quota-history-pace-detail {
+  margin: 0;
+  color: var(--neu-text-secondary);
+  font: 500 .59rem "Cascadia Mono", Consolas, monospace;
+  line-height: 1.4;
+}
+
+.quota-history-pace-recent {
+  margin: 0;
+  color: var(--neu-text-muted);
+  font: 500 .56rem "Cascadia Mono", Consolas, monospace;
+  line-height: 1.35;
+}
+
+.quota-history-pace-recent.is-danger {
+  color: var(--neu-danger);
+  font-weight: 600;
+}
+
+[data-theme] .quota-history-btn:hover {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .quota-icon-btn.is-danger {
+  color: var(--neu-danger) !important;
+  border-color: color-mix(in srgb, var(--neu-danger) 42%, var(--neu-divider)) !important;
+}
+
+[data-theme] .quota-drag-handle {
+  color: var(--neu-text-muted);
+}
+
+[data-theme] .quota-toolbar button:hover,
+[data-theme] .quota-page-empty button:hover,
+[data-theme] .quota-key-actions button:hover,
+[data-theme] .quota-card-setup-btn:hover,
+[data-theme] .quota-icon-btn:hover {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .quota-icon-btn.is-danger:hover {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-danger) !important;
+  color: var(--neu-danger) !important;
+}
+
+[data-theme] .quota-key-actions button.is-danger:hover {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-danger) !important;
+  color: var(--neu-danger) !important;
+}
+
+[data-theme] .quota-provider-empty p,
+[data-theme] .quota-meter.is-unavailable p,
+[data-theme] .quota-page-empty p,
+[data-theme] .quota-privacy-note,
+[data-theme] .debug-control-copy p,
+[data-theme] .debug-event-main p,
+[data-theme] .debug-empty span {
+  color: var(--neu-text-secondary) !important;
+}
+
+/* O módulo Debug ainda carregava a paleta escura fixa do App.css. */
+[data-theme] .debug-summary,
+[data-theme] .debug-stat,
+[data-theme] .debug-transparency > div,
+[data-theme] .debug-event {
+  border-color: var(--neu-divider) !important;
+}
+
+[data-theme] .debug-filters,
+[data-theme] .debug-event-list {
+  background: var(--neu-surface-sunken) !important;
+}
+
+[data-theme] .debug-filters {
+  border-bottom-color: var(--neu-divider) !important;
+}
+
+[data-theme] .debug-event:hover {
+  background: var(--neu-surface-hover) !important;
+}
+
+[data-theme] .debug-event.is-grouped {
+  background: color-mix(in srgb, var(--neu-signal-secondary) 8%, transparent);
+}
+
+[data-theme] .debug-stat strong,
+[data-theme] .debug-event-heading strong,
+[data-theme] .debug-empty strong {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .debug-stat span,
+[data-theme] .debug-stat small,
+[data-theme] .debug-transparency span,
+[data-theme] .debug-event-heading code,
+[data-theme] .debug-event-meta,
+[data-theme] .debug-group-item-meta,
+[data-theme] .debug-group-summary,
+[data-theme] .debug-live-indicator {
+  color: var(--neu-text-muted) !important;
+}
+
+[data-theme] .debug-transparency strong,
+[data-theme] .debug-group-item p {
+  color: var(--neu-text-secondary) !important;
+}
+
+[data-theme] .debug-group-item {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+}
+
+[data-theme] .debug-group-item-meta strong,
+[data-theme] .debug-duration {
+  color: var(--neu-signal-secondary) !important;
+}
+
+[data-theme] .debug-group-count {
+  color: var(--neu-signal-secondary) !important;
+  background: color-mix(in srgb, var(--neu-signal-secondary) 12%, transparent);
+  border-color: color-mix(in srgb, var(--neu-signal-secondary) 32%, transparent) !important;
+}
+
+[data-theme] .debug-outcome {
+  color: var(--neu-success) !important;
+  background: color-mix(in srgb, var(--neu-success) 12%, transparent);
+  border-color: color-mix(in srgb, var(--neu-success) 32%, transparent) !important;
+}
+
+[data-theme] .debug-outcome.is-error {
+  color: var(--neu-danger) !important;
+  background: color-mix(in srgb, var(--neu-danger) 12%, transparent);
+  border-color: color-mix(in srgb, var(--neu-danger) 32%, transparent) !important;
+}
+
+[data-theme] .debug-event-marker {
+  background: var(--neu-signal-secondary) !important;
+}
+
+[data-theme] .debug-event.is-error .debug-event-marker {
+  background: var(--neu-danger) !important;
+}
+
+[data-theme] .debug-live-indicator span {
+  background: var(--neu-text-muted) !important;
+}
+
+[data-theme] .debug-live-indicator.is-active {
+  color: var(--neu-success) !important;
+}
+
+[data-theme] .debug-live-indicator.is-active span {
+  background: var(--neu-success) !important;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--neu-success) 14%, transparent) !important;
+}
+
+/* O botão de tema do flyout não pode depender do estilo padrão do WebView. */
+.flyout-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.flyout-theme-toggle {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0 !important;
+  border: var(--neu-border) !important;
+  border-radius: 50% !important;
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+  color: var(--neu-accent-text) !important;
+  cursor: pointer;
+}
+
+.flyout-theme-toggle .theme-toggle-icon {
+  width: 20px;
+  height: 20px;
+  stroke-width: 2;
+}
+
+.flyout-theme-toggle:hover {
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+  transform: translateY(-1px);
+}
+
+.flyout-theme-toggle:active {
+  box-shadow: var(--neu-shadow-inset-xs) !important;
+  transform: translateY(1px);
+}
+
+/* O flyout tem conteúdo fixo e compacto: nenhum descendente deve criar um
+   segundo scroll ou fazer o painel aparecer pela metade. */
+html:has(.tray-flyout-container),
+body:has(.tray-flyout-container),
+#root:has(.tray-flyout-container) {
+  width: 100%;
+  height: 100%;
+  overflow: hidden !important;
+  /* O painel tem cantos de 20px sobre uma janela retangular: se o documento
+     usar uma cor diferente da superfície, cada canto vira um quadradinho com
+     "fundo". Igualando à superfície do painel, o arredondamento desaparece. */
+  background: var(--neu-surface) !important;
+}
+
+.tray-flyout-container {
+  width: 100%;
+  max-width: 100%;
+  height: 100%;
+  max-height: none;
+  min-height: 0;
+  padding: 12px 14px !important;
+  gap: 7px !important;
+  overflow: hidden !important;
+  scrollbar-width: none !important;
+}
+
+.tray-flyout-container * {
+  scrollbar-width: none !important;
+}
+
+.tray-flyout-container::-webkit-scrollbar,
+.tray-flyout-container *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.tray-flyout-container .flyout-brand-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.tray-flyout-container .flyout-loading-tag {
+  display: inline-flex;
+  align-items: center;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.52rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--neu-accent-soft);
+  color: var(--neu-accent-text);
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  animation: pulse-badge-fade 1.5s ease-in-out infinite alternate;
+}
+
+.tray-flyout-container .flyout-skeleton-value {
+  display: inline-block;
+  width: 44px;
+  height: 13px;
+  border-radius: 4px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-xs);
+  position: relative;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.tray-flyout-container .flyout-skeleton-value::after,
+.tray-flyout-container .flyout-skeleton-box::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+  animation: flyout-skeleton-sweep 1.5s ease-in-out infinite;
+  transform: translateX(-100%);
+}
+
+[data-theme="light"] .tray-flyout-container .flyout-skeleton-value::after,
+[data-theme="light"] .tray-flyout-container .flyout-skeleton-box::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent);
+}
+
+.tray-flyout-container .flyout-header {
+  min-height: 42px;
+}
+
+.tray-flyout-container .flyout-brand {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.tray-flyout-container .flyout-brand > div {
+  min-width: 0;
+}
+
+.tray-flyout-container .flyout-metrics {
+  gap: 7px;
+}
+
+.tray-flyout-container .flyout-metric-card {
+  min-width: 0;
+  padding: 7px 10px !important;
+}
+
+.tray-flyout-container .flyout-audio {
+  padding: 5px 0;
+}
+
+.tray-flyout-container .flyout-audio-field select {
+  min-width: 0;
+  height: 25px;
+  padding: 3px 18px 3px 7px !important;
+}
+
+.tray-flyout-container .flyout-peripherals {
+  padding: 1px 0;
+}
+
+.tray-flyout-container .flyout-quotas {
+  padding: 1px 0;
+}
+
+.tray-flyout-container .flyout-processes {
+  min-height: 0;
+  overflow: hidden !important;
+}
+
+.tray-flyout-container .flyout-process-list {
+  min-height: 0;
+  overflow: hidden !important;
+}
+
+.tray-flyout-container .flyout-process-list li {
+  min-height: 27px;
+  height: 27px;
+  padding: 3px 8px !important;
+}
+
+.tray-flyout-container .flyout-actions {
+  margin-top: 0;
+  padding-top: 4px;
+}
+
+@media (max-width: 1050px) {
+  .focused-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    height: auto;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 760px) {
+  .focused-grid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: max-content;
+    height: auto;
+  }
+
+  .focused-grid > .focused-card.span-2 {
+    grid-column: auto;
+  }
+}
+
+/* As pastas monitoradas são chips compactos. O FileIcon é um SVG inline e
+   precisa de dimensões explícitas para não assumir o tamanho padrão do SVG. */
+.scan-folders-list {
+  align-items: flex-start;
+}
+
+.scan-folder-chip {
+  align-self: flex-start;
+  min-width: 0;
+  min-height: 34px;
+  box-sizing: border-box;
+}
+
+.scan-folder-chip .file-symbol {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+}
+
+.scan-folder-chip .folder-name {
+  min-width: 0;
+}
+
+/* Integração final dos temas nas superfícies que ainda vinham do skin escuro
+   legado. Mantém o mesmo contraste e hierarquia no claro e no escuro. */
+[data-theme] .focused-card,
+[data-theme] .hw-gauge-card,
+[data-theme] .process-list li,
+[data-theme] .flyout-process-list li,
+[data-theme] .flyout-metric-card,
+[data-theme] .flyout-quota-mini-card {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+  color: var(--neu-text-primary);
+}
+
+[data-theme] .hw-gauge-card {
+  box-shadow: var(--neu-shadow-inset-sm);
+}
+
+[data-theme] .hw-gauge-label,
+[data-theme] .hw-gauge-status,
+[data-theme] .flyout-section-title,
+[data-theme] .flyout-process-name small,
+[data-theme] .flyout-audio-field > span,
+[data-theme] .flyout-quota-info small {
+  color: var(--neu-text-muted) !important;
+}
+
+[data-theme] .hw-gauge-value,
+[data-theme] .flyout-metric-head strong,
+[data-theme] .flyout-process-name strong,
+[data-theme] .flyout-quota-info strong {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .flyout-process-list {
+  gap: 6px;
+}
+
+[data-theme] .flyout-process-list li {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(78px, auto) 28px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 38px;
+  height: 38px;
+  padding: 5px 8px !important;
+  border-radius: 10px !important;
+  box-sizing: border-box;
+}
+
+[data-theme] .flyout-process-list li > * {
+  min-width: 0;
+}
+
+[data-theme] .flyout-process-rank {
+  color: var(--neu-accent-text) !important;
+  font-weight: 700;
+  text-align: left;
+}
+
+[data-theme] .flyout-process-name {
+  min-width: 0;
+  line-height: 1.1;
+}
+
+[data-theme] .flyout-process-name strong,
+[data-theme] .flyout-process-name small {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[data-theme] .flyout-process-mem {
+  min-width: 78px;
+  color: var(--neu-signal-secondary) !important;
+  font-weight: 700;
+  text-align: right;
+  white-space: nowrap;
+}
+
+[data-theme] .flyout-process-close {
+  width: 26px;
+  height: 26px;
+  padding: 0 !important;
+  border: var(--neu-border) !important;
+  background: var(--neu-surface) !important;
+  color: var(--neu-danger) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+}
+
+[data-theme] .flyout-process-list li.flyout-process-skeleton {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(78px, auto) 28px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 38px;
+  height: 38px;
+  padding: 5px 8px !important;
+  border-radius: 10px !important;
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+  border: var(--neu-border) !important;
+  box-sizing: border-box;
+}
+
+[data-theme] .flyout-skeleton-box {
+  display: block;
+  border-radius: 4px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-xs);
+  position: relative;
+  overflow: hidden;
+}
+
+[data-theme] .flyout-skeleton-box.rank {
+  width: 18px;
+  height: 14px;
+}
+
+[data-theme] .flyout-skeleton-details {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+[data-theme] .flyout-skeleton-box.title {
+  width: 65%;
+  height: 12px;
+}
+
+[data-theme] .flyout-skeleton-box.sub {
+  width: 40%;
+  height: 9px;
+}
+
+[data-theme] .flyout-skeleton-box.mem {
+  width: 50px;
+  height: 12px;
+  justify-self: end;
+}
+
+[data-theme] .flyout-process-list li.flyout-process-empty,
+[data-theme] .flyout-process-list li.muted {
+  display: flex !important;
+  grid-column: 1 / -1 !important;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: 48px;
+  text-align: center;
+  color: var(--neu-text-muted) !important;
+  font-size: 0.74rem;
+  letter-spacing: 0.02em;
+}
+
+[data-theme] .flyout-audio-field select {
+  border-color: var(--neu-divider) !important;
+  background: var(--neu-surface) !important;
+  color: var(--neu-text-primary) !important;
+}
+
+[data-theme] .flyout-audio-unavailable,
+[data-theme] .flyout-audio-status,
+[data-theme] .flyout-quota-empty {
+  color: var(--neu-text-secondary) !important;
+}
+
+[data-theme] .flyout-mixer-toggle {
+  background: var(--neu-surface) !important;
+  border: var(--neu-border) !important;
+  border-radius: 8px !important;
+  color: var(--neu-text-muted) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+}
+
+[data-theme] .flyout-mixer-toggle:hover {
+  color: var(--neu-text-primary) !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+}
+
+[data-theme] .flyout-mixer-name {
+  color: var(--neu-text-primary) !important;
+}
+
+[data-theme] .flyout-mixer-icon {
+  background: var(--neu-surface) !important;
+  border: var(--neu-border-subtle) !important;
+  border-radius: 7px !important;
+  box-shadow: var(--neu-shadow-inset-xs) !important;
+}
+
+[data-theme] .flyout-mixer-icon svg {
+  color: var(--neu-text-muted) !important;
+}
+
+[data-theme] .flyout-mixer-pct {
+  color: var(--neu-signal-secondary) !important;
+}
+
+[data-theme] .flyout-mixer-master {
+  border-bottom-color: var(--neu-divider) !important;
+}
+
+[data-theme] .flyout-mixer-mute {
+  background: var(--neu-surface) !important;
+  border: var(--neu-border) !important;
+  border-radius: 50% !important;
+  color: var(--neu-signal-secondary) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+}
+
+[data-theme] .flyout-mixer-mute[aria-pressed="true"] {
+  color: var(--neu-danger) !important;
+}
+
+[data-theme] .flyout-mixer-controls input[type="range"] {
+  accent-color: var(--neu-accent) !important;
+}
+
+[data-theme] .flyout-mixer-refresh {
+  background: var(--neu-surface) !important;
+  border: var(--neu-border) !important;
+  border-radius: 8px !important;
+  color: var(--neu-text-muted) !important;
+}
+
+.flyout-audio-legacy {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+[data-theme] .flyout-audio-legacy .flyout-mixer-toggle {
+  width: 100%;
+  min-height: 34px;
+  font-size: 0.72rem;
+  letter-spacing: 0.02em;
+}
+
+/* Portas & Projetos Dev no Painel Rápido do Tray */
+.flyout-dev-ports {
+  display: grid;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.flyout-dev-ports-toggle small.is-active {
+  color: var(--neu-accent-text) !important;
+  font-weight: 700;
+  opacity: 1;
+}
+
+.flyout-dev-ports-body {
+  display: grid;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.flyout-dev-ports-list {
+  list-style: none;
+  margin: 0;
+  padding: 2px;
+  display: grid;
+  gap: 5px;
+  max-height: 148px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.flyout-mixer-list {
+  max-height: 148px;
+}
+
+.flyout-port-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-shadow-raised-xs);
+  min-width: 0;
+}
+
+.flyout-port-badge {
+  padding: 3px 7px;
+  border-radius: 7px;
+  border: var(--neu-border-subtle);
+  background: var(--neu-accent-soft);
+  color: var(--neu-accent-text);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.62rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.flyout-port-badge:hover {
+  background: var(--neu-accent);
+  color: var(--neu-on-accent);
+  transform: translateY(-1px);
+}
+
+.flyout-port-identity {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.flyout-port-identity strong,
+.flyout-port-identity small {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.flyout-port-identity strong {
+  font-size: 0.64rem;
+  font-weight: 600;
+  color: var(--neu-text-title);
+}
+
+.flyout-port-identity small {
+  font-size: 0.54rem;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  color: var(--neu-text-muted);
+}
+
+.flyout-port-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.flyout-port-action-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  color: var(--neu-text-secondary);
+  font-size: 0.66rem;
+  cursor: pointer;
+  transition: transform 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.flyout-port-action-btn:hover {
+  color: var(--neu-accent-text);
+  box-shadow: var(--neu-shadow-raised-sm);
+  transform: scale(1.06);
+}
+
+.flyout-port-action-btn:active {
+  box-shadow: var(--neu-shadow-inset-xs);
+  transform: scale(0.95);
+}
+
+.flyout-port-action-btn.is-copied {
+  color: var(--neu-success);
+}
+
+/* Armazenamento: todos os subpainéis precisam acompanhar o tema do painel
+   externo. Os blocos do treemap continuam usando as cores de profundidade
+   definidas inline, pois elas carregam informação da visualização. */
+[data-theme] .disk-capacity-summary,
+[data-theme] .disk-cache-status,
+[data-theme] .disk-tree-section,
+[data-theme] .disk-treemap-section,
+[data-theme] .disk-panel-loading,
+[data-theme] .treemap-tooltip,
+[data-theme] .treemap-legend {
+  background: var(--neu-surface-sunken) !important;
+  border-color: var(--neu-divider) !important;
+  color: var(--neu-text-primary);
+}
+
+[data-theme] .disk-capacity-summary-head strong,
+[data-theme] .disk-capacity-kicker,
+[data-theme] .disk-capacity-summary-foot,
+[data-theme] .disk-capacity-health,
+[data-theme] .disk-toolbar-label,
+[data-theme] .disk-progress-info,
+[data-theme] .disk-progress-path,
+[data-theme] .tree-nav-label,
+[data-theme] .disk-tree-header,
+[data-theme] .tree-col-header,
+[data-theme] .treemap-label-prefix,
+[data-theme] .legend-label,
+[data-theme] .legend-text {
+  color: var(--neu-text-muted) !important;
+}
+
+[data-theme] .disk-cache-status > span:first-child,
+[data-theme] .disk-cache-status strong,
+[data-theme] .disk-capacity-summary-foot span:first-child,
+[data-theme] .tree-file-rank,
+[data-theme] .file-rank-badge {
+  color: var(--neu-accent-text) !important;
+}
+
+[data-theme] .disk-view-btn,
+[data-theme] .view-mode-btn,
+[data-theme] .type-filter-btn,
+[data-theme] .tree-action-btn {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+  color: var(--neu-text-secondary) !important;
+}
+
+[data-theme] .disk-view-btn:hover,
+[data-theme] .view-mode-btn:hover,
+[data-theme] .type-filter-btn:hover,
+[data-theme] .tree-action-btn:hover {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .disk-view-btn.active,
+[data-theme] .view-mode-btn.active,
+[data-theme] .type-filter-btn.active {
+  background: var(--neu-surface-active) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-accent-text) !important;
+}
+
+[data-theme] .disk-subtoolbar-row,
+[data-theme] .disk-progress-bar-container,
+[data-theme] .treemap-header {
+  border-color: var(--neu-divider) !important;
+}
+
+[data-theme] .tree-nav-bar,
+[data-theme] .disk-tree-header,
+[data-theme] .treemap-header {
+  background: var(--neu-surface) !important;
+}
+
+[data-theme] .tree-row {
+  border-color: var(--neu-divider) !important;
+  border-left-color: transparent !important;
+  color: var(--neu-text-primary);
+}
+
+[data-theme] .tree-row:hover {
+  background: var(--neu-surface-hover) !important;
+}
+
+[data-theme] .tree-row.selected {
+  background: var(--neu-surface-active) !important;
+  border-left-color: var(--neu-accent) !important;
+}
+
+[data-theme] .tree-name-text,
+[data-theme] .tree-cell-size,
+[data-theme] .tree-cell-count,
+[data-theme] .tree-cell-date,
+[data-theme] .tree-percent-text,
+[data-theme] .breadcrumb-btn,
+[data-theme] .disk-panel-loading,
+[data-theme] .disk-empty-state {
+  color: var(--neu-text-primary) !important;
+}
+
+[data-theme] .tree-chevron-btn,
+[data-theme] .tree-nav-label,
+[data-theme] .breadcrumb-sep,
+[data-theme] .disk-panel-loading div > span,
+[data-theme] .disk-empty-state p,
+[data-theme] .treemap-tooltip-path,
+[data-theme] .treemap-tooltip-stats,
+[data-theme] .treemap-label-size {
+  color: var(--neu-text-muted) !important;
+}
+
+[data-theme] .breadcrumb-btn:hover {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .breadcrumb-btn.current,
+[data-theme] .disk-empty-state strong {
+  color: var(--neu-accent-text) !important;
+}
+
+/* Blocos do treemap são escuros nos dois temas: rótulo igual em ambos. */
+[data-theme] .treemap-label-name {
+  color: var(--viz-label) !important;
+}
+
+[data-theme] .treemap-label-size {
+  color: var(--viz-label-muted) !important;
+  font-weight: 600;
+}
+
+[data-theme] .treemap-canvas {
+  background: var(--neu-surface-sunken) !important;
+}
+
+[data-theme] .treemap-tooltip-title,
+[data-theme] .treemap-tooltip-stats strong,
+[data-theme] .disk-empty-state h3,
+[data-theme] .disk-panel-loading strong {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .disk-panel-loading-mark {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+  color: var(--neu-accent-text) !important;
+}
+
+[data-theme] .disk-panel-loading-line,
+[data-theme] .tree-percent-bar-bg {
+  background: var(--neu-track-bg) !important;
+}
+
+[data-theme] .disk-error-banner {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-danger) !important;
+  color: var(--neu-text-primary) !important;
+}
+
+[data-theme] .disk-error-banner button {
+  color: var(--neu-text-primary) !important;
+}
+
+/* Cotas de IA no Tray Flyout — Contraste e temas claro/escuro */
+[data-theme] .flyout-quota-mini-card {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+}
+
+[data-theme] .flyout-quota-brand strong {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .flyout-quota-plan {
+  color: var(--neu-text-secondary) !important;
+  background: color-mix(in srgb, var(--neu-text-secondary) 12%, transparent) !important;
+}
+
+.flyout-quota-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.flyout-quota-alert {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.54rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  padding: 1px 5px;
+  border-radius: 6px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.flyout-quota-alert.is-danger {
+  color: var(--neu-danger);
+  background: color-mix(in srgb, var(--neu-danger) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--neu-danger) 32%, transparent);
+}
+
+.flyout-quota-alert.is-warning {
+  color: var(--neu-warning);
+  background: color-mix(in srgb, var(--neu-warning) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--neu-warning) 32%, transparent);
+}
+
+[data-theme] .flyout-quota-window-label {
+  color: var(--neu-text-secondary) !important;
+  font-weight: 700 !important;
+}
+
+/* Barras de progresso das cotas */
+[data-theme] .flyout-quota-bar {
+  background: var(--neu-track-bg) !important;
+  border-color: var(--neu-line-strong) !important;
+}
+
+[data-theme] .flyout-quota-bar i {
+  background: var(--neu-accent) !important;
+}
+
+[data-theme] .flyout-quota-bar i.is-warning {
+  background: var(--neu-warning) !important;
+}
+
+[data-theme] .flyout-quota-bar i.is-critical {
+  background: var(--neu-danger) !important;
+}
+
+/* Porcentagens: máxima legibilidade e alto contraste em ambos os temas */
+[data-theme] .flyout-quota-value,
+[data-theme] .flyout-quota-progress span {
+  color: var(--neu-text-title) !important;
+  font-weight: 800 !important;
+  text-shadow: none !important;
+}
+
+/* Saldos OpenRouter no flyout */
+[data-theme] .flyout-quota-usd span {
+  color: var(--neu-text-secondary) !important;
+}
+
+[data-theme] .flyout-quota-usd strong {
+  color: var(--neu-success) !important;
+  font-weight: 800 !important;
+}
+
+[data-theme] .flyout-quota-offline {
+  color: var(--neu-text-muted) !important;
+}
+
