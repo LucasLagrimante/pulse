@@ -1,0 +1,405 @@
+/* Pulse — theme-forms: região 'theme-forms' extraída de identity.css.
+   Parte contígua 4370–4771 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* ==========================================================================
+   Modais, Formulários e Diálogos Universais (Conformidade Temática)
+   ========================================================================== */
+
+[data-theme] .modal-backdrop {
+  background: rgba(0, 0, 0, 0.52) !important;
+  backdrop-filter: blur(4px);
+}
+
+[data-theme] .modal-card {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  box-shadow: var(--neu-shadow-raised-lg) !important;
+  color: var(--neu-text-primary) !important;
+  border-radius: 12px;
+}
+
+[data-theme] .modal-card h3 {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .modal-desc {
+  color: var(--neu-text-secondary) !important;
+}
+
+[data-theme] .modal-actions button {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  color: var(--neu-text-primary) !important;
+  box-shadow: var(--neu-shadow-raised-xs);
+  border-radius: 6px;
+}
+
+[data-theme] .modal-actions button:hover {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-text-title) !important;
+  box-shadow: var(--neu-shadow-raised-sm);
+}
+
+[data-theme] .modal-actions button.button-primary {
+  background: var(--neu-accent) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-on-accent) !important;
+}
+
+[data-theme] .modal-actions button.button-primary:hover {
+  background: var(--neu-accent-hover) !important;
+}
+
+[data-theme] .modal-actions button.button-danger {
+  background: color-mix(in srgb, var(--neu-danger) 15%, var(--neu-surface)) !important;
+  border-color: color-mix(in srgb, var(--neu-danger) 40%, var(--neu-divider)) !important;
+  color: var(--neu-danger) !important;
+}
+
+/* Modal de chaves de cota (OpenRouter e outros provedores) */
+[data-theme] .quota-modal-overlay {
+  background: rgba(0, 0, 0, 0.52) !important;
+}
+
+[data-theme] .quota-modal-card {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  box-shadow: var(--neu-shadow-raised-lg) !important;
+  color: var(--neu-text-primary) !important;
+}
+
+/* Modal de Análise de Disco com IA CLI */
+[data-theme] .disk-ai-modal-card {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  box-shadow: var(--neu-shadow-raised-lg) !important;
+  color: var(--neu-text-primary) !important;
+}
+
+/* Botões do rodapé e do card de plano/parecer (fora de `.modal-actions`) */
+[data-theme] .disk-ai-modal-card .button-primary,
+[data-theme] .disk-ai-modal-card .button-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--neu-divider) !important;
+  border-radius: 9px;
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-raised-xs);
+  color: var(--neu-text-primary) !important;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .68rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+[data-theme] .disk-ai-modal-card .button-secondary:hover:not(:disabled) {
+  border-color: var(--neu-accent) !important;
+  background: var(--neu-surface-hover) !important;
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .disk-ai-modal-card .button-primary {
+  border-color: var(--neu-accent) !important;
+  background: var(--neu-accent) !important;
+  color: var(--neu-on-accent) !important;
+}
+
+[data-theme] .disk-ai-modal-card .button-primary:hover:not(:disabled) {
+  border-color: var(--neu-accent-hover) !important;
+  background: var(--neu-accent-hover) !important;
+}
+
+[data-theme] .disk-ai-modal-card .button-primary:disabled,
+[data-theme] .disk-ai-modal-card .button-secondary:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+[data-theme] .disk-ai-modal-header,
+[data-theme] .disk-ai-modal-footer {
+  background: var(--neu-surface-sunken) !important;
+  border-color: var(--neu-divider) !important;
+}
+
+[data-theme] .disk-ai-providers-grid {
+  background: var(--neu-surface) !important;
+  border-bottom: 1px solid var(--neu-divider) !important;
+}
+
+[data-theme] .disk-ai-provider-card {
+  background: var(--neu-surface-sunken) !important;
+  border: 1px solid var(--neu-divider) !important;
+}
+
+[data-theme] .disk-ai-provider-card:hover {
+  border-color: var(--neu-accent) !important;
+  background: var(--neu-surface-hover) !important;
+}
+
+[data-theme] .disk-ai-provider-card.selected {
+  border-color: var(--neu-accent) !important;
+  background: var(--neu-surface) !important;
+  outline: 1px solid var(--neu-accent) !important;
+}
+
+[data-theme] .summary-stat-card,
+[data-theme] .details-col,
+[data-theme] .disk-ai-prompt-preview,
+[data-theme] .disk-ai-command-box {
+  background: var(--neu-surface-sunken) !important;
+  border: 1px solid var(--neu-divider) !important;
+}
+
+[data-theme] .disk-ai-prompt-input {
+  background: var(--neu-surface-sunken) !important;
+  border: 1px solid var(--neu-accent) !important;
+  color: var(--neu-text-primary) !important;
+}
+
+[data-theme] .quota-modal-header {
+  border-bottom: 1px solid var(--neu-divider) !important;
+}
+
+[data-theme] .quota-modal-header h3 {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .quota-modal-close {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  color: var(--neu-text-muted) !important;
+}
+
+[data-theme] .quota-modal-close:hover {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .quota-modal-body > p {
+  color: var(--neu-text-secondary) !important;
+}
+
+[data-theme] .quota-modal-body strong {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .quota-key-form label span {
+  color: var(--neu-text-muted) !important;
+}
+
+[data-theme] .quota-key-form input {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  color: var(--neu-text-primary) !important;
+  border-radius: 6px;
+}
+
+[data-theme] .quota-key-form input:focus {
+  outline: 2px solid var(--neu-accent) !important;
+  border-color: var(--neu-accent) !important;
+}
+
+[data-theme] .quota-key-actions button {
+  background: var(--neu-accent) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-on-accent) !important;
+  border-radius: 6px;
+}
+
+[data-theme] .quota-key-actions button:hover {
+  background: var(--neu-accent-hover) !important;
+}
+
+[data-theme] .quota-key-actions button.is-secondary {
+  background: var(--neu-surface) !important;
+  border-color: var(--neu-divider) !important;
+  color: var(--neu-text-primary) !important;
+}
+
+[data-theme] .quota-key-actions button.is-secondary:hover {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .quota-key-actions button.is-danger {
+  background: color-mix(in srgb, var(--neu-danger) 12%, var(--neu-surface)) !important;
+  border-color: color-mix(in srgb, var(--neu-danger) 35%, var(--neu-divider)) !important;
+  color: var(--neu-danger) !important;
+}
+
+/* Painel de escopo de pastas de escaneamento em Armazenamento */
+[data-theme] .scan-folders-panel {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  color: var(--neu-text-primary);
+}
+
+[data-theme] .add-folder-input {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  color: var(--neu-text-primary) !important;
+  border-radius: 6px;
+}
+
+[data-theme] .add-folder-input:focus {
+  outline: 2px solid var(--neu-accent) !important;
+  border-color: var(--neu-accent) !important;
+}
+
+[data-theme] .add-folder-btn {
+  background: var(--neu-surface) !important;
+  border: 1px solid var(--neu-divider) !important;
+  color: var(--neu-text-primary) !important;
+  border-radius: 6px;
+  box-shadow: var(--neu-shadow-raised-xs);
+}
+
+[data-theme] .add-folder-btn:hover {
+  background: var(--neu-surface-hover) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-text-title) !important;
+}
+
+/* Crash Screen Error Boundary */
+[data-theme] .crash-screen {
+  background: var(--neu-bg) !important;
+  color: var(--neu-text-primary) !important;
+}
+
+[data-theme] .crash-screen h1 {
+  color: var(--neu-text-title) !important;
+}
+
+[data-theme] .crash-message {
+  color: var(--neu-warning) !important;
+}
+
+/* Ícones de Aplicativos em Execução (Processos) e Miniaturas de Arquivos Recentes */
+[data-theme] .process-icon {
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-inset-xs);
+  border: 1px solid var(--neu-border-subtle);
+}
+
+[data-theme] .process-icon svg,
+[data-theme] .process-fallback-symbol {
+  color: var(--neu-text-muted);
+}
+
+[data-theme] .process-icon-empty {
+  opacity: 0.75;
+}
+
+[data-theme] .flyout-process-icon {
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-inset-xs);
+  border: 1px solid var(--neu-border-subtle);
+}
+
+[data-theme] .flyout-process-icon svg {
+  color: var(--neu-text-muted);
+}
+
+[data-theme] .flyout-process-icon-empty {
+  opacity: 0.75;
+}
+
+[data-theme] .file-badge {
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-inset-xs);
+  border: 1px solid var(--neu-border-subtle);
+  transition: transform 0.15s ease, border-color 0.15s ease;
+}
+
+[data-theme] .file-badge .file-symbol {
+  color: var(--neu-text-muted);
+}
+
+[data-theme] .file-badge-image .file-symbol {
+  color: var(--neu-signal-secondary);
+}
+
+[data-theme] .file-badge-code .file-symbol {
+  color: var(--neu-success);
+}
+
+[data-theme] .file-badge-document .file-symbol {
+  color: var(--neu-info);
+}
+
+[data-theme] .file-badge-media .file-symbol {
+  color: var(--neu-accent-text);
+}
+
+[data-theme] .file-badge-installer .file-symbol,
+[data-theme] .file-badge-archive .file-symbol {
+  color: var(--neu-warning);
+}
+
+[data-theme] .file-badge.has-preview {
+  padding: 0;
+  border-color: var(--neu-divider);
+}
+
+[data-theme] .skeleton-file-badge {
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-xs);
+}
+
+
+/* ==========================================================================
+   Flyout: card de cota clicável + contagem regressiva no hover
+   ========================================================================== */
+/* Cards de métrica (CPU/RAM/disco/GPU) e de cota abrem a área na janela principal */
+:is(.flyout-quota-mini-card, .flyout-metric-card).is-clickable {
+  cursor: pointer;
+  transition: transform .14s ease, box-shadow .14s ease;
+}
+
+[data-theme] :is(.flyout-quota-mini-card, .flyout-metric-card).is-clickable:hover,
+[data-theme] :is(.flyout-quota-mini-card, .flyout-metric-card).is-clickable:focus-visible {
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+  border-color: color-mix(in srgb, var(--neu-accent) 45%, var(--neu-divider)) !important;
+  outline: none;
+}
+
+:is(.flyout-quota-mini-card, .flyout-metric-card).is-clickable:active { transform: translateY(1px); }
+
+.flyout-quota-bar.has-countdown {
+  position: relative;
+  overflow: visible;
+}
+
+.flyout-quota-bar i { transition: opacity .14s ease; }
+
+.flyout-quota-countdown {
+  position: absolute;
+  inset: 50% auto auto 0;
+  transform: translateY(-50%);
+  font: 700 .54rem "Cascadia Mono", Consolas, monospace;
+  white-space: nowrap;
+  color: var(--neu-text-primary);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .14s ease;
+}
+
+/* No hover a barra cede lugar ao tempo restante até a janela renovar. */
+[data-theme] .flyout-quota-mini-card.is-clickable:is(:hover, :focus-visible) .flyout-quota-bar.has-countdown {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+
+.flyout-quota-mini-card.is-clickable:is(:hover, :focus-visible) .flyout-quota-bar.has-countdown i { opacity: 0; }
+.flyout-quota-mini-card.is-clickable:is(:hover, :focus-visible) .flyout-quota-countdown { opacity: 1; }
+

@@ -1,0 +1,380 @@
+/* Pulse — theme-flyout: região 'theme-flyout' extraída de identity.css.
+   Parte contígua 1925–2301 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* ==========================================================================
+   Tray Flyout Neumórfico (Painel Rápido da Bandeja)
+   ========================================================================== */
+
+/* Janela do painel rápido: a janela nativa é transparente, então este wrapper
+   reserva o espaço onde a sombra do painel se difunde. O painel ocupa 100% dele. */
+.tray-flyout-window {
+  height: 100%;
+  padding: 0;
+  box-sizing: border-box;
+  background: var(--neu-bg);
+}
+
+/* A janela é opaca (ver LauncherWindow.css: WebView2 158 pinta base opaca e a
+   transparência só produz moldura escura), então o painel ocupa a janela toda e
+   a profundidade vem do bisel interno. */
+
+.tray-flyout-container {
+  background: var(--neu-surface) !important;
+  /* Curva e contorno pertencem à janela (DWM). Ver LauncherWindow.css. */
+  border-radius: 0 !important;
+  box-shadow: inset 0 1px 0 var(--neu-bevel-light), inset 0 -1px 0 var(--neu-bevel-dark) !important;
+  border: 0 !important;
+  padding: 16px !important;
+  color: var(--neu-text-primary);
+  overflow: hidden !important;
+  scrollbar-width: none;
+  display: flex;
+  flex-direction: column;
+  gap: 12px !important;
+  height: 100%;
+}
+
+.tray-flyout-container::-webkit-scrollbar {
+  display: none;
+}
+
+.flyout-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: var(--neu-border-subtle);
+  flex-shrink: 0;
+}
+
+.flyout-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.flyout-brand h2 {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--neu-text-title);
+  margin: 0;
+}
+
+.flyout-brand p {
+  font-size: 0.54rem;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  color: var(--neu-text-muted);
+  letter-spacing: 0.08em;
+  margin: 0;
+}
+
+.flyout-training-credit {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--neu-success) 16%, transparent);
+  border: 1px solid color-mix(in srgb, var(--neu-success) 35%, transparent);
+  color: var(--neu-success);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+  font-weight: 700;
+}
+
+.flyout-close-button {
+  width: 28px;
+  height: 28px;
+  border-radius: 50% !important;
+  border: var(--neu-border) !important;
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+  color: var(--neu-text-muted) !important;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  font-size: 0.72rem;
+}
+
+.flyout-close-button:hover {
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+  color: var(--neu-danger) !important;
+  transform: scale(1.06);
+}
+
+.flyout-close-button:active {
+  box-shadow: var(--neu-shadow-inset-xs) !important;
+  transform: scale(0.95);
+}
+
+.flyout-metrics {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.flyout-metrics-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.flyout-metric-card {
+  background: var(--neu-surface) !important;
+  border-radius: 12px !important;
+  padding: 6px 10px !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+  border: var(--neu-border) !important;
+}
+
+.flyout-metric-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 2px;
+}
+
+.flyout-metric-head span {
+  font-size: 0.6rem;
+  font-weight: 700;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  color: var(--neu-text-muted);
+}
+
+.flyout-metric-head strong {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--neu-text-title);
+}
+
+.flyout-audio {
+  flex-shrink: 0;
+  padding: 6px 0;
+  border-top: var(--neu-border-subtle);
+  border-bottom: var(--neu-border-subtle);
+}
+
+.flyout-audio-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.flyout-audio-field span {
+  font-size: 0.54rem;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  color: var(--neu-text-muted);
+  margin-bottom: 2px;
+  display: block;
+}
+
+.flyout-audio-field select {
+  width: 100%;
+  font-size: 0.64rem;
+  padding: 3px 6px;
+  border-radius: 8px;
+  height: 25px;
+}
+
+.flyout-peripherals {
+  flex-shrink: 0;
+  padding: 1px 0;
+}
+
+.flyout-peripheral-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.flyout-peripheral-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 7px;
+  border-radius: 8px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-shadow-raised-xs);
+  color: var(--neu-text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.flyout-peripheral-chip:hover {
+  background: var(--neu-surface-hover);
+}
+
+.flyout-peripheral-chip.is-low {
+  border-color: var(--neu-danger);
+}
+
+.flyout-peripheral-kind {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.54rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-text-muted);
+  border: 1px solid var(--neu-border-subtle);
+  flex-shrink: 0;
+}
+
+.flyout-peripheral-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--neu-text-title);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.flyout-peripheral-pct {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.66rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--neu-text-title);
+  flex-shrink: 0;
+}
+
+.flyout-peripheral-pct.is-charging {
+  color: var(--neu-success);
+}
+
+.flyout-peripheral-pct.is-low {
+  color: var(--neu-danger);
+}
+
+.flyout-quotas {
+  flex-shrink: 0;
+  padding: 2px 0;
+}
+
+.flyout-quota-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.flyout-quota-mini-card {
+  background: var(--neu-surface) !important;
+  border-radius: 10px !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+  border: var(--neu-border) !important;
+  padding: 5px 8px !important;
+}
+
+.flyout-processes {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 170px;
+  overflow: hidden;
+  padding: 2px 0;
+}
+
+.flyout-process-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  scrollbar-width: none;
+}
+
+.flyout-process-list::-webkit-scrollbar {
+  display: none;
+}
+
+.flyout-process-list li {
+  border-radius: 8px !important;
+  padding: 4px 8px !important;
+  height: 31px;
+  box-sizing: border-box;
+}
+
+.flyout-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 4px;
+  flex-shrink: 0;
+}
+
+.flyout-btn-primary {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  background: var(--neu-accent) !important;
+  /* Texto escuro sobre âmbar: branco sobre #f59e0b (dark) tem contraste
+     ~2:1 e o hover #fbbf24 piora. #141619 passa em ambos os temas. */
+  color: var(--neu-on-accent) !important;
+  font-size: 0.64rem !important;
+  font-weight: 700;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  border: 0 !important;
+  box-shadow: var(--neu-accent-raised) !important;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.flyout-btn-primary:hover {
+  background: var(--neu-accent-hover) !important;
+  color: var(--neu-on-accent) !important;
+  transform: translateY(-1px);
+}
+
+.flyout-btn-primary:active {
+  box-shadow: var(--neu-shadow-inset-sm) !important;
+  transform: translateY(1px) scale(0.98);
+}
+
+.flyout-btn-danger {
+  flex: 0 0 auto;
+  min-width: 72px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  background: var(--neu-surface) !important;
+  color: var(--neu-danger) !important;
+  font-size: 0.64rem !important;
+  font-weight: 700;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  border: var(--neu-border) !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.flyout-btn-danger:hover {
+  box-shadow: var(--neu-shadow-raised) !important;
+  transform: translateY(-1px);
+}
+
+.flyout-btn-danger:active {
+  box-shadow: var(--neu-shadow-inset-sm) !important;
+  transform: translateY(1px) scale(0.98);
+}
+

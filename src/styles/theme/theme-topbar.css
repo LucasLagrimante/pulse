@@ -1,0 +1,404 @@
+/* Pulse — theme-topbar: região 'theme-topbar' extraída de identity.css.
+   Parte contígua 4897–5298 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* ==========================================================================
+   Popups Modulares da Barra Superior (Relógio / Periféricos / Slots)
+   e Janela Standalone do Explorador de Arquivos (Pulse Arquivos)
+   ========================================================================== */
+
+.flyout-slot-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.flyout-slot-remove {
+  background: transparent;
+  border: 0;
+  color: var(--neu-text-muted);
+  font-size: 0.7rem;
+  cursor: pointer;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.flyout-slot-remove:hover {
+  color: var(--neu-danger);
+  background: var(--neu-surface-hover);
+}
+
+.tray-flyout-container.is-modular-popup {
+  height: auto !important;
+  min-height: 0 !important;
+}
+
+/* Painéis por recurso (CPU, RAM, GPU, Rede) abertos pelos widgets da Barra
+   Superior. A lista é curta e cabe inteira: sem rolagem escondida. */
+.flyout-resource {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.flyout-resource-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.flyout-resource-eyebrow {
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .52rem;
+  letter-spacing: .1em;
+}
+
+.flyout-resource-head h3 {
+  margin: 1px 0 0;
+  color: var(--neu-text-title);
+  font-size: .92rem;
+  font-weight: 600;
+}
+
+.flyout-resource-head p {
+  margin: 2px 0 0;
+  color: var(--neu-text-secondary);
+  font-size: .64rem;
+  line-height: 1.35;
+}
+
+.flyout-resource-refresh {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: var(--neu-border);
+  border-radius: 8px;
+  background: var(--neu-surface);
+  color: var(--neu-text-secondary);
+  cursor: pointer;
+}
+
+.flyout-resource-refresh:hover {
+  background: var(--neu-surface-hover);
+  color: var(--neu-accent-text);
+}
+
+.flyout-resource-summary {
+  margin: 0;
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .58rem;
+}
+
+.flyout-resource-empty {
+  margin: 0;
+  padding: 14px 10px;
+  border: var(--neu-border);
+  border-radius: 10px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-text-secondary);
+  font-size: .66rem;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.flyout-resource-list {
+  flex: 0 0 auto;
+  overflow: visible;
+}
+
+.flyout-resource-list li {
+  height: 30px;
+  min-height: 30px;
+  background: var(--neu-surface-sunken) !important;
+  border: var(--neu-border) !important;
+}
+
+.flyout-resource-list li.is-closing {
+  opacity: .55;
+}
+
+.flyout-resource-value {
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .62rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.flyout-resource-performance {
+  align-self: stretch;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--neu-accent);
+  color: var(--neu-on-accent);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .6rem;
+  font-weight: 700;
+  letter-spacing: .06em;
+  cursor: pointer;
+}
+
+.flyout-resource-performance:hover {
+  background: var(--neu-accent-hover);
+}
+
+.flyout-peripherals-dedicated {
+  flex: 0 0 auto;
+  max-height: 460px;
+  overflow-y: auto;
+}
+
+.shell-clock-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 0 0 auto;
+  min-height: 0;
+}
+
+.shell-clock-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--neu-surface-sunken);
+  border: 1px solid var(--neu-divider);
+  box-shadow: var(--neu-shadow-inset-sm);
+}
+
+.shell-clock-time {
+  font-size: 1.55rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--neu-text-title);
+  line-height: 1.15;
+}
+
+.shell-clock-date {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--neu-text-primary);
+  text-transform: capitalize;
+}
+
+.shell-clock-tz {
+  font-size: 0.66rem;
+  color: var(--neu-text-muted);
+}
+
+.shell-calendar-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-divider);
+  box-shadow: var(--neu-shadow-raised-xs);
+}
+
+.shell-calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.shell-calendar-month {
+  background: transparent;
+  border: 0;
+  color: var(--neu-text-title);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: capitalize;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+
+.shell-calendar-month:hover {
+  background: var(--neu-surface-hover);
+}
+
+.shell-calendar-nav {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid var(--neu-divider);
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.shell-calendar-nav:hover {
+  background: var(--neu-surface-hover);
+  border-color: var(--neu-accent);
+}
+
+.shell-calendar-weekdays,
+.shell-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  text-align: center;
+}
+
+.shell-calendar-weekdays span {
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--neu-text-muted);
+  padding: 2px 0;
+}
+
+.shell-calendar-cell {
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--neu-text-primary);
+  padding: 4px 0;
+  border-radius: 6px;
+}
+
+.shell-calendar-cell.is-outside {
+  color: var(--neu-text-muted);
+  opacity: 0.48;
+}
+
+.shell-calendar-cell.is-today {
+  background: var(--neu-accent);
+  color: var(--neu-surface);
+  font-weight: 700;
+}
+
+.shell-clock-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.shell-clock-settings-btn {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--neu-divider);
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--neu-shadow-raised-xs);
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.shell-clock-settings-btn:hover {
+  background: var(--neu-surface-hover);
+  border-color: var(--neu-accent);
+  color: var(--neu-text-title);
+}
+
+.standalone-files-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  width: 100vw;
+  min-height: 0;
+  background: var(--neu-bg);
+  color: var(--neu-text-primary);
+  overflow: hidden;
+}
+
+.standalone-files-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: var(--neu-surface);
+  border-bottom: 1px solid var(--neu-divider);
+  flex-shrink: 0;
+}
+
+.standalone-files-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.standalone-files-brand .pulse-mark {
+  width: 22px;
+  height: 22px;
+}
+
+.standalone-files-brand strong {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--neu-text-title);
+}
+
+.standalone-files-tag {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--neu-surface-sunken);
+  border: 1px solid var(--neu-divider);
+  color: var(--neu-text-muted);
+}
+
+.standalone-files-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.standalone-files-btn {
+  padding: 6px 12px;
+  border-radius: 9px;
+  border: 1px solid var(--neu-divider);
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--neu-shadow-raised-xs);
+}
+
+.standalone-files-btn:hover {
+  background: var(--neu-surface-hover);
+  border-color: var(--neu-accent);
+  color: var(--neu-text-title);
+}
+
+.standalone-files-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+  overflow: hidden;
+}
+
+/* O painel completo empilha telemetria, áudio, periféricos, cotas e processos: com
+   10px entre cartões a coluna passava dos 740px por 12px, o rodapé (raised-sm) caía
+   a 4px da borda e a sombra morria reta. 8px fazem a coluna caber; em janelas
+   compactas o painel rola em vez de cortar seções. */
+.tray-flyout-container {
+  gap: 8px !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+}

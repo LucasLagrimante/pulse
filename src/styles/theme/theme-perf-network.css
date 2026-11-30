@@ -1,0 +1,269 @@
+/* Pulse — theme-perf-network: região 'theme-perf-network' extraída de identity.css.
+   Parte contígua 4101–4369 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* ==========================================================================
+   Desempenho: rede e armazenamento físico
+   ========================================================================== */
+
+.focused-card .network-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  white-space: normal;
+  overflow: visible;
+}
+
+.network-rate {
+  font-size: clamp(1rem, 1.4vw, 1.35rem);
+  letter-spacing: -0.03em;
+}
+
+.network-rate-down {
+  color: var(--neu-signal-secondary);
+}
+
+.network-rate-up {
+  color: var(--neu-accent-text);
+}
+
+.network-charts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.network-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.network-chart-label {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.56rem;
+  letter-spacing: 0.08em;
+  color: var(--neu-text-muted);
+}
+
+.network-adapter-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.network-adapter-list li {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.network-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--neu-text-caption);
+  box-shadow: var(--neu-shadow-inset-xs);
+}
+
+.network-dot.is-active {
+  background: var(--neu-success);
+  box-shadow: 0 0 6px var(--neu-success);
+}
+
+.network-adapter-name {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.66rem;
+  color: var(--neu-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.network-adapter-rate {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.58rem;
+  color: var(--neu-text-muted);
+  white-space: nowrap;
+}
+
+.network-adapter-empty,
+.storage-empty {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.62rem;
+  color: var(--neu-text-muted);
+}
+
+.storage-device-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.storage-column {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 0;
+  min-width: 0;
+}
+
+.storage-column-label {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.56rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: var(--neu-text-muted);
+}
+
+.storage-volume-list,
+.storage-disk-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.storage-volume {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.storage-volume-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.storage-volume-name {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.68rem;
+  color: var(--neu-text-title);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.storage-volume-size {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.58rem;
+  color: var(--neu-text-muted);
+  white-space: nowrap;
+}
+
+.storage-disk-list li:not(.storage-empty) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 8px;
+  min-width: 0;
+}
+
+.storage-disk-model {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.66rem;
+  color: var(--neu-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.storage-disk-size {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.6rem;
+  color: var(--neu-text-muted);
+  white-space: nowrap;
+}
+
+.storage-disk-tags {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.storage-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: var(--neu-border-subtle);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.5rem;
+  letter-spacing: 0.04em;
+  color: var(--neu-text-muted);
+  white-space: nowrap;
+}
+
+.storage-tag-healthy {
+  color: var(--neu-success);
+}
+
+.storage-tag-warning {
+  color: var(--neu-warning);
+}
+
+.storage-tag-critical {
+  color: var(--neu-danger);
+}
+
+/* Em telas estreitas as colunas de volumes e discos empilham. */
+@media (max-width: 760px) {
+  .storage-device-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Em janelas baixas as listas de volumes e discos rolam dentro do card em vez
+   de alongar a grade e criar barra de rolagem na página inteira. */
+@media (max-height: 820px) {
+  .focused-grid {
+    gap: 10px !important;
+    margin-bottom: 8px;
+  }
+
+  .focused-card,
+  .metric-card {
+    padding: 12px 14px !important;
+  }
+
+  .storage-device-body {
+    max-height: 164px;
+  }
+
+  .network-adapter-list {
+    max-height: 96px;
+  }
+}
+
+/* No tema claro o badge ATUAL herdava texto quase branco do skin legado. */
+
+[data-theme] .stat-badge {
+  background: var(--neu-surface);
+  border-color: var(--neu-divider);
+  color: var(--neu-text-muted);
+}
+

@@ -1,0 +1,386 @@
+/* Pulse — app-debug: região 'app-debug' extraída de App.css.
+   Parte contígua 1666–2048 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* Debug Module */
+.debug-dashboard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+}
+
+.debug-overview {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+}
+
+.debug-overview-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 13px 17px 12px;
+}
+
+.debug-control-copy h3,
+.debug-toolbar h3 {
+  margin: 5px 0 0;
+  color: var(--neu-text-primary);
+  font-weight: 500;
+}
+
+.debug-group-summary {
+  color: var(--neu-text-muted);
+  font-size: .56rem;
+  font-weight: 400;
+}
+
+.debug-control-copy p {
+  max-width: 720px;
+  margin: 4px 0 0;
+  color: var(--neu-text-secondary);
+  font-size: .68rem;
+  line-height: 1.4;
+}
+
+.debug-live-indicator {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .58rem;
+  letter-spacing: .08em;
+}
+
+.debug-live-indicator span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--neu-surface-raised);
+}
+
+.debug-live-indicator.is-active {
+  color: var(--neu-text-secondary);
+}
+
+.debug-live-indicator.is-active span {
+  background: var(--neu-success);
+  box-shadow: 0 0 0 4px rgba(121, 185, 145, .1);
+}
+
+.debug-switch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+  color: var(--neu-text-secondary);
+  font: .58rem "Cascadia Mono", Consolas, monospace;
+  text-transform: uppercase;
+}
+
+.debug-switch input {
+  width: 42px;
+  height: 20px;
+  accent-color: var(--neu-line-strong);
+  cursor: pointer;
+}
+
+.debug-summary {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 0;
+  border-top: 1px solid var(--neu-line);
+}
+
+.debug-stats,
+.debug-transparency {
+  display: contents;
+}
+
+.debug-stat {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  height: auto;
+  gap: 2px 9px;
+  min-width: 0;
+  padding: 10px 16px;
+  border-right: 1px solid var(--neu-line);
+}
+
+.debug-stat:last-child {
+  border-right: 0;
+}
+
+.debug-stat span,
+.debug-transparency span {
+  color: var(--neu-text-muted);
+  font: .55rem "Cascadia Mono", Consolas, monospace;
+  letter-spacing: .08em;
+}
+
+.debug-stat strong {
+  color: var(--neu-text-primary);
+  font: 500 1rem "Cascadia Mono", Consolas, monospace;
+}
+
+.debug-stat small {
+  grid-column: 1 / -1;
+  color: var(--neu-text-muted);
+  font-size: .56rem;
+}
+
+.debug-stat.has-error strong {
+  color: var(--neu-warning);
+}
+
+.debug-transparency {
+  border-top: 0;
+}
+
+.debug-transparency > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px 16px 10px;
+  border-right: 1px solid var(--neu-line);
+}
+
+.debug-transparency > div:last-child {
+  border-right: 0;
+}
+
+.debug-transparency strong {
+  color: var(--neu-text-secondary);
+  font-size: .6rem;
+  font-weight: 400;
+  line-height: 1.35;
+}
+
+.debug-events-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+}
+
+.debug-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 17px 19px;
+  border-bottom: 1px solid var(--neu-line);
+}
+
+.debug-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.debug-actions button {
+  padding: 7px 9px;
+  color: var(--neu-text-secondary);
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line-strong);
+  font: .55rem "Cascadia Mono", Consolas, monospace;
+  letter-spacing: .04em;
+  cursor: pointer;
+}
+
+.debug-actions button:hover:not(:disabled) {
+  color: var(--neu-text-title);
+  border-color: var(--neu-line-strong);
+}
+
+.debug-actions button.danger:hover:not(:disabled) {
+  color: var(--neu-warning);
+  border-color: color-mix(in srgb, var(--neu-danger) 45%, var(--neu-line-strong));
+}
+
+.debug-actions button:disabled {
+  opacity: .4;
+  cursor: default;
+}
+
+.debug-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(150px, auto) minmax(170px, auto);
+  gap: 8px;
+  padding: 10px 13px;
+  background: var(--neu-surface-sunken);
+  border-bottom: 1px solid var(--neu-line);
+}
+
+.debug-filters input,
+.debug-filters select {
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--neu-text-secondary);
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+  font: .62rem "Cascadia Mono", Consolas, monospace;
+}
+
+.debug-event-list {
+  flex: 1;
+  min-height: 180px;
+  overflow-y: auto;
+  background: var(--neu-surface-sunken);
+}
+
+.debug-event {
+  display: grid;
+  grid-template-columns: 8px minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  padding: 14px 17px;
+  border-bottom: 1px solid var(--neu-line);
+}
+
+.debug-event:hover {
+  background: var(--neu-surface);
+}
+
+.debug-event.is-grouped {
+  background: rgba(78, 103, 119, .08);
+}
+
+.debug-group-count {
+  padding: 2px 6px;
+  color: var(--neu-text-secondary);
+  background: rgba(100, 132, 153, .12);
+  border: 1px solid rgba(126, 158, 180, .25);
+  font: .52rem "Cascadia Mono", Consolas, monospace;
+}
+
+.debug-group-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.debug-group-item {
+  min-width: 0;
+  padding: 8px 9px;
+  background: rgba(10, 13, 16, .34);
+  border: 1px solid var(--neu-line);
+}
+
+.debug-group-item-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--neu-text-muted);
+  font: .52rem "Cascadia Mono", Consolas, monospace;
+}
+
+.debug-group-item-meta strong {
+  color: var(--neu-text-secondary);
+  font-weight: 500;
+}
+
+.debug-group-item p {
+  margin: 5px 0 0;
+  color: var(--neu-text-secondary);
+  font-size: .62rem;
+  overflow-wrap: anywhere;
+}
+
+.debug-event-marker {
+  width: 5px;
+  height: 5px;
+  margin-top: 7px;
+  border-radius: 50%;
+  background: var(--neu-accent);
+}
+
+.debug-event.is-error .debug-event-marker {
+  background: var(--neu-danger);
+}
+
+.debug-event-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.debug-event-heading strong {
+  color: var(--neu-text-primary);
+  font-size: .72rem;
+  font-weight: 500;
+}
+
+.debug-event-heading code {
+  color: var(--neu-text-muted);
+  font-size: .57rem;
+}
+
+.debug-outcome {
+  padding: 2px 5px;
+  color: var(--neu-success);
+  background: rgba(86, 142, 109, .12);
+  border: 1px solid rgba(104, 164, 128, .25);
+  font: .52rem "Cascadia Mono", Consolas, monospace;
+}
+
+.debug-outcome.is-error {
+  color: var(--neu-warning);
+  background: rgba(157, 75, 58, .12);
+  border-color: rgba(188, 88, 67, .28);
+}
+
+.debug-event-main p {
+  margin: 7px 0;
+  color: var(--neu-text-secondary);
+  font-size: .67rem;
+}
+
+.debug-event-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 14px;
+  color: var(--neu-text-muted);
+  font: .55rem "Cascadia Mono", Consolas, monospace;
+}
+
+.debug-duration {
+  color: var(--neu-text-secondary);
+  font: 500 .64rem "Cascadia Mono", Consolas, monospace;
+  white-space: nowrap;
+}
+
+.debug-empty {
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  min-height: 190px;
+  padding: 28px;
+  text-align: center;
+}
+
+.debug-empty strong {
+  color: var(--neu-text-secondary);
+  font-size: .75rem;
+}
+
+.debug-empty span {
+  max-width: 520px;
+  color: var(--neu-text-muted);
+  font-size: .65rem;
+}
+

@@ -1,0 +1,159 @@
+/* Pulse — theme-modules: região 'theme-modules' extraída de identity.css.
+   Parte contígua 1769–1924 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* ==========================================================================
+   Inputs, Buscas e Seletores Neumórficos
+   ========================================================================== */
+
+input[type="text"],
+input[type="search"],
+select,
+.disk-select,
+.disk-path-input {
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-inset-sm) !important;
+  border: var(--neu-border-subtle) !important;
+  color: var(--neu-text-primary) !important;
+  border-radius: 14px !important;
+  padding: 8px 14px !important;
+  outline: none;
+  font-size: 0.82rem;
+  transition: all 0.2s ease;
+}
+
+input[type="text"]:focus,
+input[type="search"]:focus,
+select:focus {
+  box-shadow: var(--neu-shadow-inset) !important;
+  border-color: var(--neu-accent) !important;
+}
+
+/* Chips e Presets */
+.disk-preset-chip,
+.scan-folder-chip {
+  background: var(--neu-surface) !important;
+  box-shadow: var(--neu-shadow-raised-xs) !important;
+  border: var(--neu-border) !important;
+  border-radius: 999px !important;
+  padding: 6px 14px !important;
+  font-size: 0.72rem !important;
+  color: var(--neu-text-secondary) !important;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.disk-preset-chip:hover,
+.scan-folder-chip:hover {
+  color: var(--neu-accent-text) !important;
+  box-shadow: var(--neu-shadow-raised-sm) !important;
+}
+
+.btn-primary.disk-scan-btn {
+  background: var(--neu-accent) !important;
+  /* Texto escuro sobre âmbar: mesma regra do .flyout-btn-primary — branco
+     sobre #f59e0b (dark) tem contraste ~2:1. #141619 passa em ambos os temas. */
+  color: var(--neu-on-accent) !important;
+  border: 0 !important;
+  border-radius: 14px !important;
+  box-shadow: var(--neu-accent-raised) !important;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 9px 20px !important;
+  cursor: pointer;
+  transition: all 0.22s ease;
+}
+
+.btn-primary.disk-scan-btn:hover {
+  background: var(--neu-accent-hover) !important;
+  color: var(--neu-on-accent) !important;
+  transform: translateY(-1px);
+}
+
+.btn-primary.disk-scan-btn:active {
+  transform: translateY(1px) scale(0.98);
+  box-shadow: var(--neu-shadow-inset-sm) !important;
+}
+
+/* ==========================================================================
+   Módulo Inicialização e Segurança
+   ========================================================================== */
+
+.impact-badge,
+.status-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 0.6rem;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  border: var(--neu-border-subtle);
+}
+
+.status-enabled {
+  color: var(--neu-success);
+}
+
+.status-disabled {
+  color: var(--neu-text-muted);
+}
+
+.impact-badge,
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.impact-badge.impact-high {
+  color: var(--neu-danger);
+  background: color-mix(in srgb, var(--neu-danger) 10%, var(--neu-surface));
+}
+
+.impact-badge.impact-medium {
+  color: var(--neu-warning);
+  background: color-mix(in srgb, var(--neu-warning) 10%, var(--neu-surface));
+}
+
+.impact-badge.impact-low {
+  color: var(--neu-text-secondary);
+}
+
+/* ==========================================================================
+   Módulo Cotas de IA
+   ========================================================================== */
+
+.quota-provider-card {
+  background: var(--neu-surface) !important;
+  border-radius: 22px !important;
+  padding: 20px !important;
+  box-shadow: var(--neu-shadow-raised) !important;
+  border: var(--neu-border) !important;
+  margin-bottom: 0;
+}
+
+.quota-track {
+  height: 8px !important;
+  border-radius: 999px !important;
+  background: var(--neu-track-bg) !important;
+  border: 1px solid color-mix(in srgb, var(--neu-text-muted) 42%, var(--neu-track-bg));
+  box-shadow: var(--neu-track-inset) !important;
+  overflow: hidden;
+}
+
+.quota-track i {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--neu-accent) !important;
+}
+
+[data-theme] .quota-meter-value b {
+  color: var(--neu-text-title) !important;
+  text-shadow: 0 0 1px color-mix(in srgb, var(--neu-text-title) 45%, transparent);
+}
+
+[data-theme] .quota-track:has(i[style*="width: 0%"]),
+[data-theme] .quota-track:has(i[style*="width: 0.0%"]) {
+  border-color: var(--neu-text-secondary);
+}
+

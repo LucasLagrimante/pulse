@@ -1,0 +1,1228 @@
+/* Pulse — app-disk-analyzer: região 'app-disk-analyzer' extraída de App.css.
+   Parte contígua 3712–4936 do arquivo original: a ordem das regras é a de
+   cascata e não pode ser reorganizada sem reordenar o resultado. */
+/* Container Geral do Analisador */
+.disk-analyzer-container {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  gap: 8px;
+}
+
+.disk-toolbar {
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+  overflow: visible;
+  container-type: inline-size;
+}
+
+.disk-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.disk-capacity-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 5px 8px;
+  border: 1px solid var(--neu-line);
+  background: var(--neu-surface);
+  flex: 1 1 280px;
+  min-width: 260px;
+  max-width: 400px;
+}
+
+.disk-capacity-summary-head,
+.disk-capacity-summary-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.disk-capacity-summary-head > div {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.disk-capacity-kicker,
+.disk-capacity-summary-foot,
+.disk-capacity-health {
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .58rem;
+  letter-spacing: .06em;
+}
+
+.disk-capacity-summary-head strong {
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .68rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.disk-capacity-health {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.disk-capacity-health i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--neu-accent);
+}
+
+.disk-capacity-track {
+  width: 100%;
+  height: 4px;
+  background: var(--neu-surface-raised);
+  overflow: hidden;
+}
+
+.disk-capacity-track i {
+  display: block;
+  height: 100%;
+  background: var(--neu-accent);
+  transition: width .3s ease, background-color .3s ease;
+}
+
+.disk-capacity-summary-foot {
+  justify-content: space-between;
+  font-size: .54rem;
+}
+
+.disk-capacity-summary-foot span:last-child {
+  max-width: 65%;
+  overflow: hidden;
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disk-capacity-warning {
+  border-color: rgba(221, 167, 109, .55);
+}
+
+.disk-capacity-warning .disk-capacity-health,
+.disk-capacity-warning .disk-capacity-summary-foot span:first-child {
+  color: var(--neu-warning);
+}
+
+.disk-capacity-warning .disk-capacity-health i,
+.disk-capacity-warning .disk-capacity-track i {
+  background: var(--neu-warning);
+}
+
+.disk-capacity-critical {
+  border-color: rgba(227, 106, 69, .7);
+}
+
+.disk-capacity-critical .disk-capacity-health,
+.disk-capacity-critical .disk-capacity-summary-foot span:first-child {
+  color: var(--neu-danger);
+}
+
+.disk-capacity-critical .disk-capacity-health i,
+.disk-capacity-critical .disk-capacity-track i {
+  background: var(--neu-danger);
+  animation: disk-alert-pulse 1.2s ease-in-out infinite;
+}
+
+.disk-drive-picker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 320px;
+  min-width: 245px;
+}
+
+.disk-toolbar-label {
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.disk-select {
+  padding: 7px 10px;
+  background: var(--neu-surface-sunken);
+  border: 1px solid var(--neu-line-strong);
+  color: var(--neu-text-primary);
+  font-size: 0.8rem;
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+
+.disk-scan-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.disk-cache-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  padding: 4px 8px;
+  border-left: 2px solid var(--neu-warning);
+  background: var(--neu-surface);
+  color: var(--neu-on-accent);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .6rem;
+  letter-spacing: .035em;
+}
+
+.disk-cache-status > span:first-child,
+.disk-cache-status strong {
+  color: var(--neu-warning);
+}
+
+.disk-cache-status strong {
+  font-size: .66rem;
+}
+
+.disk-scan-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: all 140ms ease;
+}
+
+.disk-scan-btn .module-icon {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  flex: 0 0 16px;
+}
+
+.btn-primary.disk-scan-btn .module-icon {
+  color: currentColor;
+}
+
+/* A largura útil aqui é a do painel após a sidebar, não a do viewport. */
+@container (max-width: 760px) {
+  .disk-toolbar-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+  }
+
+  .disk-drive-picker {
+    min-width: 0;
+  }
+
+  .disk-capacity-summary {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: 100%;
+    max-width: none;
+    min-width: 0;
+  }
+}
+
+@container (max-width: 560px) {
+  .disk-toolbar-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .disk-scan-actions,
+  .disk-scan-btn {
+    width: 100%;
+  }
+
+  .disk-scan-btn {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 900px) {
+  .disk-toolbar-row {
+    flex-wrap: wrap;
+  }
+
+  .disk-drive-picker,
+  .disk-capacity-summary {
+    flex: 1 1 300px;
+    max-width: none;
+  }
+}
+
+.btn-primary.disk-scan-btn {
+  background: var(--neu-warning);
+  color: var(--neu-on-accent);
+  border-color: var(--neu-warning);
+}
+
+.btn-primary.disk-scan-btn:hover {
+  background: var(--neu-danger);
+  box-shadow: 0 0 12px rgba(217, 93, 57, 0.4);
+}
+
+.btn-danger.disk-scan-btn {
+  background: color-mix(in srgb, var(--neu-danger) 14%, var(--neu-surface));
+  color: var(--neu-text-primary);
+  border-color: color-mix(in srgb, var(--neu-danger) 45%, var(--neu-line-strong));
+}
+
+.btn-danger.disk-scan-btn:hover {
+  background: color-mix(in srgb, var(--neu-danger) 14%, var(--neu-surface));
+}
+
+.scan-spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: var(--neu-warning);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Barra de Progresso */
+.disk-progress-bar-container {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--neu-line);
+}
+
+.disk-progress-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.72rem;
+  color: var(--neu-text-secondary);
+}
+
+.disk-progress-path {
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--neu-text-secondary);
+}
+
+.disk-progress-track {
+  width: 100%;
+  height: 4px;
+  background: var(--neu-surface-raised);
+  overflow: hidden;
+  border-radius: 2px;
+}
+
+.disk-progress-fill-animated {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--neu-surface-raised) 0%, var(--neu-warning) 50%, var(--neu-surface-raised) 100%);
+  background-size: 200% 100%;
+  animation: progressPulse 1.5s ease-in-out infinite;
+}
+
+@keyframes progressPulse {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Sub-toolbar: Modos de visualização */
+.disk-subtoolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding-top: 5px;
+  border-top: 1px solid var(--neu-line);
+  flex-wrap: wrap;
+}
+
+.disk-view-modes {
+  display: flex;
+  gap: 4px;
+}
+
+.view-mode-btn {
+  padding: 5px 8px;
+  background: var(--neu-surface-sunken);
+  border: 1px solid var(--neu-line-strong);
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.view-mode-btn:hover {
+  color: var(--neu-text-primary);
+  border-color: var(--neu-line-strong);
+}
+
+.view-mode-btn.active {
+  background: var(--neu-surface-raised);
+  color: var(--neu-on-accent);
+  border-color: var(--neu-warning);
+}
+
+.disk-tools-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.disk-filter-input {
+  padding: 5px 8px;
+  background: var(--neu-surface-sunken);
+  border: 1px solid var(--neu-line-strong);
+  color: var(--neu-text-primary);
+  font-size: 0.7rem;
+  width: 170px;
+}
+
+.disk-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--neu-surface-raised);
+  border: 1px solid var(--neu-warning);
+  color: var(--neu-on-accent);
+  font-size: 0.78rem;
+}
+
+.disk-error-banner button {
+  background: transparent;
+  border: 0;
+  color: var(--neu-text-primary);
+  cursor: pointer;
+  font-size: 1rem;
+}
+
+/* Área de Trabalho de Visualização */
+.disk-workspace {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  gap: 12px;
+  /* Mesma regra do .workspace: os painéis têm sombra raised (8+18) e gap de
+     12px entre eles; o clip-margin deixa o degradê terminar sem corte reto. */
+  overflow: clip;
+  overflow-clip-margin: 28px;
+}
+
+.disk-workspace.mode-split {
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+
+.disk-workspace.mode-tree {
+  grid-template-columns: 1fr;
+}
+
+.disk-workspace.mode-treemap {
+  grid-template-columns: 1fr;
+}
+
+.disk-type-filter {
+  display: flex;
+  gap: 4px;
+}
+
+.type-filter-btn {
+  padding: 5px 8px;
+  background: var(--neu-surface-sunken);
+  border: 1px solid var(--neu-line-strong);
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.62rem;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  transition: all 120ms ease;
+}
+
+.type-filter-btn:hover {
+  color: var(--neu-text-primary);
+  border-color: var(--neu-line-strong);
+}
+
+.type-filter-btn.active {
+  background: var(--neu-surface-raised);
+  color: var(--neu-on-accent);
+  border-color: var(--neu-warning);
+}
+
+/* Barra de Navegação na Tree Window */
+.tree-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--neu-surface-raised);
+  border-bottom: 1px solid var(--neu-line);
+  gap: 12px;
+}
+
+.tree-nav-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  overflow: hidden;
+}
+
+.tree-nav-label {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.65rem;
+  color: var(--neu-text-secondary);
+  letter-spacing: 0.08em;
+}
+
+.tree-nav-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Seção da Árvore Hierárquica (Tree Table) */
+.disk-tree-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+}
+
+.disk-tree-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: var(--tree-cols, minmax(180px, 340px) 75px 100px minmax(110px, 1fr) 70px 60px 120px 145px);
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--neu-surface-raised);
+  border-bottom: 1px solid var(--neu-line);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.65rem;
+  letter-spacing: 0.08em;
+  color: var(--neu-text-secondary);
+  user-select: none;
+}
+
+.tree-col-header {
+  white-space: nowrap;
+}
+
+/* Alça de redimensionar colunas */
+.disk-tree-header .tree-col-header {
+  position: relative;
+  text-align: center;
+}
+
+/* NOME fica à esquerda, alinhado com os nomes das pastas. */
+.disk-tree-header .tree-col-header.tree-col-name {
+  text-align: left;
+}
+
+.tree-col-label {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Respiro entre colunas: a alça fica no vão, sem cobrir a primeira ou a última letra do rótulo vizinho. */
+.disk-tree-header,
+.tree-row {
+  column-gap: 12px;
+}
+
+/* As linhas passam a ter a soma exata das colunas e o corpo rola na horizontal, levando o cabeçalho junto. */
+.has-custom-cols .disk-tree-header,
+.has-custom-cols .tree-row {
+  width: max-content;
+  min-width: 100%;
+}
+
+/* Modo dividido fluido: largura mínima = soma dos mínimos das colunas + vãos
+   + padding. Abaixo disso o corpo rola na horizontal (todas as linhas iguais). */
+.disk-workspace.mode-split .disk-tree-section:not(.has-custom-cols) .disk-tree-header,
+.disk-workspace.mode-split .disk-tree-section:not(.has-custom-cols) .tree-row {
+  min-width: 410px;
+}
+
+.tree-col-resizer {
+  position: absolute;
+  top: -8px;
+  right: -11px;
+  bottom: -8px;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  z-index: 1;
+}
+
+.tree-col-resizer::after {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 4px;
+  width: 1px;
+  background: var(--neu-divider);
+  transition: background 0.15s ease, width 0.15s ease;
+}
+
+.tree-col-resizer::after {
+  background: var(--neu-line-strong);
+}
+
+.tree-col-resizer:hover::after,
+.tree-col-resizer:active::after,
+.tree-col-resizer:focus-visible::after {
+  left: 3px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--neu-accent);
+}
+
+.tree-col-resizer:focus-visible {
+  outline: none;
+}
+
+.tree-col-type {
+  text-align: center;
+}
+
+.tree-col-size,
+.tree-col-count {
+  text-align: right;
+  padding-right: 8px;
+}
+
+.tree-col-percent {
+  padding-left: 8px;
+}
+
+.tree-col-actions {
+  text-align: right;
+}
+
+.disk-tree-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+/* Modo dividido e colunas ajustadas: rola na horizontal em vez de esconder. */
+.disk-workspace.mode-split .disk-tree-body,
+.has-custom-cols .disk-tree-body {
+  overflow-x: auto;
+}
+
+.disk-panel-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  overflow: hidden;
+  color: var(--neu-text-secondary);
+  background: var(--neu-surface);
+  text-align: center;
+}
+
+.disk-panel-loading-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  color: var(--neu-warning);
+  border: 1px solid var(--neu-line-strong);
+  background: var(--neu-surface-raised);
+  animation: disk-loading-breathe 1.4s ease-in-out infinite;
+}
+
+.disk-panel-loading-mark .module-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.disk-panel-loading > div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.disk-panel-loading strong,
+.disk-panel-loading span {
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.disk-panel-loading strong {
+  color: var(--neu-text-primary);
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+}
+
+.disk-panel-loading div > span {
+  color: var(--neu-text-secondary);
+  font-size: 0.67rem;
+}
+
+.disk-panel-loading-line {
+  position: relative;
+  display: block;
+  width: min(210px, 62%);
+  height: 2px;
+  overflow: hidden;
+  background: var(--neu-surface-raised);
+}
+
+.disk-panel-loading-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, var(--neu-warning), transparent);
+  animation: disk-loading-scan 1.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes disk-loading-breathe {
+  0%, 100% { opacity: 0.65; transform: scale(0.96); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes disk-loading-scan {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(340%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disk-panel-loading-mark,
+  .disk-panel-loading-line::after {
+    animation: none;
+  }
+}
+
+.tree-node-wrapper {
+  display: flex;
+  flex-direction: column;
+}
+
+.tree-row {
+  display: grid;
+  grid-template-columns: var(--tree-cols, minmax(180px, 340px) 75px 100px minmax(110px, 1fr) 70px 60px 120px 145px);
+  align-items: center;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  padding-right: 12px;
+  /* O recuo por nível fica na
+     célula do nome. A borda existe sempre, transparente, para a seleção só
+     trocar a cor sem empurrar a linha. */
+  padding-left: 9px;
+  border-left: 3px solid transparent;
+  border-bottom: 1px solid var(--neu-line);
+  font-size: 0.77rem;
+  cursor: pointer;
+  transition: background-color 100ms ease;
+  user-select: none;
+}
+
+/* Na visão dividida, preserve as colunas essenciais e evite uma tabela espremida. */
+.disk-workspace.mode-split .disk-tree-header,
+.disk-workspace.mode-split .tree-row {
+  grid-template-columns: var(--tree-cols, minmax(140px, 260px) 62px 80px minmax(80px, 1fr));
+  column-gap: 8px;
+}
+
+.disk-workspace.mode-split .tree-col-resizer {
+  right: -9px;
+}
+
+.disk-workspace.mode-split .disk-tree-header > :nth-child(n + 5),
+.disk-workspace.mode-split .tree-row > :nth-child(n + 5) {
+  display: none;
+}
+
+.tree-row:hover {
+  background: var(--neu-surface-raised);
+}
+
+.tree-row.selected {
+  background: var(--neu-surface-raised);
+  border-left-color: var(--neu-warning);
+}
+
+.tree-cell-type {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.type-badge {
+  display: inline-block;
+  box-sizing: border-box;
+  min-width: 9.5ch;
+  text-align: center;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.58rem;
+  padding: 1px 4px;
+  border-radius: 2px;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+}
+
+.type-badge.type-folder {
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-secondary);
+  border: 1px solid var(--neu-line-strong);
+}
+
+.type-badge.type-file {
+  background: var(--neu-surface-raised);
+  color: var(--neu-warning);
+  border: 1px solid var(--neu-line-strong);
+}
+
+.tree-ext-badge {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.58rem;
+  padding: 1px 4px;
+  background: var(--neu-surface-raised);
+  color: var(--neu-warning);
+  border: 1px solid var(--neu-line-strong);
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.file-rank-badge {
+  font-size: 0.65rem;
+  color: var(--neu-warning);
+  margin-right: 4px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.heavy-text {
+  color: var(--neu-accent-text) !important;
+  font-weight: 600;
+}
+
+.heavy-fill {
+  background: linear-gradient(90deg, var(--neu-warning) 0%, var(--neu-danger) 100%) !important;
+}
+
+.tree-action-btn.focus-action {
+  border-color: var(--neu-line-strong);
+  color: var(--neu-success);
+}
+
+.tree-action-btn.focus-action:hover {
+  background: var(--neu-surface-raised);
+  color: var(--neu-warning);
+  border-color: var(--neu-line-strong);
+}
+
+.tree-cell-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.tree-chevron-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--neu-text-secondary);
+  font-size: 0.62rem;
+  cursor: pointer;
+}
+
+.tree-chevron-btn:hover {
+  color: var(--neu-text-primary);
+}
+
+.tree-chevron-spacer {
+  width: 18px;
+  height: 18px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.tree-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.tree-name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--neu-text-primary);
+}
+
+.tree-cell-size {
+  text-align: right;
+  padding-right: 8px;
+  color: var(--neu-text-primary);
+  font-weight: 500;
+}
+
+.tree-cell-percent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+}
+
+.tree-percent-bar-bg {
+  flex: 1;
+  height: 5px;
+  background: var(--neu-surface-raised);
+  border-radius: 1px;
+  overflow: hidden;
+}
+
+.tree-percent-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--neu-surface-raised) 0%, var(--neu-warning) 100%);
+}
+
+.tree-percent-text {
+  font-size: 0.68rem;
+  color: var(--neu-text-secondary);
+  min-width: 44px;
+  text-align: right;
+}
+
+.tree-cell-count {
+  text-align: right;
+  padding-right: 8px;
+  color: var(--neu-text-secondary);
+}
+
+.tree-cell-date {
+  color: var(--neu-text-secondary);
+  font-size: 0.72rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tree-cell-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  justify-content: safe flex-end;
+  min-width: 0;
+  overflow: hidden;
+  gap: 4px;
+  opacity: 0.4;
+  transition: opacity 120ms ease;
+}
+
+.tree-cell-actions > * {
+  flex-shrink: 0;
+}
+
+.tree-row:hover .tree-cell-actions,
+.tree-row.selected .tree-cell-actions {
+  opacity: 1;
+}
+
+.tree-action-btn {
+  padding: 3px 6px;
+  background: var(--neu-surface-raised);
+  border: 1px solid var(--neu-line-strong);
+  color: var(--neu-text-secondary);
+  font-size: 0.65rem;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  cursor: pointer;
+}
+
+.tree-action-btn:hover {
+  background: var(--neu-surface-raised);
+  color: var(--neu-on-accent);
+  border-color: var(--neu-warning);
+}
+
+/* Seção do Treemap (Mapa de Blocos) */
+.disk-treemap-section {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-line);
+}
+
+.treemap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--neu-surface-raised);
+  border-bottom: 1px solid var(--neu-line);
+  gap: 10px;
+}
+
+.treemap-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  overflow: hidden;
+}
+
+.breadcrumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.breadcrumb-btn {
+  background: transparent;
+  border: 0;
+  color: var(--neu-text-secondary);
+  font-size: 0.72rem;
+  padding: 2px 4px;
+  cursor: pointer;
+}
+
+.breadcrumb-btn:hover {
+  color: var(--neu-text-primary);
+  text-decoration: underline;
+}
+
+.breadcrumb-btn.current {
+  color: var(--neu-warning);
+  font-weight: 600;
+}
+
+.breadcrumb-sep {
+  color: var(--neu-text-caption);
+  font-size: 0.72rem;
+}
+
+.treemap-reset-btn {
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.treemap-canvas {
+  position: relative;
+  flex: 1;
+  min-height: 240px;
+  height: 100%;
+  width: 100%;
+  background: var(--neu-surface-sunken);
+  overflow: hidden;
+}
+
+.treemap-box {
+  position: absolute;
+  box-sizing: border-box;
+  border: 1px solid var(--neu-line);
+  overflow: hidden;
+  cursor: pointer;
+  transition: opacity 120ms ease, filter 120ms ease;
+}
+
+.treemap-box:hover {
+  z-index: 10;
+  outline: 2px solid color-mix(in srgb, var(--neu-warning) 45%, var(--neu-line-strong));
+  filter: brightness(1.25);
+}
+
+.treemap-label {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 6px;
+  overflow: hidden;
+  user-select: none;
+  pointer-events: none;
+}
+
+.treemap-label-name {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--neu-text-title);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.treemap-label-size {
+  font-size: 0.62rem;
+  color: var(--neu-text-primary);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
+}
+
+.treemap-tooltip {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  z-index: 9999;
+  background: var(--neu-surface);
+  border: 1px solid var(--neu-warning);
+  padding: 8px 12px;
+  border-radius: 2px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  min-width: 200px;
+}
+
+.treemap-tooltip-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--neu-text-primary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.treemap-tooltip-path {
+  color: var(--neu-text-secondary);
+  font-size: 0.66rem;
+  word-break: break-all;
+  margin-bottom: 6px;
+}
+
+.treemap-tooltip-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 0.7rem;
+  color: var(--neu-text-secondary);
+  border-top: 1px solid var(--neu-line);
+  padding-top: 4px;
+}
+
+.treemap-tooltip-stats strong {
+  color: var(--neu-text-primary);
+}
+
+/* Legenda de Níveis */
+.treemap-legend {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 14px;
+  background: var(--neu-surface);
+  border-top: 1px solid var(--neu-line);
+  flex-wrap: wrap;
+}
+
+.legend-label {
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.62rem;
+  color: var(--neu-text-secondary);
+  letter-spacing: 0.08em;
+}
+
+.legend-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.legend-color-chip {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--neu-line);
+  border-radius: 1px;
+}
+
+.legend-text {
+  font-size: 0.64rem;
+  color: var(--neu-text-secondary);
+}
+
+/* Estado Vazio */
+.disk-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px 20px;
+  text-align: center;
+  color: var(--neu-text-muted);
+}
+
+.disk-empty-icon {
+  font-size: 2.5rem;
+  margin-bottom: 12px;
+  opacity: 0.6;
+}
+
+.disk-empty-state h3 {
+  color: var(--neu-text-primary);
+  font-size: 1.05rem;
+  margin-bottom: 6px;
+}
+
+.disk-empty-state p {
+  max-width: 440px;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.disk-empty-state strong {
+  color: var(--neu-warning);
+}
+
+/* ========================================================================= */
