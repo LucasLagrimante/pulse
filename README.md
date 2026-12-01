@@ -15,7 +15,7 @@ Central nativa para **Windows 11** e **Linux** (com port experimental para **mac
 | :--- | :--- | :--- | :--- |
 | **Windows 11 x64** | Principal (Windows-first) | Instalador NSIS (`.exe`) | WebView2 incluso, APIs Win32/PDH/DXGI/Core Audio/SCM/winget, auto-update silencioso com SHA-256 |
 | **Linux x86_64** | Suportado | `.deb`, `.AppImage` (e `.rpm` opcional) | WebKitGTK 4.1 (Ubuntu 22.04+, Linux Mint 21+, Debian 12+, Fedora 38+; testado no Mint 22.3). `/proc`, `/sys`, `systemd`, PipeWire/PulseAudio, XDG, elevação via `pkexec`, auto-update atômico no AppImage e via `pkexec` no `.deb` |
-| **macOS 11+ (Apple Silicon)** | Em breve / Experimental | `.app`, `.dmg` | Compila no CI sem assinatura/notarização; ainda não validado em hardware e vários módulos seguem em andamento |
+| **macOS 11+ (Apple Silicon)** | Aguardando desenvolvimento | `.app`, `.dmg` (sem release) | CI e release do macOS desativados por enquanto; o port é experimental, não validado em hardware e sem instalador publicado |
 
 ## Recursos
 
@@ -139,7 +139,9 @@ src-tauri/target/release/bundle/SHA256SUMS-linux.txt
 
 O `scripts/build-linux.sh` limpa pacotes de versões antigas, verifica `webkit2gtk-4.1` e liga `APPIMAGE_EXTRACT_AND_RUN=1` automaticamente quando FUSE 2 não está presente. O AppImage roda sem instalação (`chmod +x` e executar; sem FUSE 2, passe `--appimage-extract-and-run`).
 
-### macOS (experimental)
+### macOS (aguardando desenvolvimento)
+
+O CI e o release do macOS estão **desativados**: não há instalador publicado. Os scripts abaixo seguem como ponto de partida do port.
 
 ```bash
 npm run build:macos -- --no-landing      # gera .app + .dmg e SHA256SUMS-macos.txt
