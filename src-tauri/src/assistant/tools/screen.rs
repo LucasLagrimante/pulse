@@ -206,9 +206,137 @@ pub fn capture_foreground_monitor() -> Result<Capture, String> {
     }
 }
 
-#[cfg(not(windows))]
+/// Linux (X11): `XGetImage` da janela raiz recortado ao monitor sob o
+/// cursor. Só leitura de pixels do servidor X, sem arquivo temporário. O
+/// overlay do assistente pode aparecer no canto do print (o X11 não tem o
+/// equivalente ao `WDA_EXCLUDEFROMCAPTURE`).
+#[cfg(target_os = "linux")]
 pub fn capture_foreground_monitor() -> Result<Capture, String> {
-    Err("Captura de tela do assistente disponível apenas no Windows por enquanto.".into())
+    use super::super::x11::{self, Connection};
+    use x11_dl::xlib;
+
+    if x11::wayland_session() {
+        return Err(
+            "Captura de tela do assistente no Linux exige sessão X11 (no Wayland o servidor X só enxerga janelas XWayland)."
+                .into(),
+        );
+    }
+    let conn = Connection::open()?;
+    let root = conn.root();
+    let mut attrs: xlib::XWindowAttributes = unsafe { std::mem::zeroed() };
+    // SAFETY: conexão válida; `attrs` é saída.
+    unsafe { (conn.x.XGetWindowAttributes)(conn.display, root, &mut attrs) };
+    let (rx, ry, rw, rh) = monitor_rect().unwrap_or((0, 0, attrs.width, attrs.height));
+    let (x, y, w, h) = clip_rect((rx, ry, rw, rh), (attrs.width, attrs.height))
+        .ok_or("Monitor fora da área da tela.")?;
+    let window_title = active_window_title(&conn).unwrap_or_default();
+
+    // SAFETY: retângulo dentro da raiz; a imagem é destruída abaixo.
+    let (image, error) = unsafe {
+        x11::trapped(&conn.x, conn.display, || {
+            (conn.x.XGetImage)(
+                conn.display,
+                root,
+                x,
+                y,
+                w as u32,
+                h as u32,
+                (conn.x.XAllPlanes)(),
+                xlib::ZPixmap,
+            )
+        })
+    };
+    if image.is_null() || error.is_some() {
+        return Err(format!(
+            "O servidor X recusou a captura{}.",
+            error.map(|c| format!(" (erro {c})")).unwrap_or_default()
+        ));
+    }
+    // SAFETY: `image` não é nulo e vive até o XDestroyImage.
+    let result = unsafe {
+        let img = &*image;
+        let bgra_layout = img.bits_per_pixel == 32
+            && img.byte_order == xlib::LSBFirst
+            && img.red_mask == 0x00ff_0000
+            && img.green_mask == 0x0000_ff00
+            && img.blue_mask == 0x0000_00ff;
+        if !bgra_layout || img.data.is_null() {
+            Err(format!(
+                "Formato de tela não suportado ({} bits por pixel).",
+                img.bits_per_pixel
+            ))
+        } else {
+            let pitch = img.bytes_per_line as usize;
+            let len = pitch * img.height as usize;
+            let bytes = std::slice::from_raw_parts(img.data as *const u8, len);
+            encode_bgra(bytes, img.width as u32, img.height as u32, pitch)
+        }
+    };
+    unsafe {
+        (conn.x.XDestroyImage)(image);
+    }
+    let (data_url, width, height) = result?;
+    Ok(Capture {
+        data_url,
+        width,
+        height,
+        window_title,
+    })
+}
+
+/// Monitor sob o cursor (coordenadas físicas = coordenadas da raiz do X).
+#[cfg(target_os = "linux")]
+fn monitor_rect() -> Option<(i32, i32, i32, i32)> {
+    let app = super::super::session::app_handle()?;
+    let monitor = app
+        .cursor_position()
+        .ok()
+        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())?;
+    let pos = monitor.position();
+    let size = monitor.size();
+    Some((pos.x, pos.y, size.width as i32, size.height as i32))
+}
+
+/// Título da janela ativa (`_NET_ACTIVE_WINDOW` → `_NET_WM_NAME`/`WM_NAME`).
+#[cfg(target_os = "linux")]
+fn active_window_title(conn: &super::super::x11::Connection) -> Option<String> {
+    use x11_dl::xlib;
+    let active = conn.property(
+        conn.root(),
+        conn.atom("_NET_ACTIVE_WINDOW"),
+        xlib::XA_WINDOW,
+        1,
+    )?;
+    let window = active
+        .get(..std::mem::size_of::<std::os::raw::c_ulong>())
+        .map(|b| std::os::raw::c_ulong::from_ne_bytes(b.try_into().unwrap_or_default()))?;
+    if window == 0 {
+        return None;
+    }
+    let utf8 = conn.atom("UTF8_STRING");
+    let name = conn
+        .property(window, conn.atom("_NET_WM_NAME"), utf8, 256)
+        .filter(|b| !b.is_empty())
+        .or_else(|| conn.property(window, xlib::XA_WM_NAME, xlib::XA_STRING, 256))?;
+    let title = String::from_utf8_lossy(&name).trim().to_owned();
+    (!title.is_empty()).then_some(title)
+}
+
+/// Recorta o retângulo à tela; `None` se não sobrar área.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn clip_rect(rect: (i32, i32, i32, i32), screen: (i32, i32)) -> Option<(i32, i32, i32, i32)> {
+    let (x, y, w, h) = rect;
+    let left = x.max(0);
+    let top = y.max(0);
+    let right = (x + w).min(screen.0);
+    let bottom = (y + h).min(screen.1);
+    (right > left && bottom > top).then_some((left, top, right - left, bottom - top))
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn capture_foreground_monitor() -> Result<Capture, String> {
+    Err("Captura de tela do assistente disponível apenas no Windows e no Linux (X11).".into())
 }
 
 #[cfg(test)]
@@ -221,6 +349,19 @@ mod tests {
         assert_eq!(fit(1440, 2560, 1280), (720, 1280));
         assert_eq!(fit(800, 600, 1280), (800, 600));
         assert_eq!(fit(0, 0, 1280), (0, 0));
+    }
+
+    #[test]
+    fn clips_capture_rect_to_screen() {
+        assert_eq!(
+            clip_rect((1920, 0, 2560, 1440), (4480, 1440)),
+            Some((1920, 0, 2560, 1440))
+        );
+        assert_eq!(
+            clip_rect((-10, -10, 100, 100), (1920, 1080)),
+            Some((0, 0, 90, 90))
+        );
+        assert_eq!(clip_rect((2000, 0, 100, 100), (1920, 1080)), None);
     }
 
     #[test]

@@ -38,12 +38,12 @@ export const VOICE_SPEAKERS: Record<string, { sid: number; label: string }[]> = 
 };
 
 /**
- * Reconhecimento sugerido para esta máquina: precisão total com 8+ núcleos
- * e memória folgada (o WebView limita `deviceMemory` a 8 GB); senão o int8.
+ * Reconhecimento sugerido: sempre o Ultra int8 (~650 MB), leve para qualquer
+ * máquina. A precisão total (~2,4 GB, ~3 GB de RAM) fica como escolha manual
+ * do usuário, nunca como recomendado.
  */
-export function suggestedStt(cores: number | null | undefined, memoryGb?: number | null): string {
-  const strong = cores != null && cores >= 8 && (memoryGb == null || memoryGb >= 8);
-  return strong ? "parakeet-ultra-fp32" : "parakeet-ultra-int8";
+export function suggestedStt(_cores?: number | null, _memoryGb?: number | null): string {
+  return "parakeet-ultra-int8";
 }
 
 /** Idiomas para forçar a transcrição (só modelos Whisper aceitam). */

@@ -197,6 +197,11 @@ fn apply_window_theme<R: tauri::Runtime>(app: &AppHandle<R>, theme: &str) {
     };
 
     for window in app.webview_windows().values() {
+        // A Dock do Shell (Linux) é transparente: um fundo opaco a transformaria
+        // numa caixa retangular atrás da pílula.
+        if window.label() == "shell-dock" {
+            continue;
+        }
         let _ = window.set_theme(Some(window_theme));
         let _ = window.set_background_color(Some(background));
     }
@@ -807,6 +812,10 @@ fn show_main_internal(app: &AppHandle) -> Result<(), String> {
         window.show().map_err(|e| e.to_string())?;
         window.unminimize().map_err(|e| e.to_string())?;
         window.set_focus().map_err(|e| e.to_string())?;
+        // KWin nega o foco pedido por `set_focus` a um app em segundo plano:
+        // sem a ativação EWMH, o clique no Pulse da barra não traz a janela.
+        #[cfg(target_os = "linux")]
+        crate::custom_dock::raise_own_window("Pulse");
         let _ = window.emit("pulse://foreground-changed", true);
     }
     Ok(())

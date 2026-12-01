@@ -14,6 +14,8 @@ export const NetworkSecurity = lazy(() => import("./NetworkSecurity").then(modul
 export const SecurityHub = lazy(() => import("./SecurityHub").then(module => ({ default: module.SecurityHub })));
 export const BetaHub = lazy(() => import("./BetaHub").then(module => ({ default: module.BetaHub })));
 export const LauncherWindow = lazy(() => import("./LauncherWindow").then(module => ({ default: module.LauncherWindow })));
+export const ShellTopBar = lazy(() => import("./ShellTopBar").then(module => ({ default: module.ShellTopBar })));
+export const ShellDock = lazy(() => import("./ShellDock").then(module => ({ default: module.ShellDock })));
 export const AssistantHub = lazy(() => import("./assistant/AssistantHub").then(module => ({ default: module.AssistantHub })));
 export const AssistantFab = lazy(() => import("./assistant/AssistantFab").then(module => ({ default: module.AssistantFab })));
 export const AssistantOverlay = lazy(() => import("./assistant/AssistantOverlay").then(module => ({ default: module.AssistantOverlay })));

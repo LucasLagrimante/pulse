@@ -5,14 +5,32 @@
 //! bateria principal do notebook (`scope == System` ou `BAT*`).
 
 use super::{
-    classify_kind, measured_percent, normalize_devices, now_unix_ms, unavailable_percent,
-    PeripheralBatteryDevice, PeripheralBatterySnapshot, PeripheralTransport,
+    classify_kind, hidraw_linux, measured_percent, normalize_devices, now_unix_ms,
+    unavailable_percent, PeripheralBatteryDevice, PeripheralBatterySnapshot, PeripheralTransport,
 };
 use std::{fs, path::Path};
 
 const POWER_SUPPLY_DIR: &str = "/sys/class/power_supply";
 
-pub fn collect() -> PeripheralBatterySnapshot {
+pub fn collect_with_diagnostics() -> (PeripheralBatterySnapshot, Vec<String>) {
+    let mut diagnostics = Vec::new();
+    let mut snapshot = collect_sysfs();
+    let hid_devices = hidraw_linux::collect_hyperx(&mut diagnostics);
+    if !hid_devices.is_empty() {
+        snapshot.devices.extend(hid_devices);
+        snapshot.devices = normalize_devices(std::mem::take(&mut snapshot.devices));
+    }
+    if hidraw_linux::has_inaccessible_supported_device() {
+        let hint = " Há um headset compatível sem permissão de leitura: reinstale o pacote .deb do Pulse (regra udev) ou reconecte o dongle.";
+        snapshot.platform_note = Some(format!(
+            "{}{hint}",
+            snapshot.platform_note.take().unwrap_or_default()
+        ));
+    }
+    (snapshot, diagnostics)
+}
+
+fn collect_sysfs() -> PeripheralBatterySnapshot {
     let root = Path::new(POWER_SUPPLY_DIR);
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
@@ -54,11 +72,29 @@ pub fn collect() -> PeripheralBatterySnapshot {
             _ => None,
         };
 
-        let battery_percent =
-            match read_trimmed(&path.join("capacity")).and_then(|raw| raw.parse::<u8>().ok()) {
-                Some(pct) => measured_percent(pct),
+        let capacity = read_trimmed(&path.join("capacity")).and_then(|raw| raw.parse::<u8>().ok());
+        let level = read_trimmed(&path.join("capacity_level"));
+        let mut estimated = false;
+        let battery_percent = match capacity {
+            Some(pct) => measured_percent(pct),
+            // Alguns dispositivos (ex.: Logitech via hid-logitech-hidpp) só expõem
+            // o nível discreto; vira uma estimativa em vez de "indisponível".
+            None => match level.as_deref().and_then(percent_from_level) {
+                Some(pct) => {
+                    estimated = true;
+                    measured_percent(pct)
+                }
                 None => unavailable_percent("O driver não reportou o percentual em capacity."),
-            };
+            },
+        };
+        let source = if estimated {
+            format!(
+                "Linux power_supply ({dir_name}) — nível {}, valor estimado",
+                level.as_deref().unwrap_or("?")
+            )
+        } else {
+            format!("Linux power_supply ({dir_name})")
+        };
 
         devices.push(PeripheralBatteryDevice {
             id: format!("sysfs-{dir_name}"),
@@ -70,7 +106,7 @@ pub fn collect() -> PeripheralBatterySnapshot {
             connected: online,
             charging,
             battery_percent,
-            source: format!("Linux power_supply ({dir_name})"),
+            source,
         });
     }
 
@@ -82,6 +118,18 @@ pub fn collect() -> PeripheralBatterySnapshot {
                 .to_owned(),
         ),
         collected_at_unix_ms: now_unix_ms(),
+    }
+}
+
+/// Converte `capacity_level` do kernel num percentual aproximado (ponto médio da faixa).
+fn percent_from_level(level: &str) -> Option<u8> {
+    match level.to_ascii_lowercase().as_str() {
+        "critical" => Some(5),
+        "low" => Some(15),
+        "normal" => Some(50),
+        "high" => Some(80),
+        "full" => Some(100),
+        _ => None,
     }
 }
 

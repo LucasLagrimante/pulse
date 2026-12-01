@@ -95,6 +95,8 @@ export type AssistantStatus = {
   listeningReady: boolean;
   voiceReady: boolean;
   hotkeyLabel: string;
+  /** Limitação do atalho global nesta sessão (ex.: Wayland). */
+  hotkeyNote?: string | null;
   config: AssistantConfig;
   models: LocalModelStatus[];
   downloads: DownloadProgress[];

@@ -98,6 +98,10 @@ export type DockStatus = {
   engine: string;
   unavailableReason: string | null;
   lastError: string | null;
+  /** `false` onde só a Barra Superior existe (Linux). Ausente em backends antigos. */
+  dockAvailable?: boolean;
+  /** Escopo/limitações da plataforma (ex.: Wayland sem reserva de área). */
+  platformNote?: string | null;
 };
 
 export type DockAppCandidate = {

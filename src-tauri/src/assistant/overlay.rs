@@ -11,6 +11,11 @@
 //!   o mouse. Clicar nela não ativa nada (NOACTIVATE), então não há o que
 //!   atravessar.
 //!
+//! No Linux (X11) o equivalente é a janela GTK sem aceitar foco
+//! (`accept_focus = false`, `focus_on_map = false`), tipo "notificação"
+//! (fica acima das outras e fora da barra de tarefas) e posicionada no canto
+//! inferior direito da área útil do monitor onde está o cursor.
+//!
 //! Em jogo de tela cheia **exclusiva** nenhuma janela aparece por cima: aí o
 //! assistente responde só por voz (`exclusive_fullscreen_active`).
 
@@ -88,6 +93,8 @@ fn prepare_window(w: &WebviewWindow) {
     if let Some(h) = hwnd_of(w) {
         win::prepare(h);
     }
+    #[cfg(target_os = "linux")]
+    linux::prepare(w);
     crate::window_shape::apply_rounded(w, 18.0);
 }
 
@@ -261,6 +268,88 @@ mod win {
     }
 }
 
+#[cfg(target_os = "linux")]
+mod linux {
+    use gtk::prelude::{GtkWindowExt, WidgetExt};
+    use tauri::{Manager, PhysicalPosition, PhysicalSize, WebviewWindow};
+
+    /// Último retângulo físico aplicado (x, y, largura, altura).
+    pub static LAST_RECT: std::sync::Mutex<Option<(i32, i32, i32, i32)>> =
+        std::sync::Mutex::new(None);
+
+    /// Janela que não recebe foco nem ao aparecer nem ao clicar, sempre por
+    /// cima e fora da barra de tarefas/alternador. GTK só no thread principal.
+    pub fn prepare(w: &WebviewWindow) {
+        let window = w.clone();
+        let _ = w.run_on_main_thread(move || {
+            let Ok(gtk_window) = window.gtk_window() else {
+                return;
+            };
+            gtk_window.set_accept_focus(false);
+            gtk_window.set_focus_on_map(false);
+            gtk_window.set_skip_taskbar_hint(true);
+            gtk_window.set_skip_pager_hint(true);
+            gtk_window.set_keep_above(true);
+            // Dica de tipo só vale antes de mapear; a janela nasce oculta.
+            if !gtk_window.is_visible() {
+                gtk_window.set_type_hint(gtk::gdk::WindowTypeHint::Notification);
+            }
+        });
+    }
+
+    /// Área útil (física) e escala do monitor sob o cursor (ou o principal).
+    pub fn target_work_area(
+        w: &WebviewWindow,
+    ) -> Option<(PhysicalPosition<i32>, PhysicalSize<u32>, f64)> {
+        let app = w.app_handle();
+        let monitor = app
+            .cursor_position()
+            .ok()
+            .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
+            .or_else(|| app.primary_monitor().ok().flatten())
+            .or_else(|| w.current_monitor().ok().flatten())?;
+        let area = monitor.work_area();
+        Some((area.position, area.size, monitor.scale_factor()))
+    }
+
+    /// Canto inferior direito (pura, para teste).
+    pub fn corner(
+        area_pos: (i32, i32),
+        area_size: (u32, u32),
+        size: (i32, i32),
+        margin: (i32, i32),
+    ) -> (i32, i32) {
+        let right = area_pos.0 + area_size.0 as i32;
+        let bottom = area_pos.1 + area_size.1 as i32;
+        (
+            (right - size.0 - margin.0).max(area_pos.0),
+            (bottom - size.1 - margin.1).max(area_pos.1),
+        )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        #[test]
+        fn places_in_bottom_right_of_work_area() {
+            // Monitor 1920x1080 com painel de 44 px embaixo.
+            assert_eq!(
+                super::corner((0, 0), (1920, 1036), (420, 104), (32, 40)),
+                (1468, 892)
+            );
+            // Segundo monitor à direita.
+            assert_eq!(
+                super::corner((1920, 0), (2560, 1440), (840, 208), (64, 80)),
+                (3576, 1152)
+            );
+            // Área menor que a janela: não sai pela esquerda/topo.
+            assert_eq!(
+                super::corner((0, 0), (100, 100), (420, 104), (32, 40)),
+                (0, 0)
+            );
+        }
+    }
+}
+
 #[cfg(windows)]
 fn hwnd_of(w: &WebviewWindow) -> Option<windows::Win32::Foundation::HWND> {
     w.hwnd().ok().map(|h| windows::Win32::Foundation::HWND(h.0))
@@ -281,6 +370,10 @@ pub fn destroy(app: &AppHandle) {
     #[cfg(windows)]
     {
         *LAST_RECT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        *linux::LAST_RECT.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 }
 
@@ -358,7 +451,41 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
         }
         before == after
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        let Some((pos, size, scale)) = linux::target_work_area(&w) else {
+            let _ = w.set_size(tauri::LogicalSize::new(width, height));
+            let _ = w.show();
+            return true;
+        };
+        let pw = (width.clamp(48.0, 480.0) * scale).round() as i32;
+        let ph = (height.clamp(48.0, 640.0) * scale).round() as i32;
+        let margin = (
+            (MARGIN_X * scale).round() as i32,
+            (MARGIN_Y * scale).round() as i32,
+        );
+        let (x, y) = linux::corner((pos.x, pos.y), (size.width, size.height), (pw, ph), margin);
+        let rect = (x, y, pw, ph);
+        let visible = w.is_visible().unwrap_or(false);
+        let mut last = linux::LAST_RECT.lock().unwrap_or_else(|e| e.into_inner());
+        if visible && *last == Some(rect) {
+            return true;
+        }
+        *last = Some(rect);
+        drop(last);
+        let _ = w.set_size(tauri::PhysicalSize::new(pw as u32, ph as u32));
+        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        if !visible {
+            // `show` (sem `set_focus`): com accept_focus=false o gerenciador
+            // de janelas não tira o foco da janela ativa.
+            let _ = w.show();
+            let _ = w.set_always_on_top(true);
+            // Alguns gerenciadores reposicionam ao mapear: reaplica a posição.
+            let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+        true
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = w.set_size(tauri::LogicalSize::new(width, height));
         let _ = w.show();

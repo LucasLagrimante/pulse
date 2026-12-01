@@ -437,6 +437,9 @@ pub fn collect() -> PulseSelfMemory {
         );
         sys.processes()
             .iter()
+            // No Linux cada thread aparece como processo com o RSS do pai:
+            // contá-las multiplicaria a RAM (ex.: 51 × 1,3 GB).
+            .filter(|(_, proc_)| proc_.thread_kind().is_none())
             .map(|(pid, proc_)| RawEntry {
                 pid: pid.as_u32(),
                 parent: proc_.parent().map(Pid::as_u32),

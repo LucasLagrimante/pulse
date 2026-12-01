@@ -78,6 +78,24 @@ rm -f src-tauri/target/release/bundle/deb/*.deb \
       src-tauri/target/release/bundle/rpm/*.rpm \
       src-tauri/target/release/bundle/SHA256SUMS-linux.txt
 
+# Processo de voz do Pulse Assistente (sherpa-onnx): binário + .so ao lado,
+# empacotados por tauri.linux.conf.json (resources/assistant/*). Sem os
+# headers da ALSA o pacote sai sem voz e o assistente roda em modo texto.
+ASSISTANT_RES="src-tauri/resources/assistant"
+find "$ASSISTANT_RES" -mindepth 1 ! -name '.gitkeep' -delete
+if pkg-config --exists alsa 2>/dev/null; then
+  echo "==> 2b/4 pulse-assistant-host (voz local, sherpa-onnx)"
+  ASSISTANT_TARGET="src-tauri/target/assistant-host"
+  CARGO_TARGET_DIR="$ASSISTANT_TARGET" cargo build --release --locked \
+    --manifest-path src-tauri/assistant-host/Cargo.toml
+  for file in pulse-assistant-host libonnxruntime.so libsherpa-onnx-c-api.so libsherpa-onnx-cxx-api.so; do
+    install -m 0755 "$ASSISTANT_TARGET/release/$file" "$ASSISTANT_RES/$file"
+  done
+else
+  echo "Aviso: libasound2-dev ausente; o pacote sai sem o processo de voz (assistente em modo texto)." >&2
+  echo "       Debian/Ubuntu/Mint: sudo apt install -y libasound2-dev" >&2
+fi
+
 echo "==> 3/4  tauri build (Linux: $BUNDLES)"
 npx tauri build --bundles "$BUNDLES" --config '{"build":{"beforeBuildCommand":""}}' -- --locked
 

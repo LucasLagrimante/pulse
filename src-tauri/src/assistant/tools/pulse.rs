@@ -103,6 +103,15 @@ pub fn compute_top_bar_widgets(
     (next, changed)
 }
 
+/// Memória em linguagem natural para o assistente falar: GB a partir de 1 GB.
+fn format_memory_mb(mb: f64) -> String {
+    if mb >= 1024.0 {
+        format!("{:.1} GB", mb / 1024.0).replace('.', ",")
+    } else {
+        format!("{:.0} MB", mb)
+    }
+}
+
 /// Diagnóstico real do estado atual do Pulse (RAM própria + funções ativas).
 pub fn status_summary() -> PulseActionOutcome {
     let mem = crate::self_memory::collect();
@@ -121,14 +130,17 @@ pub fn status_summary() -> PulseActionOutcome {
             .iter()
             .map(|s| {
                 format!(
-                    "{}: {:.1} MB ({:.0}%, {} proc.)",
-                    s.label, s.memory_mb, s.share_percent, s.process_count
+                    "{}: {} ({:.0}%, {} proc.)",
+                    s.label,
+                    format_memory_mb(s.memory_mb),
+                    s.share_percent,
+                    s.process_count
                 )
             })
             .collect();
         lines.push(format!(
-            "Memória RAM atual do Pulse: {:.1} MB total ({} processos, estado: {}). Breakdown: {}.",
-            mem.total_mb,
+            "Memória RAM atual do Pulse: {} no total ({} processos, estado: {}). Detalhe: {}.",
+            format_memory_mb(mem.total_mb),
             mem.process_count,
             mem.status,
             segs.join(" | ")
@@ -604,5 +616,17 @@ mod tests {
             next,
             vec!["cpu".to_owned(), "tray".to_owned(), "clock".to_owned()]
         );
+    }
+}
+
+#[cfg(test)]
+mod memory_format_tests {
+    use super::format_memory_mb;
+
+    #[test]
+    fn memory_is_spoken_in_gb_when_large() {
+        assert_eq!(format_memory_mb(390.3), "390 MB");
+        assert_eq!(format_memory_mb(2048.0), "2,0 GB");
+        assert_eq!(format_memory_mb(53_760.0), "52,5 GB");
     }
 }

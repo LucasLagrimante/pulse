@@ -14,7 +14,7 @@ Central nativa para **Windows 11** e **Linux** (com port experimental para **mac
 | Plataforma | Status | Formatos | Observações |
 | :--- | :--- | :--- | :--- |
 | **Windows 11 x64** | Principal (Windows-first) | Instalador NSIS (`.exe`) | WebView2 incluso, APIs Win32/PDH/DXGI/Core Audio/SCM/winget, auto-update silencioso com SHA-256 |
-| **Linux x86_64** | Suportado | `.deb`, `.AppImage` (e `.rpm` opcional) | WebKitGTK 4.1 (Ubuntu 22.04+, Linux Mint 21+, Debian 12+, Fedora 38+; testado no Mint 22.3). `/proc`, `/sys`, `systemd`, PipeWire/PulseAudio, XDG, elevação via `pkexec`, auto-update atômico no AppImage |
+| **Linux x86_64** | Suportado | `.deb`, `.AppImage` (e `.rpm` opcional) | WebKitGTK 4.1 (Ubuntu 22.04+, Linux Mint 21+, Debian 12+, Fedora 38+; testado no Mint 22.3). `/proc`, `/sys`, `systemd`, PipeWire/PulseAudio, XDG, elevação via `pkexec`, auto-update atômico no AppImage e via `pkexec` no `.deb` |
 | **macOS 11+ (Apple Silicon)** | Em breve / Experimental | `.app`, `.dmg` | Compila no CI sem assinatura/notarização; ainda não validado em hardware e vários módulos seguem em andamento |
 
 ## Recursos
@@ -206,7 +206,7 @@ A implementação Python original foi removida da árvore atual e permanece no h
 
 O monitoramento (processos, desempenho, armazenamento, inicialização, serviços, rede, áudio e debug) roda inteiramente na máquina, sem conta e sem telemetria. Com o modo Debug ligado, a trilha de auditoria é gravada localmente por 7 dias (`%LOCALAPPDATA%\Pulse\logs` no Windows, `~/.local/share/Pulse/logs` no Linux e `~/Library/Application Support/Pulse/logs` no macOS); com ele desligado, nada é gravado. Três funções acessam a internet (e todas podem ser desativadas ou só rodam sob demanda):
 
-- **Atualização automática ao iniciar**: ao abrir, o Pulse consulta `https://pulse.lagrimante.com.br/release.json`. No Windows (NSIS) e no Linux (AppImage em pasta gravável), baixa o binário oficial da GitHub Release, valida o `SHA-256` e atualiza automaticamente; em `.deb` ou macOS, apenas notifica com o link da Release. Pode ser desativada a qualquer momento no topo do app (`ATUALIZAR AO INICIAR`) ou no menu da bandeja.
+- **Atualização automática ao iniciar**: ao abrir, o Pulse consulta `https://pulse.lagrimante.com.br/release.json`. No Windows (NSIS) e no Linux (AppImage em pasta gravável), baixa o binário oficial da GitHub Release, valida o `SHA-256` e atualiza automaticamente; no `.deb`, baixa o pacote, exige o `SHA-256` do manifesto e instala com `pkexec apt-get install` (pede a senha de administrador uma vez por versão; cancelar adia a nova tentativa automática por 6 h); em `.rpm` ou macOS, apenas notifica com o link da Release. Pode ser desativada a qualquer momento no topo do app (`ATUALIZAR AO INICIAR`) ou no menu da bandeja.
 - **Cotas de IA**: consulta o uso das suas assinaturas diretamente nos endpoints oficiais de cada provedor (Anthropic, OpenAI, Google, OpenRouter, OpenCode) com credenciais locais ou chaves salvas no cofre nativo (Credential Manager no Windows; Secret Service no Linux). Nada passa por servidores do Pulse.
 - **Assistentes com IA (Armazenamento / Serviços)**: abrem o CLI escolhido (Claude Code, Codex ou Antigravity) com um resumo local. O comando completo é exibido antes da execução.
 

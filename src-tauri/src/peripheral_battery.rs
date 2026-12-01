@@ -26,6 +26,8 @@ mod hid_windows;
 mod windows;
 
 #[cfg(target_os = "linux")]
+mod hidraw_linux;
+#[cfg(target_os = "linux")]
 mod linux;
 
 #[cfg(target_os = "macos")]
@@ -532,7 +534,7 @@ fn collect_fresh() -> (PeripheralBatterySnapshot, Vec<String>) {
     }
     #[cfg(target_os = "linux")]
     {
-        (linux::collect(), Vec::new())
+        linux::collect_with_diagnostics()
     }
     #[cfg(target_os = "macos")]
     {
@@ -813,7 +815,7 @@ pub async fn export_peripheral_diagnostics() -> String {
     report
 }
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 #[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) mod hid_protocol {
     use super::PeripheralKind;

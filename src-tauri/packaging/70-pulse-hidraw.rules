@@ -1,0 +1,5 @@
+# Pulse: libera ao usuário da sessão gráfica (uaccess) a leitura de bateria de
+# headsets sem fio via hidraw, sem precisar de root.
+# HyperX (HP 03f0 / Kingston 0951)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="03f0", TAG+="uaccess"
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{idVendor}=="0951", TAG+="uaccess"

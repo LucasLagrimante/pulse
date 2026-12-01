@@ -1,11 +1,15 @@
-//! Pulse Shell nativo em Win32 + Direct2D (Beta — somente Windows):
+//! Pulse Shell nativo em Win32 + Direct2D (Beta):
 //! Barra Superior estilo macOS + Dock inferior + Reserva de WorkArea (`SHAppBarMessage`) +
 //! System Tray Proxy + Watchdog reversível da barra nativa do Windows.
+//!
+//! No Linux a Barra Superior (`linux_topbar`) e a Dock (`linux_dock`) são janelas
+//! webview; "ocultar a barra nativa" é ocultar o painel do KDE Plasma
+//! (`linux_panel`), de forma reversível.
 
 use crate::beta_features::BetaFeaturesConfig;
 use serde::Serialize;
 use std::sync::{Mutex, OnceLock};
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 use tauri::Manager;
 use tauri::{AppHandle, Emitter};
 
@@ -15,10 +19,26 @@ pub mod appbar;
 pub mod dock_window;
 #[cfg(windows)]
 pub mod icons;
+#[cfg(target_os = "linux")]
+pub mod linux_apps;
+#[cfg(target_os = "linux")]
+pub mod linux_dock;
+#[cfg(target_os = "linux")]
+pub mod linux_panel;
+#[cfg(target_os = "linux")]
+pub mod linux_menu;
+#[cfg(target_os = "linux")]
+pub mod linux_topbar;
+#[cfg(target_os = "linux")]
+pub mod linux_tray;
+#[cfg(target_os = "linux")]
+pub mod linux_windows;
 #[cfg(windows)]
 pub mod power;
 #[cfg(windows)]
 pub mod shell_log;
+#[cfg(any(windows, target_os = "linux"))]
+pub mod shell_widgets;
 #[cfg(windows)]
 pub mod telemetry_feed;
 #[cfg(windows)]
@@ -43,6 +63,18 @@ pub struct DockStatus {
     pub engine: &'static str,
     pub unavailable_reason: Option<String>,
     pub last_error: Option<String>,
+    /// `false` onde a Dock não existe: a UI esconde as opções dela.
+    pub dock_available: bool,
+    /// Escopo e limitações da plataforma atual (ex.: Wayland sem reserva de área).
+    pub platform_note: Option<String>,
+}
+
+/// Entrada do menu de contexto da Dock (Linux), renderizada em HTML pelo frontend.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DockMenuEntry {
+    pub label: String,
+    pub action: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -68,7 +100,7 @@ fn clone_app_handle() -> Option<AppHandle> {
 }
 
 pub fn is_supported() -> bool {
-    cfg!(windows)
+    cfg!(any(windows, target_os = "linux"))
 }
 
 /// Se o binário foi iniciado no modo sentinela (`--dock-watchdog <pid>`),
@@ -129,6 +161,13 @@ pub fn init(app: AppHandle) {
             let _ = std::thread::Builder::new()
                 .name("pulse-shell-recover".to_owned())
                 .spawn(windows::recover_orphaned_session_if_needed);
+        }
+        // Linux: um ocultamento do painel do Plasma que sobrou de uma queda é desfeito.
+        #[cfg(target_os = "linux")]
+        {
+            let _ = std::thread::Builder::new()
+                .name("pulse-shell-recover".to_owned())
+                .spawn(|| linux_panel::recover_pending_if_disabled(false));
         }
     }
 }
@@ -222,6 +261,28 @@ pub fn trigger_emergency_restore_from_shell() {
     });
 }
 
+/// Retângulo do monitor em pixels físicos, independente da API do SO.
+#[cfg(any(windows, target_os = "linux"))]
+#[derive(Debug, Clone, Copy)]
+pub struct PopupMonitor {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+#[cfg(windows)]
+impl From<::windows::Win32::Foundation::RECT> for PopupMonitor {
+    fn from(rect: ::windows::Win32::Foundation::RECT) -> Self {
+        Self {
+            left: rect.left,
+            top: rect.top,
+            right: rect.right,
+            bottom: rect.bottom,
+        }
+    }
+}
+
 #[cfg(windows)]
 pub fn toggle_quick_panel_at(
     anchor_center_x: i32,
@@ -232,7 +293,7 @@ pub fn toggle_quick_panel_at(
     toggle_shell_popup_at("full", anchor_center_x, bar_bottom_y, monitor, scale);
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn popup_mode_slot() -> &'static Mutex<String> {
     static LAST_POPUP_MODE: OnceLock<Mutex<String>> = OnceLock::new();
     LAST_POPUP_MODE.get_or_init(|| Mutex::new(String::new()))
@@ -240,7 +301,7 @@ fn popup_mode_slot() -> &'static Mutex<String> {
 
 /// Fecha o popup da Barra Superior, se estiver aberto. Usado pelo duplo clique
 /// nos widgets de recurso, que abre o Desempenho no lugar do painel.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn hide_shell_popup() {
     if let Some(app) = clone_app_handle() {
         tauri::async_runtime::spawn(async move {
@@ -263,6 +324,34 @@ pub fn toggle_shell_popup_at(
     anchor_center_x: i32,
     bar_bottom_y: i32,
     monitor: ::windows::Win32::Foundation::RECT,
+    scale: f32,
+) {
+    toggle_shell_popup(mode, anchor_center_x, bar_bottom_y, monitor.into(), scale);
+}
+
+/// Modos aceitos pelo popup do Shell (`TrayFlyout` ouve `pulse://flyout-mode`).
+#[cfg(any(windows, target_os = "linux"))]
+pub fn popup_mode(raw: &str) -> Option<&'static str> {
+    const MODES: [&str; 9] = [
+        "full",
+        "audio",
+        "quotas",
+        "clock",
+        "peripherals",
+        "cpu",
+        "ram",
+        "gpu",
+        "network",
+    ];
+    MODES.iter().copied().find(|mode| *mode == raw)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn toggle_shell_popup(
+    mode: &'static str,
+    anchor_center_x: i32,
+    bar_bottom_y: i32,
+    monitor: PopupMonitor,
     scale: f32,
 ) {
     let mode_slot = popup_mode_slot();
@@ -334,7 +423,17 @@ pub fn apply_config(config: &BetaFeaturesConfig) -> Result<(), String> {
     {
         windows::apply_config(config)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        match clone_app_handle() {
+            Some(app) => apply_linux_shell(&app, config),
+            None if config.custom_dock => {
+                Err("O Pulse ainda não terminou de iniciar o Pulse Shell.".to_owned())
+            }
+            None => Ok(()),
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         if config.custom_dock {
             Err(
@@ -347,10 +446,40 @@ pub fn apply_config(config: &BetaFeaturesConfig) -> Result<(), String> {
     }
 }
 
+/// Linux: Barra Superior, depois Dock e por fim o painel do Plasma. Só a falha da
+/// Barra devolve erro (o chamador desliga o Shell); Dock e painel registram o
+/// problema no status sem derrubar a barra que já funciona.
+#[cfg(target_os = "linux")]
+fn apply_linux_shell(app: &AppHandle, config: &BetaFeaturesConfig) -> Result<(), String> {
+    linux_topbar::apply_config(app, config)?;
+    if let Err(err) = linux_dock::apply_config(app, config) {
+        crate::debug::record("custom_dock_dock", 0, Err(&err));
+    }
+    if config.custom_dock && config.dock_hide_native_taskbar {
+        if let Err(err) = linux_panel::hide_native_panel() {
+            crate::debug::record("custom_dock_panel_hide", 0, Err(&err));
+        }
+    } else if let Err(err) = linux_panel::restore_native_panel() {
+        crate::debug::record("custom_dock_panel_restore", 0, Err(&err));
+    }
+    Ok(())
+}
+
 pub fn shutdown() {
     #[cfg(windows)]
     {
         windows::shutdown();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // O painel volta primeiro: se algo travar adiante, o desktop já está inteiro.
+        if let Err(err) = linux_panel::restore_native_panel() {
+            crate::debug::record("custom_dock_panel_restore", 0, Err(&err));
+        }
+        if let Some(app) = clone_app_handle() {
+            linux_dock::stop(&app);
+            linux_topbar::stop(&app);
+        }
     }
 }
 
@@ -359,7 +488,22 @@ pub fn status() -> DockStatus {
     {
         windows::status()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        DockStatus {
+            supported: true,
+            running: clone_app_handle().is_some_and(|app| linux_topbar::is_running(&app)),
+            native_taskbar_hidden: linux_panel::is_hidden(),
+            watchdog_active: false,
+            item_count: linux_dock::item_count(),
+            engine: linux_topbar::engine_label(),
+            unavailable_reason: None,
+            last_error: linux_topbar::last_error().or_else(linux_dock::last_error),
+            dock_available: true,
+            platform_note: Some(linux_dock::platform_note()),
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         DockStatus {
             supported: false,
@@ -373,6 +517,8 @@ pub fn status() -> DockStatus {
                     .to_owned(),
             ),
             last_error: None,
+            dock_available: false,
+            platform_note: None,
         }
     }
 }
@@ -388,9 +534,22 @@ pub async fn restore_windows_taskbar(app: AppHandle) -> Result<DockStatus, Strin
     {
         let _ = tauri::async_runtime::spawn_blocking(windows::restore_taskbar_and_stop).await;
     }
+    #[cfg(target_os = "linux")]
+    let panel_error = {
+        let _ = tauri::async_runtime::spawn_blocking(shutdown).await;
+        // `shutdown` engole o erro; repete para devolver o motivo à interface.
+        tauri::async_runtime::spawn_blocking(linux_panel::restore_native_panel)
+            .await
+            .ok()
+            .and_then(Result::err)
+    };
     let updated = crate::beta_features::disable_custom_dock_flag()?;
     let _ = app.emit("pulse://beta-features-changed", &updated);
     crate::debug::record("custom_dock_restore_taskbar", 0, Ok(()));
+    #[cfg(target_os = "linux")]
+    if let Some(err) = panel_error {
+        return Err(err);
+    }
     Ok(status())
 }
 
@@ -402,8 +561,383 @@ pub async fn list_dock_candidates() -> Vec<DockAppCandidate> {
             .await
             .unwrap_or_default()
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(linux_dock::list_candidates)
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         Vec::new()
+    }
+}
+
+/// Telemetria dos widgets da Barra Superior webview (Linux). Em outras
+/// plataformas devolve `supported: false`: a barra do Windows lê o feed nativo.
+#[tauri::command]
+pub async fn get_shell_topbar_snapshot(
+    force_volume: Option<bool>,
+    force_peripherals: Option<bool>,
+) -> ShellTopbarSnapshotPayload {
+    #[cfg(target_os = "linux")]
+    {
+        let force_volume = force_volume.unwrap_or(false);
+        let force_peripherals = force_peripherals.unwrap_or(false);
+        tauri::async_runtime::spawn_blocking(move || {
+            linux_topbar::collect_snapshot(force_volume, force_peripherals)
+        })
+        .await
+        .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (force_volume, force_peripherals);
+        ShellTopbarSnapshotPayload::default()
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub type ShellTopbarSnapshotPayload = linux_topbar::ShellTopbarSnapshot;
+
+#[cfg(not(target_os = "linux"))]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellTopbarSnapshotPayload {
+    pub supported: bool,
+}
+
+/// Abre (ou fecha, se já estiver no mesmo modo) o popup de um widget da Barra
+/// Superior webview, ancorado em `anchor_x` (px CSS a partir da borda esquerda).
+#[tauri::command]
+pub fn shell_topbar_toggle_popup(mode: String, anchor_x: f64) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let mode = popup_mode(mode.trim()).ok_or_else(|| format!("Popup desconhecido: {mode}"))?;
+        let app = clone_app_handle().ok_or_else(|| "Pulse ainda iniciando.".to_owned())?;
+        let (center_x, bar_bottom, monitor, scale) = linux_topbar::popup_anchor(&app, anchor_x)
+            .ok_or_else(|| "A Barra Superior não está aberta.".to_owned())?;
+        toggle_shell_popup(mode, center_x, bar_bottom, monitor, scale);
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (mode, anchor_x);
+        Err("Os popups da Barra Superior webview existem só no Linux.".to_owned())
+    }
+}
+
+/// Fecha o popup aberto pela Barra Superior (duplo clique abre o Desempenho).
+#[tauri::command]
+pub fn shell_topbar_hide_popup() {
+    #[cfg(any(windows, target_os = "linux"))]
+    hide_shell_popup();
+}
+
+#[cfg(target_os = "linux")]
+pub type ShellDockSnapshotPayload = linux_dock::ShellDockSnapshot;
+
+#[cfg(not(target_os = "linux"))]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellDockSnapshotPayload {
+    pub supported: bool,
+}
+
+/// Itens da Dock webview (Linux): janelas abertas agrupadas por app + fixados.
+#[tauri::command]
+pub async fn get_shell_dock_snapshot() -> ShellDockSnapshotPayload {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(linux_dock::collect_snapshot)
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        ShellDockSnapshotPayload::default()
+    }
+}
+
+/// Ícones (data URL PNG/SVG) por identificador; `null` quando não há ícone.
+#[tauri::command]
+pub async fn get_shell_dock_icons(
+    ids: Vec<String>,
+) -> std::collections::HashMap<String, Option<String>> {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(move || linux_dock::icons_for(ids))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = ids;
+        std::collections::HashMap::new()
+    }
+}
+
+/// Clique num ícone da Dock: abre, ativa, cicla ou minimiza.
+#[tauri::command]
+pub async fn shell_dock_activate(key: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(move || linux_dock::activate_item(&key))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = key;
+        Err("A Dock webview existe só no Linux.".to_owned())
+    }
+}
+
+/// Entradas do menu de contexto de um ícone da Dock (renderizado em HTML).
+#[tauri::command]
+pub async fn shell_dock_context_menu(key: String) -> Result<Vec<DockMenuEntry>, String> {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(move || linux_dock::context_menu_entries(&key))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = key;
+        Err("A Dock webview existe só no Linux.".to_owned())
+    }
+}
+
+/// Executa uma entrada do menu de contexto (`launch`, `togglePin`, `close`).
+#[tauri::command]
+pub async fn shell_dock_menu_action(key: String, action: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(move || linux_dock::run_menu_action(&key, &action))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (key, action);
+        Err("A Dock webview existe só no Linux.".to_owned())
+    }
+}
+
+/// Região da janela da Dock que recebe cliques: `pill`, `expanded` ou `full`.
+#[tauri::command]
+pub async fn shell_dock_set_input(mode: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let app = clone_app_handle().ok_or_else(|| "Pulse ainda iniciando.".to_owned())?;
+        let mode = linux_dock::InputMode::parse(&mode)
+            .ok_or_else(|| "Modo de entrada inválido.".to_owned())?;
+        linux_dock::set_input_mode(&app, mode)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = mode;
+        Err("A Dock webview existe só no Linux.".to_owned())
+    }
+}
+
+/// Tamanho do conteúdo da Dock (px CSS); a janela acompanha e fica centralizada.
+#[tauri::command]
+pub async fn shell_dock_set_layout(
+    width: f64,
+    height: f64,
+    reserve: f64,
+    pill_width: f64,
+    menu_open: bool,
+) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let app = clone_app_handle().ok_or_else(|| "Pulse ainda iniciando.".to_owned())?;
+        tauri::async_runtime::spawn_blocking(move || {
+            linux_dock::set_layout(&app, width, height, reserve, pill_width, menu_open)
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (width, height, reserve, pill_width, menu_open);
+        Err("A Dock webview existe só no Linux.".to_owned())
+    }
+}
+
+/// Itens da bandeja do sistema (StatusNotifierItem) para a Barra Superior (Linux).
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellTrayPayload {
+    pub supported: bool,
+    pub items: Vec<ShellTrayItem>,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellTrayItem {
+    pub key: String,
+    pub title: String,
+    pub icon: Option<String>,
+    pub needs_attention: bool,
+    pub is_menu: bool,
+}
+
+#[tauri::command]
+pub async fn get_shell_tray_items() -> ShellTrayPayload {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(|| {
+            let (items, error) = linux_tray::snapshot();
+            ShellTrayPayload {
+                supported: true,
+                items: items
+                    .into_iter()
+                    .map(|i| ShellTrayItem {
+                        key: i.key,
+                        title: i.title,
+                        icon: i.icon,
+                        needs_attention: i.needs_attention,
+                        is_menu: i.is_menu,
+                    })
+                    .collect(),
+                error,
+            }
+        })
+        .await
+        .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        ShellTrayPayload::default()
+    }
+}
+
+/// Clique num ícone da bandeja: `primary`, `secondary` ou `middle`.
+/// Traz ao primeiro plano a janela de título `title` deste processo (X11).
+#[cfg(target_os = "linux")]
+pub fn raise_own_window(title: &str) {
+    let pid = std::process::id();
+    if let Ok(windows) = linux_windows::list_task_windows() {
+        if let Some(window) = windows
+            .iter()
+            .find(|w| w.pid == Some(pid) && w.title == title)
+        {
+            let _ = linux_windows::activate(window.id);
+        }
+    }
+}
+
+/// Menu do botão Pulse da barra (clique direito): abrir, Arquivos e fechar.
+#[tauri::command]
+pub async fn shell_brand_menu(anchor_x: f64) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        use linux_tray::MenuEntry;
+        let entry = |id: i32, label: &str| MenuEntry {
+            id,
+            label: label.to_owned(),
+            enabled: true,
+            separator: false,
+            check: None,
+            children: Vec::new(),
+        };
+        let separator = MenuEntry {
+            separator: true,
+            ..entry(0, "")
+        };
+        let app = clone_app_handle().ok_or_else(|| "App indisponível.".to_owned())?;
+        let handle = app.clone();
+        linux_menu::popup(
+            &app,
+            vec![
+                entry(1, "Abrir o Pulse"),
+                entry(2, "Abrir Pulse Arquivos"),
+                separator,
+                entry(3, "Fechar o Pulse"),
+            ],
+            anchor_x,
+            move |id| match id {
+                1 => {
+                    let _ = crate::tray::show_main_window(handle.clone());
+                }
+                2 => {
+                    let _ = crate::tray::show_files_window_sync(handle.clone(), None);
+                }
+                3 => {
+                    crate::launcher::shutdown();
+                    shutdown();
+                    handle.exit(0);
+                }
+                _ => {}
+            },
+        );
+        Ok(())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = anchor_x;
+        Err("O menu do botão Pulse existe só no Linux.".to_owned())
+    }
+}
+
+#[tauri::command]
+pub async fn shell_tray_click(key: String, button: String, anchor_x: f64) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let click =
+            linux_tray::TrayClick::parse(&button).ok_or_else(|| "Botão inválido.".to_owned())?;
+        // Âncora do menu do app: abaixo do ícone, em px físicos da tela.
+        let (x, y) = clone_app_handle()
+            .and_then(|app| linux_topbar::popup_anchor(&app, anchor_x))
+            .map(|(x, y, _, _)| (x, y))
+            .unwrap_or((0, 0));
+        tauri::async_runtime::spawn_blocking(move || {
+            use linux_tray::TrayClick;
+            // Apps que só publicam `dbusmenu` (AppIndicator) não desenham o
+            // próprio menu: o Pulse o mostra, em vez de falhar em silêncio.
+            let show_menu = |key: &str| -> bool {
+                let Ok(Some((menu_path, entries))) = linux_tray::fetch_menu(key) else {
+                    return false;
+                };
+                let Some(app) = clone_app_handle() else {
+                    return false;
+                };
+                let key = key.to_owned();
+                linux_menu::popup(&app, entries, anchor_x, move |id| {
+                    let _ = linux_tray::menu_event(&key, &menu_path, id);
+                });
+                true
+            };
+            match click {
+                TrayClick::Secondary => {
+                    if show_menu(&key) {
+                        return Ok(());
+                    }
+                    linux_tray::click_item(&key, click, x, y)
+                }
+                TrayClick::Primary => match linux_tray::click_item(&key, click, x, y) {
+                    Ok(()) => Ok(()),
+                    Err(err) => {
+                        if show_menu(&key) {
+                            Ok(())
+                        } else {
+                            Err(err)
+                        }
+                    }
+                },
+                TrayClick::Middle => linux_tray::click_item(&key, click, x, y),
+            }
+        })
+        .await
+        .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (key, button, anchor_x);
+        Err("A bandeja do Shell existe só no Linux.".to_owned())
     }
 }

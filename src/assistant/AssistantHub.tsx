@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { BetaFeaturesConfig } from "../betaFeatures";
+import { usePlatform } from "../platform";
 import {
   ASSISTANT_CONFIG_CHANGED_EVENT,
   ASSISTANT_DOWNLOAD_EVENT,
@@ -272,6 +273,7 @@ export function AssistantHub({
   betaConfig: BetaFeaturesConfig;
   onBetaConfigChange: (next: BetaFeaturesConfig) => void;
 }) {
+  const { os } = usePlatform();
   const [status, setStatus] = useState<AssistantStatus | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -321,10 +323,16 @@ export function AssistantHub({
         const p = event.payload;
         if (!p || typeof p.id !== "string") return;
         setDownloads(prev => {
-          const next = { ...prev };
-          if (p.stage === "done") delete next[p.id];
-          else next[p.id] = p;
-          return next;
+          if (p.stage === "done") {
+            if (!(p.id in prev)) return prev;
+            const next = { ...prev };
+            delete next[p.id];
+            return next;
+          }
+          // Mesmo % e etapa: devolve o estado anterior para não re-renderizar o hub inteiro.
+          const cur = prev[p.id];
+          if (cur && cur.stage === p.stage && downloadPercent(cur) === downloadPercent(p)) return prev;
+          return { ...prev, [p.id]: p };
         });
       }),
     );
@@ -476,7 +484,9 @@ export function AssistantHub({
   const pack = recommendedVoicePack(status);
   const packMissing = pack.filter(m => !m.installed);
   const packBytes = packMissing.reduce((sum, m) => sum + m.bytes, 0);
-  const voiceDone = status.listeningReady && status.voiceReady;
+  // Sem o processo de voz empacotado o assistente segue em modo texto.
+  const textOnly = status.platformSupported && !status.hostAvailable;
+  const voiceDone = textOnly || (status.listeningReady && status.voiceReady);
   const brainDone = status.keyConfigured;
   const done = [voiceDone, brainDone, callConfirmed];
   const firstPending = done.findIndex(d => !d);
@@ -493,7 +503,7 @@ export function AssistantHub({
     const next = { ...hotkey, ...patch };
     if (hotkeyIsUsable(next)) void save({ hotkey: next });
   };
-  const ready = voiceDone && brainDone;
+  const ready = voiceDone && brainDone && !textOnly;
 
   return (
     <section className="assistant-hub" aria-label="Pulse Assistente">
@@ -523,13 +533,14 @@ export function AssistantHub({
 
       {!status.platformSupported && (
         <p className="assistant-warning" role="status">
-          Indisponível nesta plataforma: o atalho sem roubar foco, a captura de tela e o áudio local usam APIs do
-          Windows. O suporte a Linux e macOS ainda não existe.
+          Indisponível nesta plataforma: o Pulse Assistente roda no Windows e no Linux. O suporte a macOS ainda não
+          existe.
         </p>
       )}
       {status.platformSupported && !status.hostAvailable && (
         <p className="assistant-error" role="alert">
-          Componente de voz não encontrado nesta instalação (pulse-assistant-host). Reinstale o Pulse para usar voz.
+          Componente de voz não encontrado nesta instalação (pulse-assistant-host). O assistente funciona em modo texto:
+          digite a pergunta em “Testar”. Reinstale o Pulse para usar voz.
         </p>
       )}
       {status.hostError && <p className="assistant-error">Processo de voz: {status.hostError}</p>}
@@ -549,7 +560,9 @@ export function AssistantHub({
               index={1}
               title="Voz no seu computador"
               summary={
-                voiceDone
+                textOnly
+                  ? "Indisponível nesta instalação · modo texto"
+                  : voiceDone
                   ? `Pronto · ${pack.map(m => m.label).join(" · ")}`
                   : `Um download de cerca de ${formatBytes(packBytes)}. Nada do que você fala sai daqui.`
               }
@@ -618,6 +631,11 @@ export function AssistantHub({
                 tirar o foco. Aperte de novo para cancelar ou interromper a fala. Dentro do Pulse também há o botão
                 flutuante.
               </p>
+              {status.hotkeyNote && (
+                <p className="assistant-warning" role="note">
+                  {status.hotkeyNote}
+                </p>
+              )}
               <div className="assistant-hotkey">
                 {(["ctrl", "alt", "shift", "win"] as const).map(mod => (
                   <label key={mod} className="assistant-check">
@@ -627,7 +645,9 @@ export function AssistantHub({
                       disabled={busy}
                       onChange={e => patchHotkey({ [mod]: e.target.checked })}
                     />
-                    <span>{mod === "win" ? "Win" : mod[0].toUpperCase() + mod.slice(1)}</span>
+                    <span>
+                      {mod === "win" ? (os === "linux" ? "Super" : "Win") : mod[0].toUpperCase() + mod.slice(1)}
+                    </span>
                   </label>
                 ))}
                 <span aria-hidden="true">+</span>
@@ -701,7 +721,13 @@ export function AssistantHub({
             <Step
               index={4}
               title="Testar"
-              summary={ready ? "Fale ou digite uma pergunta." : "Conclua os passos acima."}
+              summary={
+                ready
+                  ? "Fale ou digite uma pergunta."
+                  : textOnly && brainDone
+                    ? "Digite uma pergunta (modo texto)."
+                    : "Conclua os passos acima."
+              }
               state={stepState(4)}
               open={isOpen(4)}
               onToggle={() => toggleStep(4)}
