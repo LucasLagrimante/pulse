@@ -22,6 +22,8 @@ pub mod session;
 pub mod tools;
 pub mod usage_db;
 pub mod vault;
+#[cfg(target_os = "linux")]
+pub mod x11;
 
 use host::protocol::{Command, ModelPaths};
 use models::ModelKind;
@@ -40,9 +42,14 @@ pub fn is_enabled() -> bool {
     ENABLED.load(Ordering::Relaxed)
 }
 
+/// Windows e Linux. No Linux o atalho global e a captura de tela usam o X11;
+/// no Wayland o atalho pode não disparar (`hotkey::platform_note`).
 pub fn platform_supported() -> bool {
-    cfg!(windows)
+    cfg!(any(windows, target_os = "linux"))
 }
+
+pub const UNSUPPORTED_PLATFORM: &str =
+    "O Pulse Assistente está disponível apenas no Windows e no Linux por enquanto.";
 
 pub(crate) fn openrouter_key() -> Option<String> {
     crate::subscription_usage::openrouter_key()
@@ -96,7 +103,7 @@ pub fn embed_texts(texts: Vec<String>) -> Result<Vec<Vec<f32>>, String> {
 /// Checagens antes de abrir o microfone.
 pub fn preflight(cfg: &config::AssistantConfig) -> Result<(), String> {
     if !platform_supported() {
-        return Err("O Pulse Assistente está disponível apenas no Windows por enquanto.".into());
+        return Err(UNSUPPORTED_PLATFORM.into());
     }
     if !host::is_available() {
         return Err("Componente de voz não encontrado nesta instalação do Pulse.".into());
@@ -124,6 +131,14 @@ pub fn init(app: AppHandle) {
         std::sync::Arc::new(session::on_host_event),
     );
     session::init(app.clone());
+    // `pulse-windows --assistant-toggle` numa segunda instância: mesmo efeito
+    // do atalho global (útil no Wayland, ligado a um atalho do sistema).
+    #[cfg(unix)]
+    crate::single_instance::unix::set_assistant_handler(|| {
+        if is_enabled() {
+            std::thread::spawn(session::on_hotkey);
+        }
+    });
     let enabled = crate::beta_features::load().pulse_assistant;
     let _ = std::thread::Builder::new()
         .name("pulse-assistant-start".into())
@@ -158,7 +173,7 @@ pub fn apply(enabled: bool) -> Result<(), String> {
         return Ok(());
     }
     if !platform_supported() {
-        return Err("O Pulse Assistente está disponível apenas no Windows por enquanto.".into());
+        return Err(UNSUPPORTED_PLATFORM.into());
     }
     ENABLED.store(true, Ordering::Relaxed);
     reconfigure()
@@ -201,6 +216,8 @@ pub struct AssistantStatus {
     pub listening_ready: bool,
     pub voice_ready: bool,
     pub hotkey_label: String,
+    /// Limitação do atalho global nesta sessão (ex.: Wayland), se houver.
+    pub hotkey_note: Option<String>,
     pub config: config::AssistantConfig,
     pub models: Vec<models::ModelStatus>,
     pub downloads: Vec<models::DownloadProgress>,
@@ -221,6 +238,7 @@ fn status() -> AssistantStatus {
         listening_ready: listening_ready(),
         voice_ready: voice_ready(),
         hotkey_label: hotkey::label(&cfg.hotkey),
+        hotkey_note: hotkey::platform_note(),
         models: models::statuses(),
         downloads: DOWNLOADS
             .lock()
@@ -310,7 +328,7 @@ pub async fn assistant_download_model(
     let result = tauri::async_runtime::spawn_blocking(move || {
         let mut last_emit = std::time::Instant::now();
         models::install(spec, &mut |p| {
-            if last_emit.elapsed().as_millis() >= 250 || p.stage != "download" {
+            if last_emit.elapsed().as_millis() >= 500 || p.stage != "download" {
                 last_emit = std::time::Instant::now();
                 if let Ok(mut d) = DOWNLOADS.lock() {
                     if let Some(map) = d.as_mut() {

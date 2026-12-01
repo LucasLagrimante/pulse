@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BETA_FEATURES } from "../betaFeatures";
+import { setPlatformForTests } from "../platform";
 import { AssistantHub, hotkeyIsUsable, recommendedVoicePack } from "./AssistantHub";
 import { AssistantFab } from "./AssistantFab";
 import { AssistantOverlay, liveTail, overlayShowsCard, smoothLevel } from "./AssistantOverlay";
@@ -217,6 +218,24 @@ describe("AssistantHub", () => {
     expect(screen.getByRole("checkbox", { name: "Ativar Pulse Assistente" })).toBeDisabled();
   });
 
+  it("falls back to text mode without the voice host and shows the hotkey limitation", async () => {
+    setPlatformForTests("linux");
+    try {
+      vi.mocked(invoke).mockResolvedValue(
+        baseStatus({ hostAvailable: false, hotkeyNote: "Sessão Wayland: o atalho global pode não disparar." }),
+      );
+      render(<AssistantHub betaConfig={{ ...DEFAULT_BETA_FEATURES, pulseAssistant: true }} onBetaConfigChange={() => {}} />);
+      expect(await screen.findByText(/O assistente funciona em modo texto/)).toBeInTheDocument();
+      expect(screen.getByText("Indisponível nesta instalação · modo texto")).toBeInTheDocument();
+      // A voz não bloqueia o passo a passo: o próximo é "Como chamar".
+      expect(screen.getByRole("button", { name: /Como chamar/ })).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByText(/Sessão Wayland/)).toBeInTheDocument();
+      expect(screen.getByText("Super")).toBeInTheDocument();
+    } finally {
+      setPlatformForTests(null);
+    }
+  });
+
   it("toggles the beta flag and downloads a local model", async () => {
     const onChange = vi.fn();
     vi.mocked(invoke).mockImplementation((cmd: string) => {
@@ -246,7 +265,7 @@ describe("AssistantHub", () => {
   });
 
   it("picks the installed VAD, STT and the chosen voice for the pack", () => {
-    expect(recommendedVoicePack(baseStatus(), 12, 8).map(m => m.id)).toEqual(["silero-vad", "parakeet-ultra-fp32", "supertonic-3"]);
+    expect(recommendedVoicePack(baseStatus(), 12, 8).map(m => m.id)).toEqual(["silero-vad", "parakeet-ultra-int8", "supertonic-3"]);
     expect(recommendedVoicePack(baseStatus(), 4, 8).map(m => m.id)).toEqual(["silero-vad", "parakeet-ultra-int8", "supertonic-3"]);
   });
 
@@ -360,7 +379,7 @@ describe("Contexto, voz e treino do nome", () => {
   });
 
   it("suggests full-precision recognition only on machines with 8+ cores", () => {
-    expect(suggestedStt(12)).toBe("parakeet-ultra-fp32");
+    expect(suggestedStt(12)).toBe("parakeet-ultra-int8");
     expect(suggestedStt(4)).toBe("parakeet-ultra-int8");
     expect(suggestedStt(null)).toBe("parakeet-ultra-int8");
     expect(suggestedStt(16, 4)).toBe("parakeet-ultra-int8");

@@ -47,7 +47,26 @@ fn acquire_instance() -> Result<Option<pulse_windows_lib::single_instance::unix:
     }
 }
 
+/// Linux + driver NVIDIA proprietário: o renderizador dmabuf do WebKitGTK vaza
+/// descritores `sync_file` a cada quadro; ao chegar em 1024 o processo web
+/// cai (SIGSEGV em `libnvidia-eglcore`) e a janela fica cinza. Com mais de uma
+/// webview (Barra Superior, Dock e janela principal) isso acontece em minutos.
+/// Desligar o dmabuf evita o vazamento; respeita o que o usuário já definiu.
+#[cfg(target_os = "linux")]
+fn apply_webkit_nvidia_workaround() {
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_some() {
+        return;
+    }
+    if std::path::Path::new("/proc/driver/nvidia/version").exists() {
+        // SAFETY: roda no início de `main`, antes de qualquer thread ser criada.
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    apply_webkit_nvidia_workaround();
+
     // Processo auxiliar que segura a tecla Windows para o Pulse Runner: sem
     // instância única nem GUI; sai sozinho quando o Pulse encerra.
     if pulse_windows_lib::launcher::win_key::run_hook_host_if_requested() {

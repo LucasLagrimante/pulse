@@ -1,0 +1,204 @@
+/* ==========================================================================
+   Pulse Shell — Dock webview (Linux)
+   Janela transparente do tamanho do conteúdo + folga para a ampliação e o
+   rótulo. A pílula fica colada na base (margem de 8px); os ícones crescem
+   para cima no hover, como na Dock do macOS.
+   ========================================================================== */
+
+html[data-window="shell-dock"],
+html[data-window="shell-dock"] body,
+html[data-window="shell-dock"] #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  /* `theme-foundation.css` pinta `--neu-bg` com !important em html/body/#root. */
+  background: transparent !important;
+}
+
+/* Com `color-scheme: dark` o WebKit pinta o canvas (30,30,30) opaco atrás da página,
+   anulando a transparência da janela: a Dock define as próprias cores. */
+html[data-window="shell-dock"] {
+  color-scheme: light !important;
+}
+
+.shell-dock {
+  --dock-pill-bg: rgba(246, 246, 248, 0.86);
+  --dock-pill-border: rgba(0, 0, 0, 0.12);
+  --dock-sep: rgba(0, 0, 0, 0.18);
+  --dock-label-bg: rgba(30, 30, 34, 0.92);
+  --dock-label-fg: #fff;
+  --dock-dot: rgba(0, 0, 0, 0.55);
+  --dock-dot-active: #2f6df6;
+
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  user-select: none;
+  cursor: default;
+}
+
+.shell-dock[data-theme="dark"] {
+  --dock-pill-bg: rgba(34, 34, 40, 0.84);
+  --dock-pill-border: rgba(255, 255, 255, 0.14);
+  --dock-sep: rgba(255, 255, 255, 0.22);
+  --dock-label-bg: rgba(246, 246, 248, 0.96);
+  --dock-label-fg: #17171b;
+  --dock-dot: rgba(255, 255, 255, 0.7);
+  --dock-dot-active: #7aa7ff;
+}
+
+.shell-dock-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 8px;
+  height: calc(var(--dock-icon) + 16px);
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  border-radius: 18px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--dock-pill-border);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+}
+
+.shell-dock-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 7px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 6px;
+}
+
+.shell-dock-item {
+  position: relative;
+  flex: none;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: default;
+  transition: width 70ms ease-out, height 70ms ease-out;
+}
+
+.shell-dock-item:focus-visible {
+  outline: 2px solid var(--dock-dot-active);
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+
+.shell-dock-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.shell-dock-fallback {
+  box-sizing: border-box;
+  border-radius: 22%;
+  color: #fff;
+  font-weight: 700;
+}
+
+.shell-dock-files {
+  box-sizing: border-box;
+  border-radius: 22%;
+  background: linear-gradient(160deg, #4c8bf5, #2d5fd0);
+  color: #fff;
+}
+
+.shell-dock-item.is-minimized .shell-dock-icon {
+  opacity: 0.55;
+}
+
+.shell-dock-separator {
+  flex: none;
+  align-self: center;
+  width: 1px;
+  height: calc(var(--dock-icon) * 0.7);
+  background: var(--dock-sep);
+}
+
+.shell-dock-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -5px;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.shell-dock-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--dock-dot);
+}
+
+.shell-dock-item.is-active .shell-dock-dots i {
+  background: var(--dock-dot-active);
+}
+
+.shell-dock-label {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  max-width: 280px;
+  padding: 4px 10px;
+  transform: translateX(-50%);
+  border-radius: 7px;
+  background: var(--dock-label-bg);
+  color: var(--dock-label-fg);
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 80ms ease-out;
+}
+
+.shell-dock-item:hover .shell-dock-label {
+  opacity: 1;
+}
+
+/* Menu de contexto: renderizado na própria janela (sem gtk::Menu, que toma grab de ponteiro). */
+.shell-dock-menu {
+  position: absolute;
+  box-sizing: border-box;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--dock-pill-bg);
+  border: 1px solid var(--dock-pill-border);
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
+  color: var(--dock-label-bg);
+}
+
+.shell-dock-menu-item {
+  display: block;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: 13px/32px system-ui, sans-serif;
+  text-align: left;
+  cursor: default;
+}
+
+.shell-dock-menu-item:hover {
+  background: var(--dock-dot-active);
+  color: #fff;
+}

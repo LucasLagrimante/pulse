@@ -19,7 +19,7 @@ import {
   type TelemetryPreferences,
 } from "./telemetry";
 import { currentPlatformCopy, usePlatformCopy } from "./platform";
-import { FileExplorer, SubscriptionUsage, ServicesHub, UninstallHub, NetworkSecurity, SecurityHub, BetaHub, LauncherWindow, AssistantHub, AssistantOverlay } from "./lazyModules";
+import { FileExplorer, SubscriptionUsage, ServicesHub, UninstallHub, NetworkSecurity, SecurityHub, BetaHub, LauncherWindow, ShellTopBar, ShellDock, AssistantHub, AssistantOverlay } from "./lazyModules";
 import { OverviewView } from "./views/OverviewView";
 import { ActivityView } from "./views/ActivityView";
 import { PerformanceView } from "./views/PerformanceView";
@@ -1378,8 +1378,8 @@ function readInitialWindowLabel(): string {
 }
 
 /**
- * Roteador mínimo por janela: impede que `tray-flyout`, `launcher`, `files` e
- * `assistant-overlay` aloquem estados, históricos de gráficos e efeitos do
+ * Roteador mínimo por janela: impede que `tray-flyout`, `launcher`, `files`,
+ * `shell-topbar`, `shell-dock` e `assistant-overlay` aloquem estados, históricos de gráficos e efeitos do
  * painel principal (`MainApp`) dentro do próprio processo WebView2.
  */
 function App() {
@@ -1425,8 +1425,31 @@ function App() {
   if (windowLabel === "launcher") {
     return (
       <CrashBoundary onRecover={() => void invoke("launcher_hide").catch(() => undefined)}>
-        <Suspense fallback={<PulseLoading />}>
+        <Suspense fallback={null}>
           <LauncherWindow />
+        </Suspense>
+      </CrashBoundary>
+    );
+  }
+
+  if (windowLabel === "shell-topbar") {
+    // Barra Superior do Pulse Shell no Linux: sem fallback de loading para não
+    // piscar o spinner dentro de uma faixa de 32px.
+    return (
+      <CrashBoundary onRecover={() => void invoke("show_main_window").catch(() => undefined)}>
+        <Suspense fallback={null}>
+          <ShellTopBar />
+        </Suspense>
+      </CrashBoundary>
+    );
+  }
+
+  if (windowLabel === "shell-dock") {
+    // Dock do Pulse Shell no Linux: janela transparente, sem spinner de loading.
+    return (
+      <CrashBoundary onRecover={() => void invoke("show_main_window").catch(() => undefined)}>
+        <Suspense fallback={null}>
+          <ShellDock />
         </Suspense>
       </CrashBoundary>
     );

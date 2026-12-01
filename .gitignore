@@ -9,6 +9,7 @@ _test_scratch/
 node_modules/
 dist/
 src-tauri/target/
+src-tauri/assistant-host/target/
 
 # Local agent planning
 .hermes/

@@ -107,6 +107,15 @@ webview2-com = "0.38.2"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+# Linux: x11-dl (atalho global, captura de tela e overlay do Assistente; carrega
+# a libX11 em tempo de execução) e gtk (janela DOCK/_NET_WM_STRUT da Barra
+# Superior e overlay sem foco). Mesmas versões que o Tauri já compila.
+[target.'cfg(target_os = "linux")'.dependencies]
+x11-dl = "2.21"
+gtk = "0.18"
+# Host StatusNotifierItem (bandeja na Barra Superior); mesma versão do Cargo.lock.
+zbus = "5.19"
+
 [profile.release]
 lto = "thin"
 opt-level = 3

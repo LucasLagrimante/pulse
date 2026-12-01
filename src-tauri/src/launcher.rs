@@ -7,6 +7,8 @@
 pub mod calc;
 pub mod game_guard;
 pub mod indexer;
+#[cfg(target_os = "linux")]
+pub mod linux_trigger;
 pub mod win_key;
 pub mod win_key_admin;
 
@@ -48,6 +50,20 @@ pub fn init(app: AppHandle) {
     tauri::async_runtime::spawn_blocking(|| {
         std::thread::sleep(Duration::from_millis(450));
         let _ = indexer::rebuild_app_index();
+    });
+
+    // `pulse-windows --launcher-toggle` numa segunda instância: mesmo efeito
+    // do atalho global (caminho garantido no Wayland, ligado a um atalho do
+    // sistema). Só age com o Runner ativado nas funções Beta.
+    #[cfg(unix)]
+    crate::single_instance::unix::set_launcher_handler(|| {
+        if crate::beta_features::load().pulse_runner {
+            if let Some(app) = clone_app_handle() {
+                tauri::async_runtime::spawn(async move {
+                    toggle_launcher_window(&app);
+                });
+            }
+        }
     });
 }
 
@@ -118,6 +134,39 @@ fn on_win_key_tap() {
 /// hook fica desinstalado e a tecla volta a abrir o Iniciar nativo.
 pub fn apply_win_key_hook(enabled: bool) {
     WIN_KEY_WANTED.store(enabled, Ordering::Release);
+    // Linux: a flag `pulse_runner_win_key` significa "atalho global ligado"
+    // (sem toque da tecla Super nem `game_guard`; ver `linux_trigger`).
+    #[cfg(target_os = "linux")]
+    apply_linux_trigger(enabled);
+    #[cfg(not(target_os = "linux"))]
+    apply_win_key_hook_impl(enabled);
+}
+
+#[cfg(target_os = "linux")]
+fn apply_linux_trigger(enabled: bool) {
+    let started = Instant::now();
+    let result = linux_trigger::apply(enabled, || {
+        if let Some(app) = clone_app_handle() {
+            tauri::async_runtime::spawn(async move {
+                toggle_launcher_window(&app);
+            });
+        }
+    });
+    if let Err(error) = result {
+        crate::debug::record_failure(
+            "launcher_global_hotkey",
+            started.elapsed().as_millis(),
+            crate::debug::Failure::new(
+                "Não foi possível registrar o atalho global do Pulse Runner",
+            )
+            .stage("register_hotkey")
+            .detail(error),
+        );
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn apply_win_key_hook_impl(enabled: bool) {
     if enabled {
         game_guard::start(win_key_wanted, reconcile_win_key_hook);
     } else {
@@ -179,6 +228,8 @@ pub fn restart_win_key_hook() {
 
 /// Encerra o hook da tecla Windows com segurança ao fechar o aplicativo.
 pub fn shutdown() {
+    #[cfg(target_os = "linux")]
+    crate::assistant::hotkey::unregister_in(crate::assistant::hotkey::Slot::Runner);
     let _ = win_key::set_enabled(false, || {});
 }
 
@@ -732,6 +783,19 @@ pub async fn launcher_refresh_index() -> Result<usize, String> {
 #[tauri::command]
 pub fn launcher_hide(app: AppHandle) {
     dismiss_launcher_window(&app);
+}
+
+/// Estado do atalho global do Runner (Linux); `None` nas demais plataformas.
+#[tauri::command]
+pub fn launcher_trigger_status() -> Option<serde_json::Value> {
+    #[cfg(target_os = "linux")]
+    {
+        serde_json::to_value(linux_trigger::status()).ok()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
 }
 
 #[tauri::command]

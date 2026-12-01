@@ -132,6 +132,19 @@ fn spawn_locked(st: &mut HostState) -> Result<(), String> {
     if let Some(dir) = exe.parent() {
         // As DLLs do sherpa-onnx ficam ao lado do executável.
         cmd.current_dir(dir);
+        // Linux: as `.so` (sherpa-onnx, onnxruntime) também ficam ao lado. O
+        // binário já traz `rpath=$ORIGIN` (assistant-host/build.rs); isto
+        // cobre um host compilado sem ele (desenvolvimento).
+        #[cfg(target_os = "linux")]
+        {
+            let mut paths = vec![dir.to_path_buf()];
+            if let Some(existing) = std::env::var_os("LD_LIBRARY_PATH") {
+                paths.extend(std::env::split_paths(&existing));
+            }
+            if let Ok(joined) = std::env::join_paths(paths) {
+                cmd.env("LD_LIBRARY_PATH", joined);
+            }
+        }
     }
     #[cfg(windows)]
     {

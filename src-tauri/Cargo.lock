@@ -3173,6 +3173,7 @@ dependencies = [
  "bzip2",
  "chrono",
  "dirs",
+ "gtk",
  "image",
  "keyring",
  "libc",
@@ -3194,6 +3195,8 @@ dependencies = [
  "windows-core 0.61.2",
  "windows-numerics",
  "windows-sys 0.61.2",
+ "x11-dl",
+ "zbus",
 ]
 
 [[package]]

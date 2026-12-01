@@ -37,6 +37,8 @@ import {
   type QuotaSelectionWindow,
 } from "./quotaSelection";
 import { formatUsd, planLabel } from "./subscriptionHelpers";
+import { usePlatform } from "./platform";
+import { isTopBarWidgetAvailable } from "./shellTopBar";
 import "./BetaHub.css";
 
 export {
@@ -137,7 +139,32 @@ function appDisplayNameFromPath(exePath: string): string {
   }
   const normalized = trimmed.replace(/\//g, "\\");
   const file = normalized.split("\\").pop() ?? trimmed;
-  return file.replace(/\.(exe|lnk)$/i, "") || trimmed;
+  return file.replace(/\.(exe|lnk|desktop)$/i, "") || trimmed;
+}
+
+/** Estado do atalho global do Runner no Linux (`launcher_trigger_status`). */
+type RunnerTriggerStatus = {
+  activeLabel: string | null;
+  usingFallback: boolean;
+  error: string | null;
+  toggleCommand: string;
+  platformNote: string | null;
+};
+
+export function runnerShortcutDescription(
+  status: RunnerTriggerStatus | null,
+  wanted: boolean,
+): string {
+  if (!wanted) return "Atalho padrão: Super+Espaço. Ative para registrá-lo.";
+  if (status?.activeLabel) {
+    return status.usingFallback
+      ? `Super+Espaço já está em uso por outro programa; o Runner abre com ${status.activeLabel}.`
+      : `Abre e fecha o Runner com ${status.activeLabel}. O toque isolado da tecla Super não é interceptado.`;
+  }
+  if (status?.error) {
+    return `Não foi possível registrar o atalho global (${status.error}). Use o comando abaixo.`;
+  }
+  return "Atalho global (Super+Espaço): aguardando registro.";
 }
 
 type BetaTabId = "peripheral" | "dock" | "runner" | "assistant";
@@ -191,8 +218,33 @@ export function BetaHub({
   const [dragOverWidget, setDragOverWidget] = useState<TopBarWidgetId | null>(null);
   const [dragPinned, setDragPinned] = useState<string | null>(null);
   const [dragOverPinned, setDragOverPinned] = useState<string | null>(null);
+  const platform = usePlatform();
+  // Linux: Barra Superior + Dock em webview; "barra nativa" é o painel do KDE Plasma.
+  // Fora do Windows e do Linux o Shell não existe (`topBarOnly` só cobre esse resto).
+  const isLinux = platform.os === "linux";
+  const topBarOnly = platform.os !== "windows" && !isLinux;
+  const nativeBarName = isLinux ? "painel do KDE Plasma" : "barra do Windows";
+  // Linux: o Runner abre por atalho global (XGrabKey), não pela tecla Windows.
+  const [runnerTrigger, setRunnerTrigger] = useState<RunnerTriggerStatus | null>(null);
+
+  const loadRunnerTrigger = useCallback(async () => {
+    if (!isLinux) return;
+    try {
+      setRunnerTrigger(await invoke<RunnerTriggerStatus | null>("launcher_trigger_status"));
+    } catch {
+      setRunnerTrigger(null);
+    }
+  }, [isLinux]);
+
+  useEffect(() => {
+    void loadRunnerTrigger();
+  }, [loadRunnerTrigger]);
 
   const loadWinKeyAdmin = useCallback(async (): Promise<WinKeyAdminState> => {
+    if (isLinux) {
+      setWinKeyAdmin("unsupported");
+      return "unsupported";
+    }
     try {
       const status = await invoke<WinKeyAdminStatus>("win_key_admin_status");
       setWinKeyAdmin(status.state);
@@ -201,7 +253,7 @@ export function BetaHub({
       setWinKeyAdmin("unsupported");
       return "unsupported";
     }
-  }, []);
+  }, [isLinux]);
 
   useEffect(() => {
     void loadWinKeyAdmin();
@@ -375,8 +427,17 @@ export function BetaHub({
 
   const inactiveWidgets = useMemo(() => {
     const activeSet = new Set(activeWidgetIds);
-    return TOP_BAR_WIDGET_CATALOG.filter(item => !activeSet.has(item.id));
-  }, [activeWidgetIds]);
+    return TOP_BAR_WIDGET_CATALOG.filter(
+      item => !activeSet.has(item.id) && isTopBarWidgetAvailable(item.id, platform.os),
+    );
+  }, [activeWidgetIds, platform.os]);
+
+  // Widgets exibidos na lista ordenável: no Linux some o `tray`, que continua
+  // salvo na configuração (invariante do backend) mas não é desenhado.
+  const displayedWidgets = useMemo(
+    () => activeWidgets.filter(item => isTopBarWidgetAvailable(item.id, platform.os)),
+    [activeWidgets, platform.os],
+  );
 
   const pinnedEntries = useMemo(() => {
     const byLower = new Map(candidates.map(item => [item.exePath.toLowerCase(), item]));
@@ -411,9 +472,17 @@ export function BetaHub({
       await loadDockStatus();
       if (feature === "customDock") {
         setStatusMessage(
-          enabled
-            ? "Pulse Shell (Barra Superior + Dock) iniciado e área útil reservada."
-            : "Pulse Shell encerrado e barra de tarefas nativa do Windows restaurada.",
+          topBarOnly
+            ? enabled
+              ? "Barra Superior do Pulse Shell iniciada."
+              : "Barra Superior do Pulse Shell encerrada e área do topo liberada."
+            : isLinux
+              ? enabled
+                ? "Pulse Shell (Barra Superior + Dock) iniciado; o painel do KDE Plasma é ocultado quando houver Plasma."
+                : "Pulse Shell encerrado e painel do KDE Plasma restaurado."
+              : enabled
+                ? "Pulse Shell (Barra Superior + Dock) iniciado e área útil reservada."
+                : "Pulse Shell encerrado e barra de tarefas nativa do Windows restaurada.",
         );
       } else if (feature === "pulseAssistant") {
         setStatusMessage(
@@ -424,14 +493,21 @@ export function BetaHub({
       } else if (feature === "pulseRunner") {
         setStatusMessage(
           enabled
-            ? "Pulse Runner ativado. Pressione a tecla Windows para abrir a busca rápida."
-            : "Pulse Runner desativado e comportamento padrão da tecla Windows restaurado.",
+            ? isLinux
+              ? "Pulse Runner ativado. Use o atalho global para abrir a busca rápida."
+              : "Pulse Runner ativado. Pressione a tecla Windows para abrir a busca rápida."
+            : isLinux
+              ? "Pulse Runner desativado e atalho global liberado."
+              : "Pulse Runner desativado e comportamento padrão da tecla Windows restaurado.",
         );
       }
       // Ao ligar a tecla Windows, pede uma única vez o administrador para que
       // ela funcione também sobre janelas elevadas (ex.: VS Code como admin).
       const winKeyOn = updated.pulseRunner && updated.pulseRunnerWinKey;
-      if (enabled && winKeyOn && (feature === "pulseRunner" || feature === "pulseRunnerWinKey")) {
+      if (feature === "pulseRunner" || feature === "pulseRunnerWinKey") {
+        await loadRunnerTrigger();
+      }
+      if (!isLinux && enabled && winKeyOn && (feature === "pulseRunner" || feature === "pulseRunnerWinKey")) {
         const adminState = await loadWinKeyAdmin();
         if (adminState === "off") {
           await handleWinKeyAdmin(true);
@@ -448,6 +524,7 @@ export function BetaHub({
     key: string,
     patch: Partial<{
       dockAutoHide: boolean;
+      dockHideNativeTaskbar: boolean;
       dockMagnification: boolean;
       dockIconSize: number;
       dockPinnedApps: string[];
@@ -500,6 +577,12 @@ export function BetaHub({
     await handleDockPatch("reorder:widgets", { topBarWidgets: nextWidgets });
   };
 
+  /** Reordena pela lista exibida, que pode omitir widgets ocultos na plataforma. */
+  const handleMoveDisplayedWidget = async (fromId: TopBarWidgetId, toId: TopBarWidgetId | undefined) => {
+    if (!toId) return;
+    await handleMoveWidget(activeWidgetIds.indexOf(fromId), activeWidgetIds.indexOf(toId));
+  };
+
   // `topBarQuotaWindows` é a seleção granular atual. Quando ele ainda está
   // vazio, a seleção antiga por provedor é convertida em `provedor::auto`
   // para aparecer como "Menor cota do provedor" no seletor.
@@ -542,15 +625,20 @@ export function BetaHub({
         customDock: false,
         dockHideNativeTaskbar: false,
       });
-      setStatusMessage("Barra de tarefas nativa do Windows restaurada e Pulse Shell desativado.");
+      setStatusMessage(
+        isLinux
+          ? "Painel do KDE Plasma restaurado e Pulse Shell desativado."
+          : "Barra de tarefas nativa do Windows restaurada e Pulse Shell desativado.",
+      );
     } catch (err) {
-      setError(typeof err === "string" ? err : "Falha ao restaurar a barra de tarefas do Windows.");
+      setError(typeof err === "string" ? err : `Falha ao restaurar a ${nativeBarName}.`);
     } finally {
       setBusyKey(null);
     }
   };
 
   const dockSupported = dockStatus?.supported ?? true;
+  const dockAvailable = !topBarOnly && dockStatus?.dockAvailable !== false;
 
   const tabEnabled: Record<BetaTabId, boolean> = {
     peripheral: config.peripheralBattery,
@@ -618,7 +706,7 @@ export function BetaHub({
               aria-selected={active}
               aria-controls={`beta-panel-${tab.id}`}
               tabIndex={active ? 0 : -1}
-              title={tab.fullLabel}
+              title={tab.id === "dock" && topBarOnly ? "Pulse Shell: Barra Superior estilo macOS" : tab.fullLabel}
               className={`storage-tab-btn beta-tab-btn ${active ? "active" : ""}`}
               onClick={() => setActiveTab(tab.id)}
             >
@@ -694,20 +782,44 @@ export function BetaHub({
                 </span>
                 <div>
                   <div className="beta-title-row">
-                    <h3 id="beta-dock-title">Pulse Shell: Barra Superior + Dock estilo macOS</h3>
-                    <span className="beta-badge">BETA · WINDOWS</span>
+                    <h3 id="beta-dock-title">
+                      {topBarOnly
+                        ? "Pulse Shell: Barra Superior estilo macOS"
+                        : "Pulse Shell: Barra Superior + Dock estilo macOS"}
+                    </h3>
+                    <span className="beta-badge">{isLinux ? "BETA · LINUX" : "BETA · WINDOWS"}</span>
                   </div>
-                  <p>
-                    Substitui a barra de tarefas do Windows automaticamente por uma Barra Superior com
-                    bandeja e widgets fixados + Dock flutuante em Rust + Direct2D, reservando a área
-                    útil da tela e mantendo watchdog reversível de restauração.
-                  </p>
+                  {isLinux ? (
+                    <p>
+                      Adiciona uma Barra Superior com a marca do Pulse e widgets fixados (CPU, RAM,
+                      GPU, rede, periféricos, cotas de IA, volume e relógio) e uma Dock inferior com
+                      apps fixados e janelas abertas, no monitor principal. No X11 as duas reservam a
+                      área da tela; no KDE Plasma o painel nativo é ocultado e restaurado ao desligar.
+                    </p>
+                  ) : topBarOnly ? (
+                    <p>
+                      Adiciona uma Barra Superior com a marca do Pulse e widgets fixados no topo do
+                      monitor principal.
+                    </p>
+                  ) : (
+                    <p>
+                      Substitui a barra de tarefas do Windows automaticamente por uma Barra Superior com
+                      bandeja e widgets fixados + Dock flutuante em Rust + Direct2D, reservando a área
+                      útil da tela e mantendo watchdog reversível de restauração.
+                    </p>
+                  )}
                 </div>
               </div>
               <label className="beta-switch">
                 <input
                   type="checkbox"
-                  aria-label="Ativar Dock estilo macOS"
+                  aria-label={
+                    isLinux
+                      ? "Ativar Pulse Shell (Barra Superior + Dock)"
+                      : topBarOnly
+                        ? "Ativar Barra Superior do Pulse Shell"
+                        : "Ativar Dock estilo macOS"
+                  }
                   checked={config.customDock}
                   disabled={!dockSupported || busyKey === "customDock"}
                   onChange={e => void handleToggleFeature("customDock", e.target.checked)}
@@ -726,10 +838,10 @@ export function BetaHub({
                 <>
                   <div className="beta-dock-telemetry">
                     <span className={`beta-status-chip ${dockStatus?.running ? "is-on" : ""}`}>
-                      {dockStatus?.running ? "DOCK ATIVA" : "INATIVA"}
+                      {dockStatus?.running ? (dockAvailable ? "DOCK ATIVA" : "BARRA ATIVA") : "INATIVA"}
                     </span>
                     <span className="beta-status-chip">MOTOR: {dockStatus?.engine ?? "Win32 + Direct2D"}</span>
-                    {dockStatus?.running && (
+                    {dockStatus?.running && dockAvailable && (
                       <span className="beta-status-chip">
                         {dockStatus.itemCount} {dockStatus.itemCount === 1 ? "ITEM" : "ITENS"}
                       </span>
@@ -738,7 +850,9 @@ export function BetaHub({
                       <span className="beta-status-chip is-on">WATCHDOG ATIVO</span>
                     )}
                     {dockStatus?.nativeTaskbarHidden && (
-                      <span className="beta-status-chip is-warn">TASKBAR NATIVA OCULTA</span>
+                      <span className="beta-status-chip is-warn">
+                        {isLinux ? "PAINEL DO PLASMA OCULTO" : "TASKBAR NATIVA OCULTA"}
+                      </span>
                     )}
                   </div>
 
@@ -749,6 +863,14 @@ export function BetaHub({
                     </p>
                   )}
 
+                  {dockStatus?.platformNote && (
+                    <p className="beta-dock-hint" role="note">
+                      {dockStatus.platformNote}
+                    </p>
+                  )}
+
+                  {/* Opções da Dock e da barra nativa: só no Windows. */}
+                  {dockAvailable && (<>
                   <div className="beta-dock-controls">
                     <label className="beta-option-row">
                       <div>
@@ -768,6 +890,32 @@ export function BetaHub({
                         }
                       />
                     </label>
+
+                    {isLinux && (
+                      <label className="beta-option-row">
+                        <div>
+                          <strong>Ocultar os painéis do KDE Plasma</strong>
+                          <span>
+                            Ligado por padrão com o Shell. Encolhe todos os painéis do Plasma para a
+                            espessura mínima (~10 px) enquanto o Shell está ativo, liberando a área da tela.
+                            Se algo não funcionar no seu ambiente, desmarque esta opção, use &quot;Restaurar
+                            painel do Plasma agora&quot; ou feche o Pulse (o painel volta sozinho, inclusive
+                            após uma queda).
+                          </span>
+                        </div>
+                        <input
+                          type="checkbox"
+                          aria-label="Ocultar o painel do KDE Plasma"
+                          checked={config.dockHideNativeTaskbar}
+                          disabled={!config.customDock || busyKey != null}
+                          onChange={e =>
+                            void handleDockPatch("dockHideNativeTaskbar", {
+                              dockHideNativeTaskbar: e.target.checked,
+                            })
+                          }
+                        />
+                      </label>
+                    )}
 
                     <label className="beta-option-row">
                       <div>
@@ -817,13 +965,15 @@ export function BetaHub({
                       onClick={() => void handleRestoreTaskbar()}
                     >
                       <RotateCcw size={14} aria-hidden="true" />
-                      Restaurar barra do Windows agora
+                      {isLinux ? "Restaurar painel do Plasma agora" : "Restaurar barra do Windows agora"}
                     </button>
                     <span className="beta-dock-hint">
-                      Ativar o Pulse Shell oculta a barra do Windows automaticamente; ao desligar ou em
-                      caso de queda, o watchdog restaura a barra e a área útil.
+                      {isLinux
+                        ? "Ativar o Pulse Shell oculta os painéis do KDE Plasma (desmarque a opção acima para mantê-los); ao desmarcá-la, ao sair do Pulse ou em caso de queda o painel original é restaurado."
+                        : "Ativar o Pulse Shell oculta a barra do Windows automaticamente; ao desligar ou em caso de queda, o watchdog restaura a barra e a área útil."}
                     </span>
                   </div>
+                  </>)}
 
                   {/* ---------------- Widgets fixados da Barra Superior ---------------- */}
                   <div className="beta-pinned-section">
@@ -832,13 +982,13 @@ export function BetaHub({
                       <span className="beta-section-meta">Arraste ou use ↑ / ↓ para ordenar</span>
                     </div>
 
-                    {activeWidgets.length === 0 ? (
+                    {displayedWidgets.length === 0 ? (
                       <p className="beta-unavailable">
                         Nenhum widget fixado na Barra Superior. Marque qualquer item abaixo para fixar.
                       </p>
                     ) : (
                       <ul className="beta-order-list" aria-label="Widgets ativos na Barra Superior">
-                        {activeWidgets.map((widget, index) => (
+                        {displayedWidgets.map((widget, index) => (
                           <li
                             key={widget.id}
                             draggable={busyKey == null}
@@ -855,7 +1005,7 @@ export function BetaHub({
                             onDrop={e => {
                               e.preventDefault();
                               const fromIdx = dragWidget ? activeWidgetIds.indexOf(dragWidget) : -1;
-                              const toIdx = index;
+                              const toIdx = activeWidgetIds.indexOf(widget.id);
                               setDragWidget(null);
                               setDragOverWidget(null);
                               if (fromIdx >= 0 && fromIdx !== toIdx) {
@@ -900,7 +1050,9 @@ export function BetaHub({
                                 className="beta-move-btn"
                                 aria-label={`Mover widget ${widget.label} para cima`}
                                 disabled={index === 0 || busyKey != null}
-                                onClick={() => void handleMoveWidget(index, index - 1)}
+                                onClick={() =>
+                                  void handleMoveDisplayedWidget(widget.id, displayedWidgets[index - 1]?.id)
+                                }
                               >
                                 <ArrowUp size={13} aria-hidden="true" />
                               </button>
@@ -908,8 +1060,10 @@ export function BetaHub({
                                 type="button"
                                 className="beta-move-btn"
                                 aria-label={`Mover widget ${widget.label} para baixo`}
-                                disabled={index === activeWidgets.length - 1 || busyKey != null}
-                                onClick={() => void handleMoveWidget(index, index + 1)}
+                                disabled={index === displayedWidgets.length - 1 || busyKey != null}
+                                onClick={() =>
+                                  void handleMoveDisplayedWidget(widget.id, displayedWidgets[index + 1]?.id)
+                                }
                               >
                                 <ArrowDown size={13} aria-hidden="true" />
                               </button>
@@ -1058,7 +1212,7 @@ export function BetaHub({
                   </div>
 
                   {/* ---------------- Aplicativos fixados (ordenáveis) + Janelas abertas ---------------- */}
-                  {(config.customDock || pinnedEntries.length > 0) && (
+                  {dockAvailable && (config.customDock || pinnedEntries.length > 0) && (
                     <div className="beta-pinned-section">
                       <div className="beta-pinned-head">
                         <h4>Aplicativos fixados na Dock (ordem de exibição)</h4>
@@ -1162,7 +1316,9 @@ export function BetaHub({
                       {config.customDock && (
                         <>
                           <div className="beta-pinned-head beta-subhead">
-                            <h4>Janelas abertas disponíveis para fixar</h4>
+                            <h4>
+                              {isLinux ? "Aplicativos disponíveis para fixar" : "Janelas abertas disponíveis para fixar"}
+                            </h4>
                           </div>
                           {unpinnedCandidates.length === 0 ? (
                             <p className="beta-unavailable">
@@ -1245,21 +1401,37 @@ export function BetaHub({
               <div className="beta-dock-controls">
                 <label className="beta-option-row">
                   <div>
-                    <strong>Abrir ao apertar a tecla Windows</strong>
+                    <strong>
+                      {isLinux ? "Abrir pelo atalho global" : "Abrir ao apertar a tecla Windows"}
+                    </strong>
                     <span>
-                      Intercepta apenas o toque isolado na tecla Windows; combinações como Win+E, Win+R,
-                      Win+V, Win+L, Win+D e Win+Shift+S continuam funcionando normalmente.
+                      {isLinux
+                        ? runnerShortcutDescription(runnerTrigger, config.pulseRunner && config.pulseRunnerWinKey)
+                        : "Intercepta apenas o toque isolado na tecla Windows; combinações como Win+E, Win+R, Win+V, Win+L, Win+D e Win+Shift+S continuam funcionando normalmente."}
                     </span>
                   </div>
                   <input
                     type="checkbox"
-                    aria-label="Abrir Pulse Runner com a tecla Windows"
+                    aria-label={
+                      isLinux
+                        ? "Abrir Pulse Runner com o atalho global"
+                        : "Abrir Pulse Runner com a tecla Windows"
+                    }
                     checked={config.pulseRunnerWinKey}
                     disabled={!config.pulseRunner || busyKey != null}
                     onChange={e => void handleToggleFeature("pulseRunnerWinKey", e.target.checked)}
                   />
                 </label>
-                {winKeyAdmin !== "unsupported" && (
+                {isLinux && runnerTrigger?.platformNote && (
+                  <p className="beta-dock-hint" role="note">{runnerTrigger.platformNote}</p>
+                )}
+                {isLinux && runnerTrigger && (
+                  <p className="beta-dock-hint" role="note">
+                    Alternativa que funciona em qualquer sessão: ligue um atalho do sistema ao comando{" "}
+                    <code>{runnerTrigger.toggleCommand}</code>.
+                  </p>
+                )}
+                {!isLinux && winKeyAdmin !== "unsupported" && (
                   <div className="beta-option-row">
                     <div>
                       <strong>Funcionar sobre janelas de administrador</strong>
@@ -1334,7 +1506,7 @@ export function BetaHub({
                 <div>
                   <div className="beta-title-row">
                     <h3 id="beta-assistant-title">Pulse Assistente</h3>
-                    <span className="beta-badge">BETA · WINDOWS</span>
+                    <span className="beta-badge">{isLinux ? "BETA · LINUX" : "BETA · WINDOWS"}</span>
                   </div>
                   <p>
                     Assistente de voz chamado por atalho, sem tirar o foco do jogo ou da janela atual. Pesquisa na

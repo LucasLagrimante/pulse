@@ -105,8 +105,16 @@ impl Default for BetaFeaturesConfig {
 
 impl BetaFeaturesConfig {
     pub fn sanitized(mut self) -> Self {
-        // Sem toggle separado: com o Pulse Shell ativo, a barra nativa do Windows fica sempre oculta.
-        self.dock_hide_native_taskbar = self.custom_dock;
+        // Windows: sem toggle separado, a barra nativa fica sempre oculta com o Shell ativo.
+        // Linux: ocultar o painel do Plasma vem ligado com o Shell, pode ser desmarcado e só vale com o Shell ligado.
+        #[cfg(not(target_os = "linux"))]
+        {
+            self.dock_hide_native_taskbar = self.custom_dock;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            self.dock_hide_native_taskbar &= self.custom_dock;
+        }
         self.dock_icon_size = self
             .dock_icon_size
             .clamp(MIN_DOCK_ICON_SIZE, MAX_DOCK_ICON_SIZE);
@@ -408,6 +416,8 @@ pub fn set_feature_enabled_sync(
                     );
                 }
                 config.custom_dock = enabled;
+                // Ligar o Shell oculta o painel nativo por padrão (Windows e Linux/KDE). No
+                // Linux o usuário pode desmarcar a opção depois, sem desligar o Shell.
                 config.dock_hide_native_taskbar = enabled;
             }
             "pulseRunner" => {
@@ -418,10 +428,7 @@ pub fn set_feature_enabled_sync(
             }
             "pulseAssistant" => {
                 if enabled && !crate::assistant::platform_supported() {
-                    return Err(
-                        "O Pulse Assistente está disponível apenas no Windows por enquanto."
-                            .to_owned(),
-                    );
+                    return Err(crate::assistant::UNSUPPORTED_PLATFORM.to_owned());
                 }
                 config.pulse_assistant = enabled;
             }
@@ -494,7 +501,13 @@ pub fn update_dock_settings_sync(
         if let Some(auto_hide) = patch.dock_auto_hide {
             config.dock_auto_hide = auto_hide;
         }
-        // `dock_hide_native_taskbar` permanece vinculado a `custom_dock` em `sanitized()`.
+        // Windows: `dock_hide_native_taskbar` permanece vinculado a `custom_dock` em
+        // `sanitized()`. Linux: o usuário pode desmarcar (ligado por padrão com o Shell).
+        #[cfg(target_os = "linux")]
+        if let Some(hide) = patch.dock_hide_native_taskbar {
+            config.dock_hide_native_taskbar = hide;
+        }
+        #[cfg(not(target_os = "linux"))]
         let _ = patch.dock_hide_native_taskbar;
         if let Some(mag) = patch.dock_magnification {
             config.dock_magnification = mag;
@@ -610,7 +623,7 @@ mod tests {
         }
         .sanitized();
 
-        assert!(cfg.dock_hide_native_taskbar);
+        assert_eq!(cfg.dock_hide_native_taskbar, !cfg!(target_os = "linux"));
         assert_eq!(cfg.dock_icon_size, MAX_DOCK_ICON_SIZE);
         assert_eq!(cfg.dock_theme, "light");
         assert_eq!(
@@ -648,7 +661,39 @@ mod tests {
         let parsed: BetaFeaturesConfig = serde_json::from_str(legacy).unwrap();
         let clean = parsed.sanitized();
         assert!(clean.custom_dock);
-        assert!(clean.dock_hide_native_taskbar);
+        assert_eq!(clean.dock_hide_native_taskbar, !cfg!(target_os = "linux"));
         assert_eq!(clean.top_bar_widgets, default_top_bar_widgets());
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_panel_opt_in_tests {
+    use super::*;
+
+    #[test]
+    fn plasma_panel_hiding_can_be_unchecked_and_requires_the_shell() {
+        let unchecked = BetaFeaturesConfig {
+            custom_dock: true,
+            dock_hide_native_taskbar: false,
+            ..BetaFeaturesConfig::default()
+        }
+        .sanitized();
+        assert!(!unchecked.dock_hide_native_taskbar);
+
+        let opted_in = BetaFeaturesConfig {
+            custom_dock: true,
+            dock_hide_native_taskbar: true,
+            ..BetaFeaturesConfig::default()
+        }
+        .sanitized();
+        assert!(opted_in.dock_hide_native_taskbar);
+
+        let shell_off = BetaFeaturesConfig {
+            custom_dock: false,
+            dock_hide_native_taskbar: true,
+            ..BetaFeaturesConfig::default()
+        }
+        .sanitized();
+        assert!(!shell_off.dock_hide_native_taskbar);
     }
 }

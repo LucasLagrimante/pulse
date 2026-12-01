@@ -145,6 +145,8 @@ pub fn status() -> DockStatus {
         engine: "Win32 + Direct2D (Shell)",
         unavailable_reason: None,
         last_error,
+        dock_available: true,
+        platform_note: None,
     }
 }
 

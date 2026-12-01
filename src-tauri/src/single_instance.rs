@@ -128,7 +128,42 @@ pub mod unix {
     static FOCUS_HANDLER: OnceLock<FocusHandler> = OnceLock::new();
     /// Pedido de foco que chegou antes de a janela existir.
     static PENDING_FOCUS: AtomicBool = AtomicBool::new(false);
+    /// Alternar o Pulse Assistente (`--assistant-toggle`, ligado a um atalho
+    /// do sistema quando o atalho global não funciona, ex.: Wayland).
+    static ASSISTANT_HANDLER: OnceLock<FocusHandler> = OnceLock::new();
+    /// Alternar o Pulse Runner (`--launcher-toggle`), mesmo molde do assistente.
+    static LAUNCHER_HANDLER: OnceLock<FocusHandler> = OnceLock::new();
     const FOCUS_MESSAGE: &[u8] = b"focus\n";
+    const ASSISTANT_MESSAGE: &[u8] = b"assistant\n";
+    const LAUNCHER_MESSAGE: &[u8] = b"launcher\n";
+
+    /// Mensagem que a segunda instância manda para a dona.
+    pub fn message_for_args<S: AsRef<str>>(args: &[S]) -> &'static [u8] {
+        if args
+            .iter()
+            .any(|a| a.as_ref() == crate::assistant::hotkey::TOGGLE_ARG)
+        {
+            ASSISTANT_MESSAGE
+        } else if args
+            .iter()
+            .any(|a| a.as_ref() == crate::assistant::hotkey::RUNNER_TOGGLE_ARG)
+        {
+            LAUNCHER_MESSAGE
+        } else {
+            FOCUS_MESSAGE
+        }
+    }
+
+    /// Registra a ação de alternar o assistente (pedido sem dono é ignorado:
+    /// o assistente ainda não subiu).
+    pub fn set_assistant_handler(handler: impl Fn() + Send + Sync + 'static) {
+        let _ = ASSISTANT_HANDLER.set(Box::new(handler));
+    }
+
+    /// Registra a ação de alternar o Pulse Runner (pedido sem dono é ignorado).
+    pub fn set_launcher_handler(handler: impl Fn() + Send + Sync + 'static) {
+        let _ = LAUNCHER_HANDLER.set(Box::new(handler));
+    }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum AcquireError {
@@ -214,7 +249,8 @@ pub mod unix {
     fn notify_existing(socket_path: &PathBuf) {
         if let Ok(mut stream) = UnixStream::connect(socket_path) {
             let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
-            let _ = stream.write_all(FOCUS_MESSAGE);
+            let args: Vec<String> = std::env::args().collect();
+            let _ = stream.write_all(message_for_args(&args));
         }
     }
 
@@ -234,6 +270,14 @@ pub mod unix {
                     let read = stream.read(&mut buffer).unwrap_or(0);
                     if buffer[..read].starts_with(b"focus") {
                         request_focus();
+                    } else if buffer[..read].starts_with(b"assistant") {
+                        if let Some(handler) = ASSISTANT_HANDLER.get() {
+                            handler();
+                        }
+                    } else if buffer[..read].starts_with(b"launcher") {
+                        if let Some(handler) = LAUNCHER_HANDLER.get() {
+                            handler();
+                        }
                     }
                 }
             });
@@ -301,6 +345,21 @@ mod tests {
         use super::windows::InstanceGuard;
         let guard = InstanceGuard::acquire("Local\\Pulse_Test_Instance");
         assert!(guard.is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn assistant_toggle_arg_selects_message() {
+        use super::unix::message_for_args;
+        assert_eq!(message_for_args(&["pulse-windows"]), b"focus\n");
+        assert_eq!(
+            message_for_args(&["pulse-windows", "--assistant-toggle"]),
+            b"assistant\n"
+        );
+        assert_eq!(
+            message_for_args(&["pulse-windows", "--launcher-toggle"]),
+            b"launcher\n"
+        );
     }
 
     #[cfg(unix)]

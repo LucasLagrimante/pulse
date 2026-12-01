@@ -1,0 +1,140 @@
+/* ==========================================================================
+   Pulse Shell — Barra Superior webview (Linux)
+   Mesma composição da barra Win32: marca à esquerda, widgets à direita.
+   A janela é opaca e do tamanho exato da barra (32px lógicos).
+   ========================================================================== */
+
+html[data-window="shell-topbar"],
+html[data-window="shell-topbar"] body,
+html[data-window="shell-topbar"] #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--neu-surface);
+}
+
+.shell-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  height: 100%;
+  padding: 0 8px;
+  box-sizing: border-box;
+  background: var(--neu-surface);
+  border-bottom: 1px solid var(--neu-border-subtle);
+  color: var(--neu-text-primary);
+  font-size: 12.5px;
+  line-height: 1;
+  user-select: none;
+  cursor: default;
+}
+
+.shell-topbar-left,
+.shell-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+}
+
+.shell-topbar-right {
+  justify-content: flex-end;
+  overflow: hidden;
+}
+
+.shell-topbar-brand,
+.shell-topbar-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: calc(100% - 9px);
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.shell-topbar-brand {
+  font-weight: 700;
+}
+
+.shell-topbar-brand .pulse-mark {
+  width: 18px;
+  height: 18px;
+}
+
+.shell-topbar-chip {
+  background: var(--neu-surface-sunken);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.shell-topbar-chip.is-clock {
+  background: transparent;
+  font-weight: 600;
+}
+
+.shell-topbar-brand:hover,
+.shell-topbar-item:hover {
+  background: var(--neu-surface-hover);
+}
+
+.shell-topbar-brand:focus-visible,
+.shell-topbar-item:focus-visible {
+  outline: 2px solid var(--neu-accent);
+  outline-offset: -2px;
+}
+
+.shell-topbar-chip.is-warning {
+  background: color-mix(in srgb, var(--neu-warning) 22%, transparent);
+  color: var(--neu-warning);
+}
+
+.shell-topbar-chip.is-critical {
+  background: color-mix(in srgb, var(--neu-danger) 24%, transparent);
+  color: var(--neu-danger);
+}
+
+.shell-topbar svg {
+  flex: none;
+}
+
+/* Bandeja do sistema (StatusNotifierItem). */
+.shell-topbar-tray-item {
+  padding: 0 6px;
+}
+
+.shell-topbar-tray-item img {
+  display: block;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+.shell-topbar-tray-fallback {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--neu-surface-sunken);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.shell-topbar-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

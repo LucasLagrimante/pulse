@@ -26,7 +26,20 @@ pub fn obsidian_config_file() -> Option<PathBuf> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        dirs::config_dir().map(|d| d.join("obsidian").join("obsidian.json"))
+        // Pacote nativo/AppImage primeiro; depois Flatpak e Snap.
+        let native = dirs::config_dir().map(|d| d.join("obsidian").join("obsidian.json"));
+        let sandboxed = dirs::home_dir().into_iter().flat_map(|home| {
+            [
+                home.join(".var/app/md.obsidian.Obsidian/config/obsidian/obsidian.json"),
+                home.join("snap/obsidian/current/.config/obsidian/obsidian.json"),
+            ]
+        });
+        native
+            .clone()
+            .into_iter()
+            .chain(sandboxed)
+            .find(|p| p.is_file())
+            .or(native)
     }
 }
 

@@ -1,8 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { BetaHub, DEFAULT_BETA_FEATURES, type BetaFeaturesConfig } from "./BetaHub";
+import {
+  BetaHub,
+  DEFAULT_BETA_FEATURES,
+  runnerShortcutDescription,
+  type BetaFeaturesConfig,
+} from "./BetaHub";
 import { batteryLevelTone, PeripheralBattery, sanitizeBatteryPercent } from "./PeripheralBattery";
+import { setPlatformForTests } from "./platform";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -536,6 +542,129 @@ describe("BetaHub", () => {
         },
       });
     });
+  });
+
+  it("no Linux mostra Barra Superior + Dock, com bandeja, e restaura o painel do Plasma", async () => {
+    setPlatformForTests("linux");
+    let state: BetaFeaturesConfig = { ...DEFAULT_BETA_FEATURES, customDock: true };
+    const onConfigChange = vi.fn((next: BetaFeaturesConfig) => {
+      state = next;
+    });
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "get_dock_status") {
+        return Promise.resolve({
+          supported: true,
+          running: true,
+          nativeTaskbarHidden: true,
+          watchdogActive: false,
+          itemCount: 3,
+          engine: "WebKitGTK + X11 (_NET_WM_STRUT)",
+          unavailableReason: null,
+          lastError: null,
+          dockAvailable: true,
+          platformNote: "No Linux o Pulse Shell oferece a Barra Superior e a Dock inferior.",
+        }) as never;
+      }
+      if (command === "update_dock_settings") {
+        const { patch } = args as { patch: Partial<BetaFeaturesConfig> };
+        state = { ...state, ...patch };
+        return Promise.resolve(state) as never;
+      }
+      if (command === "list_dock_candidates") return Promise.resolve([]) as never;
+      return Promise.resolve({}) as never;
+    });
+
+    try {
+      render(<BetaHub config={state} onConfigChange={onConfigChange} />);
+      selectTab(/PULSE SHELL/i);
+
+      expect(await screen.findByLabelText("Ativar Pulse Shell (Barra Superior + Dock)")).toBeChecked();
+      expect(screen.getByText("BETA · LINUX")).toBeInTheDocument();
+      expect(await screen.findByText("DOCK ATIVA")).toBeInTheDocument();
+      expect(screen.getByText("PAINEL DO PLASMA OCULTO")).toBeInTheDocument();
+      expect(screen.getByText("No Linux o Pulse Shell oferece a Barra Superior e a Dock inferior.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Restaurar painel do Plasma agora/i })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /Restaurar barra do Windows agora/i })).not.toBeInTheDocument();
+      expect(screen.getByLabelText("Auto-ocultar Dock")).toBeInTheDocument();
+      expect(screen.getByText("Aplicativos fixados na Dock (ordem de exibição)")).toBeInTheDocument();
+      expect(screen.getByText("Aplicativos disponíveis para fixar")).toBeInTheDocument();
+      expect(screen.getByText("Ícones de outros apps")).toBeInTheDocument();
+
+      // Subir "Volume" passa por cima da bandeja (`tray`) na lista exibida.
+      fireEvent.click(screen.getByRole("button", { name: "Mover widget Volume para cima" }));
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
+          patch: {
+            topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "volume", "tray", "clock"],
+          },
+        });
+      });
+
+      fireEvent.click(screen.getByRole("button", { name: /Restaurar painel do Plasma agora/i }));
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith("restore_windows_taskbar");
+      });
+    } finally {
+      setPlatformForTests(null);
+    }
+  });
+
+  it("no Linux o Runner usa atalho global, sem tecla Windows nem modo administrador", async () => {
+    setPlatformForTests("linux");
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "launcher_trigger_status") {
+        return Promise.resolve({
+          activeLabel: "Super + Espaço",
+          usingFallback: false,
+          error: null,
+          toggleCommand: "pulse-windows --launcher-toggle",
+          platformNote: "Sessão Wayland: o atalho pode não disparar.",
+        }) as never;
+      }
+      if (command === "get_dock_status") return Promise.resolve({ supported: true }) as never;
+      return Promise.resolve({}) as never;
+    });
+    try {
+      render(
+        <BetaHub
+          config={{ ...DEFAULT_BETA_FEATURES, pulseRunner: true, pulseRunnerWinKey: true }}
+          onConfigChange={vi.fn()}
+        />,
+      );
+      selectTab(/PULSE RUNNER/i);
+
+      expect(await screen.findByText("Abrir pelo atalho global")).toBeInTheDocument();
+      expect(await screen.findByText(/Super \+ Espaço/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Abrir Pulse Runner com o atalho global")).toBeInTheDocument();
+      expect(screen.getByText("pulse-windows --launcher-toggle")).toBeInTheDocument();
+      expect(screen.getByText(/Sessão Wayland/)).toBeInTheDocument();
+      expect(screen.queryByText("Abrir ao apertar a tecla Windows")).not.toBeInTheDocument();
+      expect(screen.queryByText("Funcionar sobre janelas de administrador")).not.toBeInTheDocument();
+      expect(invoke).not.toHaveBeenCalledWith("win_key_admin_status");
+    } finally {
+      setPlatformForTests(null);
+    }
+  });
+
+  it("descreve o atalho do Runner conforme o estado do registro", () => {
+    const base = {
+      activeLabel: null,
+      usingFallback: false,
+      error: null,
+      toggleCommand: "pulse-windows --launcher-toggle",
+      platformNote: null,
+    };
+    expect(runnerShortcutDescription(null, false)).toMatch(/Super\+Espaço/);
+    expect(runnerShortcutDescription({ ...base, activeLabel: "Super + Espaço" }, true)).toMatch(
+      /com Super \+ Espaço/,
+    );
+    expect(
+      runnerShortcutDescription(
+        { ...base, activeLabel: "Alt + Shift + Espaço", usingFallback: true },
+        true,
+      ),
+    ).toMatch(/já está em uso.*Alt \+ Shift \+ Espaço/);
+    expect(runnerShortcutDescription({ ...base, error: "ocupado" }, true)).toMatch(/ocupado/);
   });
 
   it("disables custom dock cleanly on unsupported operating systems", async () => {
