@@ -15,7 +15,7 @@ import {
   popupModeForWidget,
   trayButtonName,
   visibleTopBarWidgets,
-} from "./shellTopBar";
+} from "./shellTopBarModel";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),

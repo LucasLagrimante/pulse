@@ -38,7 +38,7 @@ import {
 } from "./quotaSelection";
 import { formatUsd, planLabel } from "./subscriptionHelpers";
 import { usePlatform } from "./platform";
-import { isTopBarWidgetAvailable } from "./shellTopBar";
+import { isTopBarWidgetAvailable } from "./shellTopBarModel";
 import "./BetaHub.css";
 
 export {

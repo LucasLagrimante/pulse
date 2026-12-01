@@ -12,7 +12,7 @@ import {
   sameShellDockSnapshot,
   type ShellDockItem,
   type ShellDockSnapshot,
-} from "./shellDock";
+} from "./shellDockModel";
 import "./ShellDock.css";
 
 const POLL_MS = 500;

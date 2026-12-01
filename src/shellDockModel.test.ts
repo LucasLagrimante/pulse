@@ -15,7 +15,7 @@ import {
   sameShellDockSnapshot,
   slotCenters,
   type ShellDockItem,
-} from "./shellDock";
+} from "./shellDockModel";
 
 function item(key: string, patch: Partial<ShellDockItem> = {}): ShellDockItem {
   return {

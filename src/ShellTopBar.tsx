@@ -32,7 +32,7 @@ import {
   visibleTopBarWidgets,
   type ShellTopbarSnapshot,
   type ShellTrayItem,
-} from "./shellTopBar";
+} from "./shellTopBarModel";
 import "./ShellTopBar.css";
 
 const POLL_MS = 2000;
