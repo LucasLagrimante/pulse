@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Capability for main, tray-flyout, launcher, files, assistant-overlay, shell-topbar and shell-dock windows",
+  "description": "Capability for main, tray-flyout, launcher, files, assistant-overlay, shell-topbar, shell-dock and splash windows",
   "windows": [
     "main",
     "tray-flyout",
@@ -9,7 +9,8 @@
     "files",
     "assistant-overlay",
     "shell-topbar",
-    "shell-dock"
+    "shell-dock",
+    "splash"
   ],
   "permissions": [
     "core:default",

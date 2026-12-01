@@ -93,7 +93,7 @@ pub fn run() {
                         let _ = window.hide();
                     }
                     let handle = app.handle().clone();
-                    let shown = splash::show(None, {
+                    let shown = splash::show(&handle, None, {
                         let handle = handle.clone();
                         move || {
                             // Watchdog: o app nunca pode ficar invisível.

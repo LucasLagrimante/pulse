@@ -1,0 +1,58 @@
+/* ==========================================================================
+   Pulse — Splash do Linux (janela `splash`)
+   Janela transparente e sem decoração: só a marca, sem fundo, como a splash
+   nativa do Windows. Cores somente por tokens do tema.
+   ========================================================================== */
+
+html[data-window="splash"],
+html[data-window="splash"] body,
+html[data-window="splash"] #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  /* `theme-foundation.css` pinta `--neu-bg` com !important em html/body/#root. */
+  background: transparent !important;
+}
+
+/* Com `color-scheme: dark` o WebKit pinta o canvas opaco atrás da página e
+   anula a transparência da janela (mesmo ajuste da Dock). */
+html[data-window="splash"] {
+  color-scheme: light !important;
+}
+
+.linux-splash {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  animation: linux-splash-enter 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: opacity 220ms ease-in;
+}
+
+.linux-splash.is-fading {
+  opacity: 0;
+}
+
+.linux-splash .pulse-mark {
+  width: 176px;
+  height: 176px;
+}
+
+/* A marca desenha o sinal uma vez, depois de a entrada avançar, e fica inteira. */
+.linux-splash .pulse-mark-loading .pulse-mark-signal {
+  stroke-dasharray: 100;
+  animation: linux-splash-draw 800ms ease-in-out 250ms both;
+}
+
+@keyframes linux-splash-enter {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes linux-splash-draw {
+  from { stroke-dashoffset: 100; }
+  to { stroke-dashoffset: 0; }
+}
