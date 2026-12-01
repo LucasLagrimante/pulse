@@ -1045,7 +1045,12 @@ mod linux {
         }
         let _ = APP.set(app.clone());
         let built = crate::webview_memory::apply_shared_browser_args(
-            WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("index.html".into()))
+            // ?window=splash: o index.html marca a janela antes do primeiro paint.
+            WebviewWindowBuilder::new(
+                app,
+                LABEL,
+                WebviewUrl::App("index.html?window=splash".into()),
+            )
                 .title("Pulse")
                 .inner_size(SIZE, SIZE)
                 .center()

@@ -151,6 +151,17 @@ pub fn init(app: AppHandle) {
             .name("pulse-shell-init".to_owned())
             .spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(350));
+                // Linux: a Dock e a Barra Superior só aparecem depois da splash
+                // (boot_complete), senão piscam por cima da abertura. O limite
+                // evita esperar para sempre se a splash não for encerrada.
+                #[cfg(target_os = "linux")]
+                {
+                    let deadline = std::time::Instant::now()
+                        + std::time::Duration::from_millis(crate::splash::WATCHDOG_MS + 1_000);
+                    while crate::splash::is_expected() && std::time::Instant::now() < deadline {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                }
                 if let Err(err) = apply_config(&config) {
                     crate::debug::record("custom_dock_init", 0, Err(&err));
                 }

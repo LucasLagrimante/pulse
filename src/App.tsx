@@ -1363,6 +1363,10 @@ function MainApp({
 }
 
 function readInitialWindowLabel(): string {
+  // Splash do Linux: a URL já identifica a janela, antes de o runtime Tauri responder.
+  if (new URLSearchParams(window.location.search).get("window") === "splash") {
+    return "splash";
+  }
   try {
     const label = (
       window as unknown as {

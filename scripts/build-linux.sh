@@ -85,7 +85,15 @@ ASSISTANT_RES="src-tauri/resources/assistant"
 find "$ASSISTANT_RES" -mindepth 1 ! -name '.gitkeep' -delete
 if pkg-config --exists alsa 2>/dev/null; then
   echo "==> 2b/4 pulse-assistant-host (voz local, sherpa-onnx)"
-  ASSISTANT_TARGET="src-tauri/target/assistant-host"
+  # Absoluto de propósito: o build script do sherpa-onnx-sys resolve o cache de
+  # libs pré-compiladas a partir de CARGO_TARGET_DIR, relativo ao cwd do próprio
+  # crate (src-tauri/assistant-host). Com caminho relativo o link não acha
+  # -lsherpa-onnx-c-api / -lonnxruntime.
+  ASSISTANT_TARGET="$PWD/src-tauri/target/assistant-host"
+  # Limpa o output em cache do sherpa-onnx-sys: builds antigos com caminho relativo
+  # ficam salvos e o cargo não reexecuta o build script por conta própria.
+  CARGO_TARGET_DIR="$ASSISTANT_TARGET" cargo clean -p sherpa-onnx-sys --release \
+    --manifest-path src-tauri/assistant-host/Cargo.toml >/dev/null 2>&1 || true
   CARGO_TARGET_DIR="$ASSISTANT_TARGET" cargo build --release --locked \
     --manifest-path src-tauri/assistant-host/Cargo.toml
   for file in pulse-assistant-host libonnxruntime.so libsherpa-onnx-c-api.so libsherpa-onnx-cxx-api.so; do

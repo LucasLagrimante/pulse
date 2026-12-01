@@ -5,6 +5,13 @@
     <link rel="icon" type="image/svg+xml" href="/pulse.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Pulse — Saúde do seu Windows</title>
+    <script>
+      /* Splash do Linux: a janela é aberta com ?window=splash. Marca já no head,
+         antes do primeiro paint, para o fundo transparente valer desde o início. */
+      if (new URLSearchParams(location.search).get("window") === "splash") {
+        document.documentElement.dataset.window = "splash";
+      }
+    </script>
     <style>
       /* Fundo da primeira pintura: evita o clarão branco do WebView antes de o
          CSS empacotado carregar. O tema real (data-theme) assume em seguida. */
@@ -16,6 +23,14 @@
       html[data-theme="dark"],
       html[data-theme="dark"] body {
         background: #181b20;
+      }
+      /* Splash do Linux: transparente desde o primeiro paint (sem clarão branco
+         nem cartão escuro atrás da marca). */
+      html[data-window="splash"],
+      html[data-window="splash"] body,
+      html[data-window="splash"] #root {
+        background: transparent !important;
+        color-scheme: light !important;
       }
     </style>
   </head>

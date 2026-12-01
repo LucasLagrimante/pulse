@@ -197,9 +197,9 @@ fn apply_window_theme<R: tauri::Runtime>(app: &AppHandle<R>, theme: &str) {
     };
 
     for window in app.webview_windows().values() {
-        // A Dock do Shell (Linux) é transparente: um fundo opaco a transformaria
-        // numa caixa retangular atrás da pílula.
-        if window.label() == "shell-dock" {
+        // A Dock do Shell (Linux) e a splash do Linux são transparentes: um fundo
+        // opaco vira uma caixa retangular atrás da pílula ou da marca.
+        if matches!(window.label(), "shell-dock" | "splash") {
             continue;
         }
         let _ = window.set_theme(Some(window_theme));

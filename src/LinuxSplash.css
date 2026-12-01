@@ -1,7 +1,8 @@
 /* ==========================================================================
    Pulse — Splash do Linux (janela `splash`)
    Janela transparente e sem decoração: só a marca, sem fundo, como a splash
-   nativa do Windows. Cores somente por tokens do tema.
+   nativa do Windows. A transparência do documento (html/body) é aplicada no
+   index.html, antes do primeiro paint. Cores somente por tokens do tema.
    ========================================================================== */
 
 html[data-window="splash"],
@@ -11,12 +12,9 @@ html[data-window="splash"] #root {
   height: 100%;
   margin: 0;
   overflow: hidden;
-  /* `theme-foundation.css` pinta `--neu-bg` com !important em html/body/#root. */
   background: transparent !important;
 }
 
-/* Com `color-scheme: dark` o WebKit pinta o canvas opaco atrás da página e
-   anula a transparência da janela (mesmo ajuste da Dock). */
 html[data-window="splash"] {
   color-scheme: light !important;
 }
@@ -36,15 +34,27 @@ html[data-window="splash"] {
   opacity: 0;
 }
 
-.linux-splash .pulse-mark {
+.linux-splash-mark {
   width: 176px;
   height: 176px;
+  overflow: visible;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-/* A marca desenha o sinal uma vez, depois de a entrada avançar, e fica inteira. */
-.linux-splash .pulse-mark-loading .pulse-mark-signal {
-  stroke-dasharray: 100;
-  animation: linux-splash-draw 800ms ease-in-out 250ms both;
+.linux-splash-rail {
+  stroke: var(--neu-signal-secondary);
+  stroke-width: 2.2;
+}
+
+/* O sinal é desenhado uma vez, depois de a entrada avançar, e fica inteiro. */
+.linux-splash-signal {
+  stroke: var(--neu-accent);
+  stroke-width: 3.4;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  filter: drop-shadow(0 0 4px var(--neu-accent-soft));
+  animation: linux-splash-draw 800ms ease-in-out 250ms forwards;
 }
 
 @keyframes linux-splash-enter {
@@ -53,6 +63,6 @@ html[data-window="splash"] {
 }
 
 @keyframes linux-splash-draw {
-  from { stroke-dashoffset: 100; }
+  from { stroke-dashoffset: 1; }
   to { stroke-dashoffset: 0; }
 }
