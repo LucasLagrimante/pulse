@@ -34,7 +34,7 @@ use std::{
 use tauri::{AppHandle, Manager};
 
 pub const LABEL: &str = "shell-dock";
-/// Mesmos valores de `src/shellDock.ts` (`DOCK_*`).
+/// Mesmos valores de `src/shellDockModel.ts` (`DOCK_*`).
 const PILL_PAD: f64 = 8.0;
 const MARGIN_BOTTOM: f64 = 8.0;
 const LABEL_HEIGHT: f64 = 28.0;
