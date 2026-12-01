@@ -44,8 +44,19 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   de mesma especificidade. Regras mortas: 0 candidatos (detector por token de classe contra todo
   `src/**/*.ts{,x}`). Trava: `src/styles/cssBudget.test.ts` falha se qualquer CSS voltar a passar
   de 2.000 linhas ou se as entradas voltarem a ter regra própria.
-- [ ] **P0-4 · FileExplorer.tsx (1.883 linhas) → split + testes.**
+- [x] **P0-4 · FileExplorer.tsx (1.883 linhas) → split + testes.** (33fc508)
   Separar árvore, toolbar, preview e hooks; manter props públicas.
+  Fechado em 2026-12-01: `FileExplorer.tsx` 1.883 → 354 linhas. `src/explorer/` recebeu
+  `types.ts` e `model.ts` (formatadores/comparadores puros), `icons.tsx` e quatro hooks
+  (`useExplorerTabs` abas/histórico/carga/busca, `useExplorerActions` abrir/terminal/copiar/fixar,
+  `useFilePreview`, `useExplorerDialogs`) mais nove views (`ExplorerTabs`, `Toolbar`, `Sidebar`,
+  `ActionBar`, `Banners`, `Entries`, `Preview`, `ContextMenu`, `Dialogs`). O JSX foi movido
+  **verbatim** e os nomes de estado/handlers viraram props explícitas; `FileExplorer.tsx` mantém
+  `export *` de `types`/`model`, então `./FileExplorer` continua servindo testes e `lazyModules`.
+  Testes: `explorer/model.test.ts` (10) e `explorer/ExplorerEntries.test.tsx` (7) cobrem
+  comparação de caminho Windows/UNC/POSIX, ordenação, estados vazios/erro e lista × grade.
+  Nenhum arquivo de `src/` passa de 2.000 linhas de componente; o maior do front segue
+  `App.test.tsx` (3.268, spec).
 - [ ] **P0-5 · Rust: módulos > 2.500 linhas.**
   `subscription_usage.rs` (2.864), `custom_dock/dock_window.rs` (2.742),
   `peripheral_battery.rs` (2.668): extrair submódulos coesos, sem mudar comportamento.
@@ -100,6 +111,18 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-12-01 · P0-4 fechado (33fc508) — extração de componente monolítico em 3 camadas.**
+  Ordem que fez o split ser barato: (1) tipos + helpers puros + ícones (sem React/IPC), (2) views
+  com o JSX **verbatim** e props nomeadas como as variáveis do shell, (3) hooks por assunto
+  (abas/navegação, ações de entrada, pré-visualização, diálogos). O shell ficou com a composição
+  e o wiring; `export *` de `types`/`model` preservou a superfície pública usada por testes e
+  `lazyModules`. Duas armadilhas: um `return ( {cond && ...} )` com **irmãos JSX** não compila
+  (o bloco precisa virar fragmento — vale para banners, menu de contexto, diálogos e preview);
+  e passar setters direto para a view mantém o JSX intacto, mas handlers com
+  efeito colateral extra (fechar edição de caminho/menu ao navegar) precisam ficar no shell, senão
+  a view vira depósito de regra de navegação. Ganho medido: 1.883 → 354 linhas no shell, com os
+  mesmos 5 testes de comportamento do explorador passando antes e depois.
 
 - **2026-11-30 · P0-6 medido: nenhuma sombra cortada no que o fixture renderiza.** O detector
   (`--theme dark|light`, `--mount launcher|flyout`, `--shell audio|peripherals|quotas|clock`)

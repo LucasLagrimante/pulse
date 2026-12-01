@@ -1,0 +1,119 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  entryTypeLabel,
+  folderTitleFromPath,
+  formatErrorMessage,
+  formatExplorerSize,
+  isPathPinned,
+  pathsEqual,
+  sortExplorerEntries,
+} from "./model";
+import type { ExplorerEntry } from "./types";
+
+function makeEntry(overrides: Partial<ExplorerEntry> = {}): ExplorerEntry {
+  return {
+    name: "arquivo.txt",
+    path: "C:\\Users\\dev\\arquivo.txt",
+    isDir: false,
+    isSymlink: false,
+    isHidden: false,
+    sizeBytes: 1024,
+    modifiedUnixMs: 1_700_000_000_000,
+    extension: "txt",
+    readonly: false,
+    ...overrides,
+  };
+}
+
+describe("explorer model — pathsEqual", () => {
+  it("compara caminhos do Windows sem diferenciar caixa nem separador final", () => {
+    expect(pathsEqual("C:\\Users\\Dev\\", "c:/users/dev")).toBe(true);
+    expect(pathsEqual("D:", "D:\\")).toBe(true);
+    expect(pathsEqual("C:\\Users\\dev\\a", "C:\\Users\\dev\\b")).toBe(false);
+  });
+
+  it("trata caminho UNC como caminho de Windows", () => {
+    expect(pathsEqual("\\\\servidor\\share\\pasta\\", "\\\\SERVIDOR\\SHARE\\pasta")).toBe(true);
+  });
+
+  it("mantém caminhos POSIX sensíveis a caixa", () => {
+    expect(pathsEqual("/home/dev/projetos/", "/home/dev/projetos")).toBe(true);
+    expect(pathsEqual("/home/dev", "/home/Dev")).toBe(false);
+  });
+
+  it("nunca considera vazio igual a vazio", () => {
+    expect(pathsEqual(null, null)).toBe(false);
+    expect(pathsEqual("", "")).toBe(false);
+    expect(pathsEqual(undefined, "/home/dev")).toBe(false);
+  });
+});
+
+describe("explorer model — folderTitleFromPath", () => {
+  it("usa o último segmento, a letra da unidade ou o rótulo padrão", () => {
+    expect(folderTitleFromPath("")).toBe("Explorador");
+    expect(folderTitleFromPath("/")).toBe("/");
+    expect(folderTitleFromPath("C:\\")).toBe("C:");
+    expect(folderTitleFromPath("D:")).toBe("D:");
+    expect(folderTitleFromPath("/home/dev/projetos/")).toBe("projetos");
+    expect(folderTitleFromPath("C:\\Users\\dev\\Downloads")).toBe("Downloads");
+  });
+});
+
+describe("explorer model — sortExplorerEntries", () => {
+  const dirB = makeEntry({ name: "beta", path: "C:\\b", isDir: true, extension: null, sizeBytes: null });
+  const dirA = makeEntry({ name: "alpha", path: "C:\\a", isDir: true, extension: null, sizeBytes: null });
+  const fileSmall = makeEntry({ name: "zeta.txt", path: "C:\\z", sizeBytes: 10 });
+  const fileBig = makeEntry({ name: "alfa.txt", path: "C:\\al", sizeBytes: 4096 });
+
+  it("mantém pastas antes de arquivos mesmo em ordem decrescente", () => {
+    const sorted = sortExplorerEntries([fileSmall, dirB, fileBig, dirA], "name", "desc");
+    expect(sorted.map(e => e.name)).toEqual(["beta", "alpha", "zeta.txt", "alfa.txt"]);
+  });
+
+  it("ordena por tamanho e por data com desempate pelo nome", () => {
+    expect(sortExplorerEntries([fileBig, fileSmall], "size", "asc").map(e => e.name)).toEqual([
+      "zeta.txt",
+      "alfa.txt",
+    ]);
+    const older = makeEntry({ name: "antigo.txt", path: "C:\\o", modifiedUnixMs: 1 });
+    const newer = makeEntry({ name: "novo.txt", path: "C:\\n", modifiedUnixMs: 2 });
+    expect(sortExplorerEntries([older, newer], "modified", "desc").map(e => e.name)).toEqual([
+      "novo.txt",
+      "antigo.txt",
+    ]);
+    expect(
+      sortExplorerEntries(
+        [makeEntry({ name: "b", path: "C:\\b" }), makeEntry({ name: "a", path: "C:\\a" })],
+        "modified",
+        "asc",
+      ).map(e => e.name),
+    ).toEqual(["a", "b"]);
+  });
+
+  it("não muta a lista recebida", () => {
+    const input = [fileBig, dirA];
+    const sorted = sortExplorerEntries(input, "name", "asc");
+    expect(input.map(e => e.name)).toEqual(["alfa.txt", "alpha"]);
+    expect(sorted).not.toBe(input);
+  });
+});
+
+describe("explorer model — rótulos e mensagens", () => {
+  it("rotula tipo, tamanho e fixação de pasta", () => {
+    expect(entryTypeLabel(makeEntry({ isDir: true }))).toBe("Pasta");
+    expect(entryTypeLabel(makeEntry({ extension: "rs" }))).toBe("RS");
+    expect(entryTypeLabel(makeEntry({ extension: null }))).toBe("Arquivo");
+    expect(formatExplorerSize(1536)).toBe("1,5 KB");
+    expect(formatExplorerSize(null)).toBe("Indisponível");
+    expect(isPathPinned([{ name: "Projetos", path: "C:\\Users\\dev\\Projetos", pinnedAtUnixMs: 0 }], "c:/users/dev/projetos/")).toBe(true);
+    expect(isPathPinned([], "C:\\Users\\dev")).toBe(false);
+  });
+
+  it("extrai a mensagem de erro real antes de cair no fallback", () => {
+    expect(formatErrorMessage("falhou", "fallback")).toBe("falhou");
+    expect(formatErrorMessage(new Error("sem permissão"), "fallback")).toBe("sem permissão");
+    expect(formatErrorMessage({ codigo: 1 }, "fallback")).toBe("fallback");
+    expect(formatErrorMessage("   ", "fallback")).toBe("fallback");
+  });
+});
