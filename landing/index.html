@@ -87,7 +87,7 @@
         "Rede e segurança com conexões TCP/UDP e portas em escuta por processo e sinais verificáveis de postura, sem rótulos arbitrários de malware",
         "Cotas de assinaturas de IA (Claude Code, OpenAI Codex, Google Antigravity, OpenRouter, OpenCode Go) com histórico de 30 dias em SQLite e chaves no cofre nativo",
         "Painel rápido na bandeja com até 4 gráficos personalizáveis de qualquer telemetria, mixer de volume por aplicativo (Core Audio no Windows; PipeWire/PulseAudio no Linux), trilha de auditoria local e ticker bar de RAM própria por camada e PID",
-        "Pulse Assistente (beta, Windows): assistente de IA por voz por atalho, botão flutuante ou nome de chamada, que não rouba o foco, com transcrição ao vivo, conversa contínua, voz e reconhecimento locais, OpenRouter com chave, modelo e privacidade (ZDR) do usuário, busca na web, abertura de apps, controle do próprio Pulse, print da tela sob pedido, vault do Obsidian com índice semântico local e painel de custos",
+        "Pulse Assistente (beta, Windows): assistente de IA por voz por atalho, botão flutuante ou nome de chamada, que não rouba o foco, com transcrição ao vivo, conversa contínua, voz e reconhecimento locais, OpenRouter com chave, modelo e privacidade (ZDR) do usuário, bloqueio local obrigatório contra leitura e envio de credenciais/chaves/tokens/CPF, busca na web, abertura de apps, controle do próprio Pulse, print da tela sob pedido, vault do Obsidian com índice semântico local e painel de custos",
         "Pulse Shell estilo macOS (beta, Windows): Barra Superior + Dock em Win32 + Direct2D com widgets e ícones reordenáveis, popups dedicados, painéis ao vivo de CPU/RAM/GPU/Rede, proxy de System Tray e watchdog reversível",
         "Pulse Runner (beta, Windows): launcher instantâneo em Rust pelo toque isolado na tecla Windows, pausado automaticamente com jogos anti-cheat e suporte opcional sobre janelas elevadas",
         "Bateria de Periféricos Conectados (beta): leitura local de carga via USB 2.4GHz HID (Logitech HID++ 2.0, HyperX, Razer, SteelSeries, Corsair, DualSense/DS4), Bluetooth/BLE, Xbox XInput e /sys/class/power_supply no Linux"
@@ -1120,7 +1120,7 @@
                 <span class="feature-badge is-beta">BETA · ASSISTENTE DE IA · VOZ LOCAL</span>
               </div>
               <h3>Pulse Assistente (IA por voz)</h3>
-              <p>Acione por atalho global, botão flutuante ou nome de chamada treinável (“Pulse”, “Clipper”…) e pergunte em voz alta sem tirar o foco da janela atual — inclusive no meio de um jogo. Reconhecimento de fala (Parakeet Ultra ou Whisper Turbo) e síntese de voz pt-BR (Supertonic 3 ou Kokoro) rodam <strong>localmente</strong> em processo separado com descarregamento automático em idle; o raciocínio usa o <strong>OpenRouter</strong> com a sua chave, o seu modelo e regras de privacidade (ZDR/provedores). Pesquisa na web, abre apps, controla o próprio Pulse, olha a tela só quando você pede, lê/cria notas no <strong>vault do Obsidian</strong> (índice híbrido local) e acompanha custos com orçamento diário/mensal. Opt-in, desligado por padrão (Windows).</p>
+              <p>Acione por atalho global, botão flutuante ou nome de chamada treinável (“Pulse”, “Clipper”…) e pergunte em voz alta sem tirar o foco da janela atual — inclusive no meio de um jogo. Reconhecimento de fala (Parakeet Ultra ou Whisper Turbo) e síntese de voz pt-BR (Supertonic 3 ou Kokoro) rodam <strong>localmente</strong> em processo separado com descarregamento automático em idle; o raciocínio usa o <strong>OpenRouter</strong> com a sua chave, o seu modelo e regras de privacidade (ZDR/provedores). Pesquisa na web, abre apps, controla o próprio Pulse, olha a tela só quando você pede, lê/cria notas no <strong>vault do Obsidian</strong> (índice híbrido local) com <strong>bloqueio local obrigatório</strong> contra leitura e envio de credenciais, chaves, tokens, senhas e CPF, e acompanha custos com orçamento diário/mensal. Opt-in, desligado por padrão (Windows).</p>
             </article>
 
             <article class="feature" data-reveal>
@@ -1307,8 +1307,8 @@
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5" /></svg>
                   </span>
                   <div>
-                    <strong>Pulse Assistente: opt-in e explícito</strong>
-                    <span>Desligado por padrão. Ligado, a sua voz é transcrita no próprio computador e só o texto da pergunta (mais o print da tela, quando você pede, e trechos do vault que o modelo consultar) vai ao OpenRouter, com a sua chave e as suas regras de retenção zero e provedores. Os modelos de voz são baixados uma vez com SHA-256 verificado. O histórico de custos fica local, sem o texto das conversas.</span>
+                    <strong>Pulse Assistente: opt-in, explícito e sem credenciais</strong>
+                    <span>Desligado por padrão. Ligado, a sua voz é transcrita no próprio computador e só o texto da pergunta (mais o print da tela, quando você pede, e trechos do vault que o modelo consultar) vai ao OpenRouter, com a sua chave e as suas regras de retenção zero e provedores. Um filtro local sempre ativo bloqueia arquivos/pastas de credenciais no vault, impede print de cofres de senhas ou bancos e redige chaves de API, tokens, senhas, chaves privadas e CPF antes de qualquer envio à nuvem. Os modelos de voz são baixados uma vez com SHA-256 verificado. O histórico de custos fica local, sem o texto das conversas.</span>
                   </div>
                 </div>
               </div>
