@@ -482,6 +482,23 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
             let _ = w.set_always_on_top(true);
             // Alguns gerenciadores reposicionam ao mapear: reaplica a posição.
             let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+            // Na primeira exibição o GTK mapeia com o tamanho antigo (64x64,
+            // janela fixa) e só depois aplica o pedido: a pílula nascia mais
+            // alta que o previsto e colada na borda. Reafirma tamanho e canto
+            // após o mapeamento.
+            let late = w.clone();
+            std::thread::spawn(move || {
+                for delay in [40u64, 120, 300] {
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
+                    // Um pedido mais novo (outro tamanho) vence este reforço.
+                    let current = *linux::LAST_RECT.lock().unwrap_or_else(|e| e.into_inner());
+                    if current != Some((x, y, pw, ph)) {
+                        break;
+                    }
+                    let _ = late.set_size(tauri::PhysicalSize::new(pw as u32, ph as u32));
+                    let _ = late.set_position(tauri::PhysicalPosition::new(x, y));
+                }
+            });
         }
         true
     }
