@@ -1051,17 +1051,17 @@ mod linux {
                 LABEL,
                 WebviewUrl::App("index.html?window=splash".into()),
             )
-                .title("Pulse")
-                .inner_size(SIZE, SIZE)
-                .center()
-                .decorations(false)
-                .transparent(true)
-                .resizable(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .shadow(false)
-                .focused(false)
-                .visible(true),
+            .title("Pulse")
+            .inner_size(SIZE, SIZE)
+            .center()
+            .decorations(false)
+            .transparent(true)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .shadow(false)
+            .focused(false)
+            .visible(true),
         )
         .build();
         if let Err(e) = built {
