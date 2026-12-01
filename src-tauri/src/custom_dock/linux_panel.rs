@@ -107,7 +107,7 @@ pub fn build_restore_script(states: &[PanelState]) -> String {
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "var __m={{{map}}};var __a=panels();for(var __j=0;__j<__a.length;__j++){{var __h=__m[String(__a[__j].id)];if(__h!==undefined){{__a[__j].hiding=__h[0];if(__h[1]>0){{__a[__j].height=__h[1];}}if(__h[3]>0){{__a[__j].maximumLength=__h[3];}}if(__h[4]>0){{__a[__j].minimumLength=__h[4];}}}}}}{REPORT_JS}"
+        "var __m={{{map}}};var __a=panels();for(var __j=0;__j<__a.length;__j++){{var __h=__m[String(__a[__j].id)];if(__h!==undefined){{__a[__j].hiding=__h[0];if(__h[1]>0){{__a[__j].height=__h[1];}}if(__h[2]>0){{__a[__j].maximumLength=__h[2];}}if(__h[3]>0){{__a[__j].minimumLength=__h[3];}}}}}}{REPORT_JS}"
     )
 }
 
@@ -526,6 +526,9 @@ mod tests {
         assert!(script.contains("{\"3\":[\"none\",56,3440,3440],\"9\":[\"dodgewindows\",56,3440,3440]}"));
         assert!(script.contains("__a[__j].hiding=__h[0]"));
         assert!(script.contains("__a[__j].height=__h[1]"));
+        // Ordem do mapa: [hiding, height, max, min].
+        assert!(script.contains("maximumLength=__h[2]"));
+        assert!(script.contains("minimumLength=__h[3]"));
         // Valor inválido nunca entra no script.
         let unsafe_script = build_restore_script(&[state(1, "x\"+evil+\"")]);
         assert!(unsafe_script.contains("var __m={}"));
