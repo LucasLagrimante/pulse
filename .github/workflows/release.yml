@@ -142,7 +142,7 @@ jobs:
             "",
             "- **Windows 11 x64** (NSIS, ${{ steps.final.outputs.label }}): ``${{ steps.meta.outputs.asset }}`` · SHA-256 ``${{ steps.final.outputs.sha256 }}``",
             "- **Linux x86_64** (``.deb`` + ``.AppImage``): anexados nos assets abaixo com ``SHA256SUMS-linux.txt``",
-            "- **macOS Apple Silicon (experimental)** (``.dmg``, sem assinatura/notarização): anexado nos assets abaixo com ``SHA256SUMS-macos.txt``"
+            "- **macOS**: aguardando desenvolvimento (sem instalador por enquanto)"
           ) -join "`n"
           $notes = if ($changes) { "$changes`n`n---`n`n$installer" } else { $installer }
           gh release view $tag *> $null
@@ -211,11 +211,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "${{ github.ref_name }}" out/* --clobber
 
+  # DESATIVADO (`if: false`): macOS aguarda desenvolvimento (sem hardware para
+  # validar). Para reativar, remova a linha `if: false` abaixo.
   # macOS (experimental): .dmg para Apple Silicon (runner macos-latest = arm64).
   # SEM assinatura Developer ID e SEM notarização: o Gatekeeper bloqueia na
   # primeira abertura (abrir com botão direito → Abrir, ou
   # `xattr -dr com.apple.quarantine /Applications/Pulse.app`).
   build-macos:
+    if: false
     needs: build-sign-publish
     runs-on: macos-latest
     steps:

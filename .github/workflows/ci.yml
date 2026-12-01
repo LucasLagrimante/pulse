@@ -54,7 +54,10 @@ jobs:
         working-directory: src-tauri
         run: cargo test --locked --lib
 
+  # DESATIVADO (`if: false`): macOS aguarda desenvolvimento. Para reativar,
+  # remova a linha `if: false`.
   macos:
+    if: false
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
