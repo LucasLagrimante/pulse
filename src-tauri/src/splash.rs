@@ -21,8 +21,9 @@ static EXPECTED: AtomicBool = AtomicBool::new(false);
 
 /// Marca que o arranque terá splash (chamar antes de criar as janelas).
 pub fn expect() {
-    // Só o Windows tem splash nativa; nos demais a `main` segue o fluxo antigo.
-    if cfg!(windows) {
+    // Windows: splash Win32 em camada. Linux: janela transparente do próprio
+    // WebView (`linux`). Os demais sistemas seguem o fluxo antigo.
+    if cfg!(any(windows, target_os = "linux")) {
         EXPECTED.store(true, AtomicOrdering::SeqCst);
     }
 }
@@ -879,7 +880,11 @@ mod win {
 
     /// Abre a splash. `true` se a janela nativa subiu (a `main` deve esperar
     /// `boot_complete`); `false` mantém o fluxo antigo.
-    pub fn show(center: Option<(i32, i32)>, on_timeout: impl Fn() + Send + 'static) -> bool {
+    pub fn show(
+        _app: &tauri::AppHandle,
+        center: Option<(i32, i32)>,
+        on_timeout: impl Fn() + Send + 'static,
+    ) -> bool {
         if is_active() {
             return true;
         }
@@ -959,17 +964,130 @@ mod win {
 #[cfg(windows)]
 pub use win::{dismiss, is_active, show};
 
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
+pub use linux::{dismiss, is_active, show};
+
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn is_active() -> bool {
     false
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn dismiss() {
     clear_expected();
 }
 
-#[cfg(not(windows))]
-pub fn show(_center: Option<(i32, i32)>, _on_timeout: impl Fn() + Send + 'static) -> bool {
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn show(
+    _app: &tauri::AppHandle,
+    _center: Option<(i32, i32)>,
+    _on_timeout: impl Fn() + Send + 'static,
+) -> bool {
     false
+}
+
+/// Splash do Linux: uma janela WebView transparente, sem decoração, com só a
+/// marca animada (`LinuxSplash` no frontend). Mesmo ciclo do Windows: `show` no
+/// `setup`, fade + fechamento no `dismiss` e watchdog de [`WATCHDOG_MS`].
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::OnceLock;
+    use std::thread;
+    use std::time::Duration;
+
+    use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+    use super::WATCHDOG_MS;
+
+    /// Label da janela; a capability `default.json` precisa listá-la.
+    pub const LABEL: &str = "splash";
+    /// Evento que dispara o fade no frontend (espelha `anim::EXIT_MS`).
+    pub const FADE_EVENT: &str = "pulse://splash-fade";
+    /// Tempo que a janela fica viva depois do fade antes de ser fechada.
+    const FADE_MS: u64 = 220;
+    /// Lado da janela quadrada (a marca tem 176 px com folga para o brilho).
+    const SIZE: f64 = 250.0;
+
+    static ACTIVE: AtomicBool = AtomicBool::new(false);
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+
+    pub fn is_active() -> bool {
+        ACTIVE.load(Ordering::SeqCst)
+    }
+
+    pub fn dismiss() {
+        super::clear_expected();
+        if !ACTIVE.swap(false, Ordering::SeqCst) {
+            return;
+        }
+        let Some(app) = APP.get() else {
+            return;
+        };
+        if let Some(window) = app.get_webview_window(LABEL) {
+            let _ = window.emit(FADE_EVENT, ());
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(FADE_MS));
+                let _ = window.close();
+            });
+        }
+    }
+
+    /// Abre a splash. `true` se a janela subiu (a `main` deve esperar
+    /// `boot_complete`); `false` mantém o fluxo antigo.
+    pub fn show(
+        app: &AppHandle,
+        _center: Option<(i32, i32)>,
+        on_timeout: impl Fn() + Send + 'static,
+    ) -> bool {
+        if is_active() {
+            return true;
+        }
+        let _ = APP.set(app.clone());
+        let built = crate::webview_memory::apply_shared_browser_args(
+            // ?window=splash: o index.html marca a janela antes do primeiro paint.
+            WebviewWindowBuilder::new(
+                app,
+                LABEL,
+                WebviewUrl::App("index.html?window=splash".into()),
+            )
+            .title("Pulse")
+            .inner_size(SIZE, SIZE)
+            .center()
+            .decorations(false)
+            .transparent(true)
+            .resizable(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .shadow(false)
+            .focused(false)
+            .visible(true),
+        )
+        .build();
+        if let Err(e) = built {
+            crate::debug::record_failure(
+                "splash.show",
+                0,
+                crate::debug::Failure::new(e.to_string()).stage("create"),
+            );
+            super::clear_expected();
+            return false;
+        }
+        ACTIVE.store(true, Ordering::SeqCst);
+        // Watchdog: o app nunca pode ficar invisível. Se a splash ainda estiver
+        // ativa depois do prazo, o `on_timeout` abre a `main`.
+        let spawned = thread::Builder::new()
+            .name("pulse-splash-watchdog".into())
+            .spawn(move || {
+                thread::sleep(Duration::from_millis(WATCHDOG_MS));
+                if is_active() {
+                    on_timeout();
+                }
+            });
+        if spawned.is_err() {
+            dismiss();
+            return false;
+        }
+        true
+    }
 }

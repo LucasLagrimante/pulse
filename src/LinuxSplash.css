@@ -1,0 +1,68 @@
+/* ==========================================================================
+   Pulse — Splash do Linux (janela `splash`)
+   Janela transparente e sem decoração: só a marca, sem fundo, como a splash
+   nativa do Windows. A transparência do documento (html/body) é aplicada no
+   index.html, antes do primeiro paint. Cores somente por tokens do tema.
+   ========================================================================== */
+
+html[data-window="splash"],
+html[data-window="splash"] body,
+html[data-window="splash"] #root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent !important;
+}
+
+html[data-window="splash"] {
+  color-scheme: light !important;
+}
+
+.linux-splash {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  animation: linux-splash-enter 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transition: opacity 220ms ease-in;
+}
+
+.linux-splash.is-fading {
+  opacity: 0;
+}
+
+.linux-splash-mark {
+  width: 176px;
+  height: 176px;
+  overflow: visible;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.linux-splash-rail {
+  stroke: var(--neu-signal-secondary);
+  stroke-width: 2.2;
+}
+
+/* O sinal é desenhado uma vez, depois de a entrada avançar, e fica inteiro. */
+.linux-splash-signal {
+  stroke: var(--neu-accent);
+  stroke-width: 3.4;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  filter: drop-shadow(0 0 4px var(--neu-accent-soft));
+  animation: linux-splash-draw 800ms ease-in-out 250ms forwards;
+}
+
+@keyframes linux-splash-enter {
+  from { opacity: 0; transform: scale(0.92); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes linux-splash-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}

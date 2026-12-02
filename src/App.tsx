@@ -68,6 +68,7 @@ import {
   type ToastStatus,
 } from "./appComponents";
 import { TrayFlyout } from "./TrayFlyout";
+import { LinuxSplash } from "./LinuxSplash";
 import { useNeumorphicTheme, useWindowForeground } from "./appHooks";
 
 // Superfície pública preservada: testes e módulos importam do "./App".
@@ -1362,6 +1363,10 @@ function MainApp({
 }
 
 function readInitialWindowLabel(): string {
+  // Splash do Linux: a URL já identifica a janela, antes de o runtime Tauri responder.
+  if (new URLSearchParams(window.location.search).get("window") === "splash") {
+    return "splash";
+  }
   try {
     const label = (
       window as unknown as {
@@ -1407,6 +1412,11 @@ function App() {
         setWindowLabel(prev => (prev === "main" ? prev : "main"));
       });
   }, []);
+
+  // Splash do Linux: só a marca, sem montar o painel nem disparar `frontend_ready`.
+  if (windowLabel === "splash") {
+    return <LinuxSplash />;
+  }
 
   if (windowLabel === "tray-flyout") {
     return <TrayFlyout isForeground={isWindowForeground} onOpenMain={handleOpenMain} />;
