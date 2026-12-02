@@ -19,7 +19,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 CMD_EXE="/mnt/c/Windows/System32/cmd.exe"
-MACHINE_TESTS=(services::tests::real_enumeration_reads_start_name_and_classifies)
+# Inventário de áudio real (WASAPI): em algumas máquinas derruba o processo do
+# harness de teste com STATUS_ACCESS_VIOLATION, sem relação com o código testado.
+MACHINE_TESTS=(
+  services::tests::real_enumeration_reads_start_name_and_classifies
+  audio::tests::audio_inventory_never_uses_placeholder_devices
+)
 STEPS=()
 FILES=""
 NATIVE_UNIX=0
