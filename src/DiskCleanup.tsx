@@ -1,8 +1,19 @@
-import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AutoCleanupPanel } from "./AutoCleanupPanel";
+import {
+  ensureDiskCleanupLoaded,
+  getDiskCleanupState,
+  refreshDiskCleanup,
+  runDiskCleanupCategories,
+  subscribeDiskCleanup,
+  type CleanupCategory,
+  type CleanupItem,
+  type GuidedInsight,
+} from "./diskCleanupStore";
 import { useIsStandardUser } from "./PrivilegeIndicator";
 import { usePlatformCopy } from "./platform";
+
+export type { CleanupCategory, CleanupItem, GuidedInsight };
 
 function formatCleanupSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -16,41 +27,6 @@ function formatCleanupDate(timestampMs: number): string {
   if (!Number.isFinite(timestampMs) || timestampMs <= 0) return "Data indisponível";
   return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(timestampMs);
 }
-
-export type CleanupItem = {
-  path: string;
-  name: string;
-  sizeBytes: number;
-  isDir: boolean;
-  modifiedAtUnixMs?: number | null;
-};
-
-export type CleanupCategory = {
-  id: string;
-  name: string;
-  description: string;
-  recommended: boolean;
-  requiresAdmin?: boolean;
-  availableBytes: number;
-  itemCount: number;
-  isPartial: boolean;
-  unavailableReason?: string | null;
-  largestItems: CleanupItem[];
-};
-
-export type GuidedInsight = {
-  id: string;
-  title: string;
-  detail: string;
-  path?: string | null;
-  sizeBytes?: number | null;
-  unavailableReason?: string | null;
-  warning: string;
-  command: string;
-};
-
-type CleanupAnalysis = { categories: CleanupCategory[]; scannedAtUnixMs: number };
-type CleanupResult = { reclaimedBytes: number; deletedFiles: number; deletedDirectories: number; skippedItems: number };
 
 /** Agrupamento visual por natureza do item; ids desconhecidos caem em "Outros". */
 const CLEANUP_GROUPS: { id: string; title: string; hint: string; ids: string[] }[] = [
@@ -126,15 +102,18 @@ function GuidedInsightCard({ insight }: { insight: GuidedInsight }) {
 export function DiskCleanup() {
   const pc = usePlatformCopy();
   const standardUser = useIsStandardUser();
-  const [analysis, setAnalysis] = useState<CleanupAnalysis>();
-  const [insights, setInsights] = useState<GuidedInsight[]>([]);
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  // Começa analisando: a aba abre direto no cálculo do recuperável.
-  const [loading, setLoading] = useState(true);
-  const [cleaning, setCleaning] = useState(false);
+  const store = useSyncExternalStore(
+    subscribeDiskCleanup,
+    getDiskCleanupState,
+    getDiskCleanupState,
+  );
+  const { analysis, insights, loading, cleaning, error, lastResult: result } = store;
+
+  const [selected, setSelected] = useState<Set<string>>(() =>
+    analysis ? recommendedIds(analysis.categories) : new Set(),
+  );
   const [confirming, setConfirming] = useState(false);
-  const [error, setError] = useState("");
-  const [result, setResult] = useState<CleanupResult>();
+  const initializedFromTimestamp = useRef<number | null>(analysis?.scannedAtUnixMs ?? null);
 
   const categories = useMemo(() => analysis?.categories ?? [], [analysis]);
   const groups = useMemo(
@@ -147,25 +126,22 @@ export function DiskCleanup() {
   const selectedBytes = useMemo(() => sumBytes(selectedCategories), [selectedCategories]);
   const selectedShare = totalBytes > 0 ? Math.min(100, (selectedBytes / totalBytes) * 100) : 0;
 
-  const loadInsights = () => {
-    invoke<GuidedInsight[]>("get_cleanup_insights")
-      .then(next => setInsights(Array.isArray(next) ? next : []))
-      .catch(() => setInsights([]));
-  };
+  useEffect(() => {
+    void ensureDiskCleanupLoaded();
+  }, []);
+
+  useEffect(() => {
+    if (analysis && initializedFromTimestamp.current === null) {
+      initializedFromTimestamp.current = analysis.scannedAtUnixMs;
+      setSelected(recommendedIds(analysis.categories));
+    }
+  }, [analysis]);
 
   const analyze = async () => {
-    setLoading(true);
-    setError("");
-    setResult(undefined);
-    loadInsights();
-    try {
-      const next = await invoke<CleanupAnalysis>("analyze_disk_cleanup");
-      setAnalysis(next);
+    const next = await refreshDiskCleanup();
+    if (next) {
+      initializedFromTimestamp.current = next.scannedAtUnixMs;
       setSelected(recommendedIds(next.categories));
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -181,27 +157,11 @@ export function DiskCleanup() {
 
   const clean = async () => {
     setConfirming(false);
-    setCleaning(true);
-    setError("");
-    try {
-      const cleanup = await invoke<CleanupResult>("clean_disk_categories", { categoryIds: [...selected] });
-      setResult(cleanup);
-      const next = await invoke<CleanupAnalysis>("analyze_disk_cleanup");
-      setAnalysis(next);
+    const cleaned = await runDiskCleanupCategories([...selected]);
+    if (cleaned) {
       setSelected(new Set());
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setCleaning(false);
     }
   };
-
-  // Análise somente leitura disparada ao abrir a aba, sem tela intermediária.
-  useEffect(() => {
-    void analyze();
-    // Só no mount: `analyze` é recriada a cada render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const busy = loading || cleaning;
 

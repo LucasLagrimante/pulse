@@ -6,6 +6,7 @@ import { lazy } from "react";
 
 export const DiskAnalyzer = lazy(() => import("./DiskAnalyzer").then(module => ({ default: module.DiskAnalyzer })));
 export const DiskCleanup = lazy(() => import("./DiskCleanup").then(module => ({ default: module.DiskCleanup })));
+export const DiskFlow = lazy(() => import("./DiskFlow").then(module => ({ default: module.DiskFlow })));
 export const FileExplorer = lazy(() => import("./FileExplorer").then(module => ({ default: module.FileExplorer })));
 export const SubscriptionUsage = lazy(() => import("./SubscriptionUsage").then(module => ({ default: module.SubscriptionUsage })));
 export const ServicesHub = lazy(() => import("./ServicesHub").then(module => ({ default: module.ServicesHub })));

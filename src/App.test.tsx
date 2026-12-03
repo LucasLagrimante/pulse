@@ -19,6 +19,7 @@ import App, {
 } from "./App";
 import { DiskAnalyzer, extractTopFiles, formatElapsedSince, getFileExtension } from "./DiskAnalyzer";
 import { DiskCleanup } from "./DiskCleanup";
+import { resetDiskCleanupStateForTests } from "./diskCleanupStore";
 import { resetDiskAnalyzerStateForTests } from "./diskScanStore";
 
 let registeredEventListeners: Record<string, (event: unknown) => void> = {};
@@ -865,6 +866,7 @@ describe("Formatters and Components", () => {
   describe("DiskAnalyzer scan reconciliation", () => {
     beforeEach(() => {
       resetDiskAnalyzerStateForTests();
+    resetDiskCleanupStateForTests();
     });
 
     it("shows loading feedback inside both disk panels while restoring cached data", async () => {
@@ -1078,6 +1080,10 @@ describe("Formatters and Components", () => {
   });
 
   describe("DiskCleanup", () => {
+    beforeEach(() => {
+      resetDiskCleanupStateForTests();
+    });
+
     it("analyzes, lets the user revise categories and requires confirmation", async () => {
       vi.mocked(invoke).mockImplementation((command: string) => {
         if (command === "analyze_disk_cleanup") {
@@ -1194,6 +1200,7 @@ describe("Pulse application shell", () => {
   beforeEach(() => {
     registeredEventListeners = {};
     resetDiskAnalyzerStateForTests();
+    resetDiskCleanupStateForTests();
     vi.clearAllMocks();
     vi.mocked(invoke).mockImplementation((command: string) => {
       switch (command) {
@@ -2104,8 +2111,6 @@ describe("Pulse application shell", () => {
 
   it("filters and sorts recent files with visible dates and sizes", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Armazenamento/ }));
-    fireEvent.click(screen.getByRole("button", { name: "ARQUIVOS RECENTES" }));
 
     await waitFor(() => {
       expect(screen.getByText("relatorio.pdf")).toBeInTheDocument();
@@ -2155,8 +2160,6 @@ describe("Pulse application shell", () => {
 
   it("allows opening recent file and file location", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Armazenamento/ }));
-    fireEvent.click(screen.getByRole("button", { name: "ARQUIVOS RECENTES" }));
 
     await waitFor(() => {
       expect(screen.getByText("foto.png")).toBeInTheDocument();
@@ -2175,10 +2178,8 @@ describe("Pulse application shell", () => {
     });
   });
 
-  it("allows managing custom scan folders in Armazenamento (including adding and removing D:\\Images\\Screenshots)", async () => {
+  it("allows managing custom scan folders in Visão geral (including adding and removing D:\\Images\\Screenshots)", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Armazenamento/ }));
-    fireEvent.click(screen.getByRole("button", { name: "ARQUIVOS RECENTES" }));
 
     await waitFor(() => {
       expect(screen.getByLabelText("Remover pasta D:\\Images\\Screenshots")).toBeVisible();
@@ -3019,13 +3020,18 @@ describe("Pulse application shell", () => {
       render(<App />);
       fireEvent.click(screen.getByRole("button", { name: /Armazenamento/ }));
 
-      // Verifica presença das sub-abas do módulo Armazenamento
+      // Verifica presença das duas sub-abas unificadas do módulo Armazenamento
+      expect(screen.getByText("FLUXO E LIMPEZA")).toBeInTheDocument();
       expect(screen.getByText("ANÁLISE DE DISCO (TREE SIZE)")).toBeInTheDocument();
-      expect(screen.getByText("ARQUIVOS RECENTES")).toBeInTheDocument();
-      expect(screen.getByText("LIMPEZA DE DISCO")).toBeInTheDocument();
+      expect(screen.queryByText("ARQUIVOS RECENTES")).not.toBeInTheDocument();
+      expect(screen.queryByText("LIMPEZA DE DISCO")).not.toBeInTheDocument();
+
+      // Abre a aba de Análise de Disco (Tree Size)
+      fireEvent.click(screen.getByRole("button", { name: /ANÁLISE DE DISCO \(TREE SIZE\)/ }));
+
       expect(screen.queryByText("PASTAS DO ESCOPO:")).not.toBeInTheDocument();
       expect(screen.queryByRole("textbox", { name: "Caminho personalizado para varredura" })).not.toBeInTheDocument();
-      expect(screen.getAllByRole("combobox", { name: "Selecionar unidade de disco" })).toHaveLength(1);
+      expect(await screen.findAllByRole("combobox", { name: "Selecionar unidade de disco" })).toHaveLength(1);
 
       // Botão de escanear disco
       const scanBtn = screen.getByRole("button", { name: /ESCANEAR DISCO/ });

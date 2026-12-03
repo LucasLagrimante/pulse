@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AutoCleanupPanel, describeAutoCleanup, type AutoCleanupStatus } from "./AutoCleanupPanel";
+import { resetDiskCleanupStateForTests } from "./diskCleanupStore";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(() => Promise.resolve(() => undefined)) }));
@@ -22,6 +23,7 @@ const baseStatus: AutoCleanupStatus = {
 
 describe("AutoCleanupPanel", () => {
   beforeEach(() => {
+    resetDiskCleanupStateForTests();
     vi.mocked(invoke).mockReset();
   });
 

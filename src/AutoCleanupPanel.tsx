@@ -1,21 +1,13 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import {
+  ensureAutoCleanupLoaded,
+  getDiskCleanupState,
+  saveAutoCleanupSettings,
+  subscribeDiskCleanup,
+  type AutoCleanupStatus,
+} from "./diskCleanupStore";
 
-type CleanupResult = { reclaimedBytes: number; deletedFiles: number; deletedDirectories: number; skippedItems: number };
-
-export type AutoCleanupStatus = {
-  enabled: boolean;
-  intervalDays: number;
-  categoryIds: string[];
-  lastRunAtUnixMs?: number | null;
-  lastResult?: CleanupResult | null;
-  nextRunAtUnixMs?: number | null;
-  minAgeDays: number;
-  availableCategories: { id: string; name: string; recommended: boolean }[];
-};
-
-const AUTO_CLEANUP_EVENT = "pulse://auto-cleanup-finished";
+export type { AutoCleanupStatus };
 
 const INTERVALS = [
   { days: 1, label: "Diária" },
@@ -48,47 +40,25 @@ export function describeAutoCleanup(status: AutoCleanupStatus, nowMs = Date.now(
 }
 
 export function AutoCleanupPanel() {
-  const [status, setStatus] = useState<AutoCleanupStatus>();
+  const store = useSyncExternalStore(
+    subscribeDiskCleanup,
+    getDiskCleanupState,
+    getDiskCleanupState,
+  );
   const [expanded, setExpanded] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
 
   useEffect(() => {
-    let active = true;
-    invoke<AutoCleanupStatus>("get_auto_cleanup")
-      .then(next => {
-        if (active && next) setStatus(next);
-      })
-      .catch(cause => {
-        if (active) setError(String(cause));
-      });
-    const unlisten = listen<AutoCleanupStatus>(AUTO_CLEANUP_EVENT, event => {
-      if (active && event.payload) setStatus(event.payload);
-    });
-    return () => {
-      active = false;
-      void unlisten.then(stop => stop());
-    };
+    void ensureAutoCleanupLoaded();
   }, []);
+
+  const status = store.autoCleanup;
+  const saving = store.savingAuto;
+  const error = store.autoError;
 
   if (!status || !Array.isArray(status.availableCategories)) return null;
 
   const save = async (patch: Partial<Pick<AutoCleanupStatus, "enabled" | "intervalDays" | "categoryIds">>) => {
-    const next = { ...status, ...patch };
-    setSaving(true);
-    setError("");
-    try {
-      const saved = await invoke<AutoCleanupStatus>("set_auto_cleanup", {
-        enabled: next.enabled,
-        intervalDays: next.intervalDays,
-        categoryIds: next.categoryIds,
-      });
-      setStatus(saved);
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setSaving(false);
-    }
+    await saveAutoCleanupSettings(patch);
   };
 
   const toggleCategory = (id: string) => {

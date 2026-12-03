@@ -1,6 +1,6 @@
 /** Visão geral: view extraída do shell (P0-1), sem estado próprio — recebe tudo por props. */
 import { MiniCapacityBar, SparklineChart } from "../Charts";
-import { DiskHealthBadge, FileList, ProcessList } from "../appComponents";
+import { DiskHealthBadge, FileList, ProcessList, ScanFoldersBar } from "../appComponents";
 import { diskCapacityColor, metric } from "../appShared";
 import type { DiskCapacityHealth, RecentFile, SystemOverview, TopProcess } from "../appShared";
 import type { PlatformCopy } from "../platform";
@@ -11,6 +11,7 @@ export type OverviewViewProps = {
   busy: boolean;
   cpuChartLoading: boolean;
   cpuHistory: number[];
+  customFolders: string[];
   diskHealth: DiskCapacityHealth;
   diskPercent: number | null | undefined;
   fileCategory: string;
@@ -18,6 +19,10 @@ export type OverviewViewProps = {
   fileSort: string;
   filesLoading: boolean;
   filteredFiles: RecentFile[];
+  folderActionLoading: boolean;
+  handleAddCustomFolder: (folderToAdd?: string) => void;
+  handleRemoveCustomFolder: (pathToRemove: string) => void;
+  newFolderPath: string;
   openFile: (file: RecentFile, location?: boolean) => void;
   overview: SystemOverview | undefined;
   overviewLoading: boolean;
@@ -32,9 +37,10 @@ export type OverviewViewProps = {
   setFileCategory: (value: string) => void;
   setFileQuery: (value: string) => void;
   setFileSort: (value: string) => void;
+  setNewFolderPath: (value: string) => void;
 };
 
-export function OverviewView({ activeArea, busy, cpuChartLoading, cpuHistory, diskHealth, diskPercent, fileCategory, fileQuery, fileSort, filesLoading, filteredFiles, openFile, overview, overviewLoading, pc, processes, ramChartLoading, ramHistory, refresh, startupItemsLoaded, startupStats, setActiveArea, setFileCategory, setFileQuery, setFileSort }: OverviewViewProps) {
+export function OverviewView({ activeArea, busy, cpuChartLoading, cpuHistory, customFolders, diskHealth, diskPercent, fileCategory, fileQuery, fileSort, filesLoading, filteredFiles, folderActionLoading, handleAddCustomFolder, handleRemoveCustomFolder, newFolderPath, openFile, overview, overviewLoading, pc, processes, ramChartLoading, ramHistory, refresh, startupItemsLoaded, startupStats, setActiveArea, setFileCategory, setFileQuery, setFileSort, setNewFolderPath }: OverviewViewProps) {
   return (
     <>
         {activeArea === "Visão geral" && (
@@ -133,18 +139,28 @@ export function OverviewView({ activeArea, busy, cpuChartLoading, cpuHistory, di
                 </div>
                 <ProcessList processes={processes} />
               </section>
-              <FileList
-                files={filteredFiles}
-                busy={busy || filesLoading}
-                fileQuery={fileQuery}
-                fileCategory={fileCategory}
-                fileSort={fileSort}
-                onQueryChange={setFileQuery}
-                onCategoryChange={setFileCategory}
-                onSortChange={setFileSort}
-                onRefresh={() => void refresh()}
-                onOpen={openFile}
-              />
+              <div className="overview-recent-column">
+                <ScanFoldersBar
+                  customFolders={customFolders}
+                  newFolderPath={newFolderPath}
+                  loading={folderActionLoading}
+                  onNewFolderPathChange={setNewFolderPath}
+                  onAddFolder={handleAddCustomFolder}
+                  onRemoveFolder={handleRemoveCustomFolder}
+                />
+                <FileList
+                  files={filteredFiles}
+                  busy={busy || filesLoading}
+                  fileQuery={fileQuery}
+                  fileCategory={fileCategory}
+                  fileSort={fileSort}
+                  onQueryChange={setFileQuery}
+                  onCategoryChange={setFileCategory}
+                  onSortChange={setFileSort}
+                  onRefresh={() => void refresh()}
+                  onOpen={openFile}
+                />
+              </div>
             </div>
           </section>
         )}

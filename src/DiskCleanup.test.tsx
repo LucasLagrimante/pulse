@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DiskCleanup } from "./DiskCleanup";
+import { resetDiskCleanupStateForTests } from "./diskCleanupStore";
 import { resetPrivilegeCache } from "./PrivilegeIndicator";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -21,6 +22,7 @@ const category = (id: string, name: string, bytes: number, recommended = true) =
 describe("DiskCleanup grouped layout", () => {
   beforeEach(() => {
     resetPrivilegeCache();
+    resetDiskCleanupStateForTests();
     vi.mocked(invoke).mockReset();
     vi.mocked(invoke).mockImplementation((command: string) => {
       if (command === "get_privilege_status") {

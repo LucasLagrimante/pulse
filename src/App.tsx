@@ -24,6 +24,7 @@ import { OverviewView } from "./views/OverviewView";
 import { ActivityView } from "./views/ActivityView";
 import { PerformanceView } from "./views/PerformanceView";
 import { StorageView } from "./views/StorageView";
+import type { StorageSubTab } from "./views/viewTypes";
 import { StartupView } from "./views/StartupView";
 import { DebugView } from "./views/DebugView";
 import { InfoView } from "./views/InfoView";
@@ -136,7 +137,7 @@ function MainApp({
   const [debugLoading, setDebugLoading] = useState(false);
   const debugLoadingRef = useRef(false);
   const [showCloseDialog, setShowCloseDialog] = useState(false);
-  const [storageSubTab, setStorageSubTab] = useState<"analyzer" | "recent" | "cleanup">("analyzer");
+  const [storageSubTab, setStorageSubTab] = useState<StorageSubTab>("flow");
   const [customFolders, setCustomFolders] = useState<string[]>([]);
   const [newFolderPath, setNewFolderPath] = useState<string>("");
   const [folderActionLoading, setFolderActionLoading] = useState(false);
@@ -794,8 +795,7 @@ function MainApp({
   }, [activeArea]);
 
   useEffect(() => {
-    if (activeArea === "Armazenamento") {
-      void loadFiles(true);
+    if (activeArea === "Visão geral") {
       void loadCustomFolders();
     }
     if (activeArea === "Desempenho") {
@@ -805,8 +805,6 @@ function MainApp({
     if (activeArea === "Inicialização e segurança") {
       void loadStartupItems();
     }
-    // Recarrega só na troca de área, não quando as funções de carga são recriadas.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeArea]);
 
   const loadStartupItems = async () => {
@@ -1157,6 +1155,7 @@ function MainApp({
               busy={busy}
               cpuChartLoading={cpuChartLoading}
               cpuHistory={cpuHistory}
+              customFolders={customFolders}
               diskHealth={diskHealth}
               diskPercent={diskPercent}
               fileCategory={fileCategory}
@@ -1164,6 +1163,10 @@ function MainApp({
               fileSort={fileSort}
               filesLoading={filesLoading}
               filteredFiles={filteredFiles}
+              folderActionLoading={folderActionLoading}
+              handleAddCustomFolder={handleAddCustomFolder}
+              handleRemoveCustomFolder={handleRemoveCustomFolder}
+              newFolderPath={newFolderPath}
               openFile={openFile}
               overview={overview}
               overviewLoading={overviewLoading}
@@ -1178,6 +1181,7 @@ function MainApp({
               setFileCategory={setFileCategory}
               setFileQuery={setFileQuery}
               setFileSort={setFileSort}
+              setNewFolderPath={setNewFolderPath}
             />
 
             <ActivityView
@@ -1218,25 +1222,8 @@ function MainApp({
 
             <StorageView
               activeArea={activeArea}
-              busy={busy}
-              customFolders={customFolders}
-              fileCategory={fileCategory}
-              fileQuery={fileQuery}
-              fileSort={fileSort}
-              filesLoading={filesLoading}
-              filteredFiles={filteredFiles}
-              folderActionLoading={folderActionLoading}
-              handleAddCustomFolder={handleAddCustomFolder}
-              handleRemoveCustomFolder={handleRemoveCustomFolder}
-              newFolderPath={newFolderPath}
-              openFile={openFile}
               overview={overview}
-              refresh={refresh}
               storageSubTab={storageSubTab}
-              setFileCategory={setFileCategory}
-              setFileQuery={setFileQuery}
-              setFileSort={setFileSort}
-              setNewFolderPath={setNewFolderPath}
               setStorageSubTab={setStorageSubTab}
             />
 

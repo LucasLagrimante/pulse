@@ -2,4 +2,4 @@
 export type StartupStats = { total: number; active: number; disabled: number; slowest: number };
 export type DebugStats = { total: number; errors: number; slowest?: number; average?: number };
 export type StartupSort = "recommended" | "slowest" | "name" | "status";
-export type StorageSubTab = "analyzer" | "recent" | "cleanup";
+export type StorageSubTab = "flow" | "analyzer";
