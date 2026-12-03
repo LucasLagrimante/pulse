@@ -4,10 +4,10 @@ Central nativa de observabilidade, diagnóstico e controle local para **Windows 
 
 - **Gratuito**, código aberto (MIT) e sem cadastro
 - **Local por padrão**: sem conta, sem telemetria e sem servidor do Pulse
-- **Windows 11 x64**: instalador NSIS de 12,0 MB · https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe
-- Versão atual: 1.8.0
-- SHA-256 (Windows): `5f9adc82ec02973a8970197007d1dd3867d8d0ffb496f7b985288344a768223c`
-- **Linux x86_64**: [.deb (9,3 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb) · SHA-256 `36d9c1c969acc165ed735e61a18bcc6435b864f80339f4e4e1026f353bccb388` | [AppImage (83,3 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage) · SHA-256 `5692c07b2b266bf25399b26294775bc422ce0c05e6f83fa2f6e86dfd0ad59dac`
+- **Windows 11 x64**: instalador NSIS de 12,1 MB · https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe
+- Versão atual: 1.9.0
+- SHA-256 (Windows): `95a64a2f4cfe7344b8870d45556020495894f309546723da087990fe4b30cf3d`
+- **Linux x86_64**: [.deb (9,5 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb) · SHA-256 `8229ffc7ec421d5c000bc9f96c41e5f454a485882a945a2105dbbb32373d02a9` | [AppImage (83,5 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage) · SHA-256 `dff66db7f76de5004e411902f88a06ad8dccff42deb6841e5e88734da8c0c968`
 - **macOS (em breve · experimental)**: port em desenvolvimento para macOS 11+ (Apple Silicon `.dmg`, ainda não validado em hardware e sem assinatura/notarização)
 - Assinatura de código: os instaladores ainda não são assinados, então o SmartScreen no Windows pode avisar ("Mais informações" → "Executar assim mesmo"); confira o SHA-256 publicado. Política: https://github.com/LucasLagrimante/pulse#política-de-assinatura-de-código
 - Site: https://pulse.lagrimante.com.br/
@@ -58,14 +58,14 @@ Flyout compacto na bandeja do sistema com **até 4 gráficos personalizáveis** 
 
 ## Como funciona
 
-1. **Baixe o pacote do seu sistema** — instalador NSIS compacto para Windows 11 x64 (instalador NSIS de 12,0 MB), ou pacote `.deb` / `AppImage` para Linux x86_64.
+1. **Baixe o pacote do seu sistema** — instalador NSIS compacto para Windows 11 x64 (instalador NSIS de 12,1 MB), ou pacote `.deb` / `AppImage` para Linux x86_64.
 2. **Instale ou execute em segundos** — no Windows, instalação no usuário atual com auto-update validado por SHA-256; no Linux, instale o `.deb` ou rode o `AppImage` direto (com auto-update atômico + SHA-256).
 3. **Abra e leia o sistema** — o painel carrega a telemetria real da máquina imediatamente e fica disponível na bandeja do sistema.
 
 ## Requisitos
 
 - **Windows 11 x64**: suporte principal (Windows-first), WebView2 Runtime já incluído nas versões atuais do sistema.
-- **Linux x86_64**: [.deb (9,3 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb) · SHA-256 `36d9c1c969acc165ed735e61a18bcc6435b864f80339f4e4e1026f353bccb388` | [AppImage (83,3 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage) · SHA-256 `5692c07b2b266bf25399b26294775bc422ce0c05e6f83fa2f6e86dfd0ad59dac`
+- **Linux x86_64**: [.deb (9,5 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb) · SHA-256 `8229ffc7ec421d5c000bc9f96c41e5f454a485882a945a2105dbbb32373d02a9` | [AppImage (83,5 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage) · SHA-256 `dff66db7f76de5004e411902f88a06ad8dccff42deb6841e5e88734da8c0c968`
 - **macOS (em breve · experimental)**: base em preparação para macOS 11+ (Apple Silicon `.dmg`), ainda não validada em hardware.
 - Pegada real: núcleo Rust em ~12 MB de RAM; interface WebView2 suspensa automaticamente na bandeja (tipicamente 150–450 MB com a janela principal aberta; modelos de voz local descarregados em repouso) e ~0% de CPU em repouso.
 
