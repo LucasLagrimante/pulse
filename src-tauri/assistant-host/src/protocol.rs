@@ -74,6 +74,8 @@ pub enum Command {
     StopSpeaking,
     /// Calcula embeddings dos textos.
     Embed { id: u64, texts: Vec<String> },
+    /// Carrega o modelo de reconhecimento de fala na memória sem esperar fala.
+    PreloadAsr,
     /// Libera os modelos da memória (o processo continua vivo).
     Unload,
     /// Encerra o processo.
@@ -138,6 +140,13 @@ pub enum Event {
         vectors: Vec<Vec<f32>>,
         dim: usize,
     },
+    /// Estado do modelo de reconhecimento de fala na memória do processo de voz.
+    /// `state`: `"unloaded"` | `"loading"` | `"ready"` | `"error"`.
+    AsrState {
+        state: String,
+        #[serde(default)]
+        error: Option<String>,
+    },
     /// Modelos liberados da memória.
     Unloaded,
     Error {
@@ -195,5 +204,21 @@ mod tests {
         assert!(line.contains("\"ev\":\"transcript\""));
         assert!(!line.contains('\n'));
         assert_eq!(serde_json::from_str::<Event>(&line).unwrap(), ev);
+    }
+
+    #[test]
+    fn asr_state_and_preload_roundtrip() {
+        let cmd = Command::PreloadAsr;
+        let cmd_line = to_line(&cmd);
+        assert!(cmd_line.contains("\"cmd\":\"preloadAsr\""));
+        assert_eq!(serde_json::from_str::<Command>(&cmd_line).unwrap(), cmd);
+
+        let ev = Event::AsrState {
+            state: "loading".into(),
+            error: None,
+        };
+        let ev_line = to_line(&ev);
+        assert!(ev_line.contains("\"ev\":\"asrState\""));
+        assert_eq!(serde_json::from_str::<Event>(&ev_line).unwrap(), ev);
     }
 }

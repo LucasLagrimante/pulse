@@ -167,6 +167,7 @@ pub fn apply(enabled: bool) -> Result<(), String> {
         session::interrupt();
         session::dismiss();
         host::stop();
+        session::set_voice_model_state("unloaded", None);
         if let Some(app) = session::app_handle() {
             overlay::destroy(app);
         }
@@ -216,6 +217,10 @@ pub struct AssistantStatus {
     pub brave_configured: bool,
     pub listening_ready: bool,
     pub voice_ready: bool,
+    /// Estado real do modelo de reconhecimento de voz em memória:
+    /// `"unloaded"` | `"loading"` | `"ready"` | `"error"`.
+    pub voice_model_state: String,
+    pub voice_model_error: Option<String>,
     pub hotkey_label: String,
     /// Limitação do atalho global nesta sessão (ex.: Wayland), se houver.
     pub hotkey_note: Option<String>,
@@ -228,6 +233,7 @@ pub struct AssistantStatus {
 
 fn status() -> AssistantStatus {
     let cfg = config::load();
+    let model_state = session::voice_model_state();
     AssistantStatus {
         enabled: is_enabled(),
         platform_supported: platform_supported(),
@@ -238,6 +244,8 @@ fn status() -> AssistantStatus {
         brave_configured: tools::web::brave_key().is_some(),
         listening_ready: listening_ready(),
         voice_ready: voice_ready(),
+        voice_model_state: model_state.state,
+        voice_model_error: model_state.error,
         hotkey_label: hotkey::label(&cfg.hotkey),
         hotkey_note: hotkey::platform_note(),
         models: models::statuses(),
@@ -261,6 +269,7 @@ pub async fn assistant_get_status() -> Result<AssistantStatus, String> {
 
 #[tauri::command]
 pub async fn assistant_save_config(
+    app: AppHandle,
     config: config::AssistantConfig,
 ) -> Result<AssistantStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -296,6 +305,46 @@ pub async fn assistant_save_config(
             "Preferências salvas, mas não aplicadas",
         );
         result?;
+        let _ = app.emit(tools::pulse::CONFIG_CHANGED_EVENT, ());
+        Ok(status())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Seleciona um modelo de reconhecimento de fala (STT) instalado e, quando
+/// pedido, dispara o carregamento em memória para ficar pronto imediatamente.
+#[tauri::command]
+pub async fn assistant_select_stt_model(
+    app: AppHandle,
+    id: String,
+    preload: Option<bool>,
+) -> Result<AssistantStatus, String> {
+    let spec = models::find(&id).ok_or("Modelo desconhecido.")?;
+    if spec.kind != ModelKind::Stt {
+        return Err("Esse modelo não é de reconhecimento de voz.".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        if !models::is_installed(spec) {
+            return Err("Esse modelo ainda não foi baixado.".into());
+        }
+        let mut cfg = config::load();
+        if cfg.stt_model != spec.id {
+            cfg.stt_model = spec.id.to_owned();
+            config::save(cfg)?;
+            reconfigure()?;
+            let _ = app.emit(tools::pulse::CONFIG_CHANGED_EVENT, ());
+        }
+        if preload.unwrap_or(true) && is_enabled() && listening_ready() {
+            session::set_voice_model_state("loading", None);
+            let _ = std::thread::Builder::new()
+                .name("pulse-assistant-preload".into())
+                .spawn(|| {
+                    if let Err(err) = host::send(&Command::PreloadAsr) {
+                        session::set_voice_model_state("error", Some(err));
+                    }
+                });
+        }
         Ok(status())
     })
     .await
@@ -359,16 +408,19 @@ pub async fn assistant_download_model(
         DOWNLOAD_EVENT,
         serde_json::json!({ "id": id, "stage": "done" }),
     );
+    let _ = app.emit(tools::pulse::CONFIG_CHANGED_EVENT, ());
     assistant_get_status().await
 }
 
 #[tauri::command]
-pub async fn assistant_remove_model(id: String) -> Result<AssistantStatus, String> {
+pub async fn assistant_remove_model(app: AppHandle, id: String) -> Result<AssistantStatus, String> {
     let spec = models::find(&id).ok_or("Modelo desconhecido.")?;
     tauri::async_runtime::spawn_blocking(move || {
         host::send_if_running(&Command::Unload);
+        session::set_voice_model_state("unloaded", None);
         models::remove(spec)?;
         let _ = reconfigure();
+        let _ = app.emit(tools::pulse::CONFIG_CHANGED_EVENT, ());
         Ok(status())
     })
     .await
@@ -684,6 +736,7 @@ pub fn release_memory() -> bool {
     } else if was_running {
         host::stop();
     }
+    session::set_voice_model_state("unloaded", None);
     vault::release_idle();
     crate::self_memory::trim_working_set();
     crate::self_memory::invalidate_cache();

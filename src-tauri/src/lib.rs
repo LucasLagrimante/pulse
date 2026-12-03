@@ -301,6 +301,7 @@ pub fn run() {
             launcher::win_key_admin::win_key_admin_disable,
             assistant::assistant_get_status,
             assistant::assistant_save_config,
+            assistant::assistant_select_stt_model,
             assistant::assistant_download_model,
             assistant::assistant_remove_model,
             assistant::assistant_list_models,

@@ -189,11 +189,17 @@ fn spawn_locked(st: &mut HostState) -> Result<(), String> {
                     l(event);
                 }
             }
-            // Processo saiu: libera quem espera embeddings.
+            // Processo saiu: libera quem espera embeddings e avisa que o modelo foi descarregado.
             if let Ok(mut p) = pending().lock() {
                 for (_, tx) in p.drain() {
                     let _ = tx.send(Err("O processo de voz encerrou.".into()));
                 }
+            }
+            if let Some(l) = listener.as_ref() {
+                l(Event::AsrState {
+                    state: "unloaded".into(),
+                    error: None,
+                });
             }
         })
         .map_err(|e| e.to_string())?;

@@ -21,6 +21,7 @@ import {
 } from "./assistantApi";
 import { parseBlocks, tokenizeInline } from "./MiniMarkdown";
 import { UsagePanel } from "./UsagePanel";
+import { VoiceModelSelector } from "./VoiceModelSelector";
 import { AssistantHistory, suggestedStt, WakeTraining } from "./VoiceSettings";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -501,5 +502,140 @@ describe("Resposta completa e histórico", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apagar histórico" }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_clear_history"));
     expect(await screen.findByText("Nenhuma pergunta nesta sessão ainda.")).toBeInTheDocument();
+  });
+});
+
+describe("VoiceModelSelector", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(() => {}));
+  });
+
+  it("reflete os 3 estados reais (unloaded, loading, ready) e troca entre modelos instalados", async () => {
+    const listeners = new Map<string, (e: { payload: unknown }) => void>();
+    vi.mocked(listen).mockImplementation((name, cb) => {
+      listeners.set(name, cb as (e: { payload: unknown }) => void);
+      return Promise.resolve(() => {});
+    });
+
+    const initial = baseStatus({
+      listeningReady: true,
+      voiceModelState: "unloaded",
+      config: { ...baseStatus().config, sttModel: "parakeet-ultra-int8" },
+      models: [
+        { id: "silero-vad", kind: "vad", label: "Silero VAD", description: "VAD", bytes: 2_000_000, installed: true },
+        { id: "parakeet-ultra-int8", kind: "stt", label: "Parakeet Ultra (int8)", description: "Rápido na CPU", bytes: 670_000_000, installed: true },
+        { id: "whisper-turbo", kind: "stt", label: "Whisper Turbo", description: "Idioma fixo", bytes: 564_000_000, installed: true },
+        { id: "parakeet-ultra-fp32", kind: "stt", label: "Parakeet FP32", description: "Não instalado", bytes: 2_500_000_000, installed: false },
+      ],
+    });
+
+    const switched = {
+      ...initial,
+      voiceModelState: "loading" as const,
+      config: { ...initial.config, sttModel: "whisper-turbo" },
+    };
+
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "assistant_get_status") return Promise.resolve(initial);
+      if (cmd === "assistant_select_stt_model") return Promise.resolve(switched);
+      if (cmd === "assistant_unload_memory") return Promise.resolve(true);
+      return Promise.resolve(undefined);
+    });
+
+    const { container } = render(<VoiceModelSelector />);
+
+    // Estado 1: descarregado (cinza)
+    const trigger = await screen.findByRole("button", { name: /Parakeet Ultra \(int8\) — Em espera/ });
+    expect(container.querySelector(".voice-model-dot.is-unloaded")).not.toBeNull();
+
+    // Abre o popover: só lista os 2 modelos STT instalados (exclui FP32 não instalado e VAD)
+    fireEvent.click(trigger);
+    expect(screen.getByRole("option", { name: /Parakeet Ultra \(int8\)/ })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: /Whisper Turbo/ })).toBeInTheDocument();
+    expect(screen.queryByText("Parakeet FP32")).not.toBeInTheDocument();
+
+    // Troca para Whisper Turbo -> entra em estado 2: carregando (âmbar)
+    fireEvent.click(screen.getByRole("option", { name: /Whisper Turbo/ }));
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("assistant_select_stt_model", { id: "whisper-turbo", preload: true }),
+    );
+    expect(container.querySelector(".voice-model-dot.is-loading")).not.toBeNull();
+    expect(screen.getByText(/Carregando Whisper Turbo/)).toBeInTheDocument();
+
+    // Host termina de carregar -> estado 3: ativo (verde)
+    act(() => {
+      listeners.get("pulse://assistant-model-state")?.({ payload: { state: "ready", error: null } });
+    });
+    expect(container.querySelector(".voice-model-dot.is-ready")).not.toBeNull();
+
+    // Reabre popover: mostra badge "Ativo" e botão "Descarregar RAM"
+    fireEvent.click(screen.getByRole("button", { name: /Whisper Turbo — Ativo na memória/ }));
+    expect(screen.getByText("Ativo")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Descarregar RAM" }));
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("assistant_unload_memory"));
+    expect(container.querySelector(".voice-model-dot.is-unloaded")).not.toBeNull();
+  });
+
+  it("mostra estado sem modelo e atalho para baixar quando nenhum STT está instalado", async () => {
+    const onOpenAssistant = vi.fn();
+    vi.mocked(invoke).mockResolvedValue(baseStatus({ listeningReady: false, voiceModelState: "unloaded" }));
+    const { container } = render(<VoiceModelSelector onOpenAssistant={onOpenAssistant} />);
+
+    const trigger = await screen.findByRole("button", { name: /Nenhum modelo de voz instalado/ });
+    expect(container.querySelector(".voice-model-dot.is-none")).not.toBeNull();
+    expect(screen.getByRole("button", { name: /Responder pelo nome indisponível/ })).toBeDisabled();
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole("button", { name: "Baixar modelos" }));
+    expect(onOpenAssistant).toHaveBeenCalledTimes(1);
+  });
+
+  it("permite ativar e desativar o responder pelo nome pelo atalho e pelo popover", async () => {
+    const initial = baseStatus({
+      listeningReady: true,
+      voiceModelState: "ready",
+      config: { ...baseStatus().config, sttModel: "parakeet-ultra-int8", wakeWord: false, wakeName: "Pulse" },
+      models: [
+        { id: "silero-vad", kind: "vad", label: "Silero VAD", description: "VAD", bytes: 2_000_000, installed: true },
+        { id: "parakeet-ultra-int8", kind: "stt", label: "Parakeet Ultra (int8)", description: "Rápido", bytes: 670_000_000, installed: true },
+      ],
+    });
+    const enabled = { ...initial, config: { ...initial.config, wakeWord: true } };
+
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === "assistant_get_status") return Promise.resolve(initial);
+      if (cmd === "assistant_save_config") {
+        const cfg = (args as { config: AssistantStatus["config"] }).config;
+        return Promise.resolve({ ...initial, config: cfg });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    render(<VoiceModelSelector />);
+
+    // Ativa pelo botão de atalho rápido (microfone ao lado)
+    const wakeBtn = await screen.findByRole("button", { name: /Responder pelo nome desligado/ });
+    expect(wakeBtn).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(wakeBtn);
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("assistant_save_config", {
+        config: expect.objectContaining({ wakeWord: true }),
+      }),
+    );
+    expect(await screen.findByRole("button", { name: /Responder pelo nome ativo/ })).toHaveAttribute("aria-pressed", "true");
+
+    // Desativa pelo switch dentro do popover
+    fireEvent.click(screen.getByRole("button", { name: /Parakeet Ultra \(int8\) — Ativo na memória/ }));
+    const wakeSwitch = screen.getByRole("switch", { name: /Responder pelo nome/ });
+    expect(wakeSwitch).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(wakeSwitch);
+
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith("assistant_save_config", {
+        config: expect.objectContaining({ wakeWord: false }),
+      }),
+    );
+    expect(enabled.config.wakeWord).toBe(true);
   });
 });

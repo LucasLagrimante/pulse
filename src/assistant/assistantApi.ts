@@ -3,8 +3,16 @@ import { invoke } from "@tauri-apps/api/core";
 /** Contratos IPC do Pulse Assistente (espelham `src-tauri/src/assistant`). */
 
 export const ASSISTANT_STATE_EVENT = "pulse://assistant-state";
+export const ASSISTANT_MODEL_STATE_EVENT = "pulse://assistant-model-state";
 export const ASSISTANT_DOWNLOAD_EVENT = "pulse://assistant-download";
 export const ASSISTANT_CONFIG_CHANGED_EVENT = "pulse://assistant-config-changed";
+
+export type VoiceModelStateName = "unloaded" | "loading" | "ready" | "error";
+
+export type VoiceModelState = {
+  state: VoiceModelStateName;
+  error: string | null;
+};
 
 export type HotkeyConfig = { ctrl: boolean; alt: boolean; shift: boolean; win: boolean; key: number };
 
@@ -156,6 +164,9 @@ export type AssistantStatus = {
   braveConfigured: boolean;
   listeningReady: boolean;
   voiceReady: boolean;
+  /** Estado real do modelo de reconhecimento de voz em memória. */
+  voiceModelState?: VoiceModelStateName;
+  voiceModelError?: string | null;
   hotkeyLabel: string;
   /** Limitação do atalho global nesta sessão (ex.: Wayland). */
   hotkeyNote?: string | null;
@@ -307,6 +318,15 @@ export function countOrNull(value: unknown): number | null {
 }
 
 const PHASES: OverlayPhase[] = ["idle", "listening", "transcribing", "thinking", "answer", "error"];
+const VOICE_MODEL_STATES: VoiceModelStateName[] = ["unloaded", "loading", "ready", "error"];
+
+export function sanitizeVoiceModelState(raw: unknown): VoiceModelState {
+  const r = (raw ?? {}) as Record<string, unknown>;
+  const state = VOICE_MODEL_STATES.includes(r.state as VoiceModelStateName)
+    ? (r.state as VoiceModelStateName)
+    : "unloaded";
+  return { state, error: strOrNull(r.error) };
+}
 
 function str(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
@@ -455,6 +475,9 @@ export function parseList(text: string): string[] {
 export const assistantApi = {
   status: () => invoke<AssistantStatus>("assistant_get_status"),
   saveConfig: (config: AssistantConfig) => invoke<AssistantStatus>("assistant_save_config", { config }),
+  selectSttModel: (id: string, preload = true) =>
+    invoke<AssistantStatus>("assistant_select_stt_model", { id, preload }),
+  unloadMemory: () => invoke<boolean>("assistant_unload_memory"),
   downloadModel: (id: string) => invoke<AssistantStatus>("assistant_download_model", { id }),
   removeModel: (id: string) => invoke<AssistantStatus>("assistant_remove_model", { id }),
   listModels: () => invoke<ModelCatalog>("assistant_list_models"),

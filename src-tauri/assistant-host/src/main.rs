@@ -821,6 +821,31 @@ impl Engine {
         if self.asr.is_some() {
             return Ok(());
         }
+        emit(&Event::AsrState {
+            state: "loading".into(),
+            error: None,
+        });
+        let result = self.load_asr();
+        match result {
+            Ok(recognizer) => {
+                self.asr = Some(recognizer);
+                emit(&Event::AsrState {
+                    state: "ready".into(),
+                    error: None,
+                });
+                Ok(())
+            }
+            Err(err) => {
+                emit(&Event::AsrState {
+                    state: "error".into(),
+                    error: Some(err.clone()),
+                });
+                Err(err)
+            }
+        }
+    }
+
+    fn load_asr(&self) -> Result<sherpa_onnx::OfflineRecognizer, String> {
         let dir = PathBuf::from(
             self.models
                 .asr_dir
@@ -856,11 +881,8 @@ impl Engine {
         }
         config.model_config.num_threads = self.threads;
         config.decoding_method = Some("greedy_search".into());
-        self.asr = Some(
-            sherpa_onnx::OfflineRecognizer::create(&config)
-                .ok_or("Falha ao carregar o reconhecimento de fala.")?,
-        );
-        Ok(())
+        sherpa_onnx::OfflineRecognizer::create(&config)
+            .ok_or_else(|| "Falha ao carregar o reconhecimento de fala.".into())
     }
 
     fn ensure_embed(&mut self) -> Result<(), String> {
@@ -986,7 +1008,12 @@ impl Engine {
                 }
                 let language = language.trim().to_ascii_lowercase();
                 if models.asr_dir != self.models.asr_dir || language != self.language {
-                    self.asr = None;
+                    if self.asr.take().is_some() {
+                        emit(&Event::AsrState {
+                            state: "unloaded".into(),
+                            error: None,
+                        });
+                    }
                 }
                 self.language = language;
                 if models.embed_dir != self.models.embed_dir {
@@ -1096,6 +1123,16 @@ impl Engine {
                 }
                 Err(e) => emit_error("embed", e, Some(id)),
             },
+            Command::PreloadAsr => {
+                if self.asr.is_some() {
+                    emit(&Event::AsrState {
+                        state: "ready".into(),
+                        error: None,
+                    });
+                } else if let Err(e) = self.ensure_asr() {
+                    emit_error("stt", e, None);
+                }
+            }
             Command::Unload => {
                 if self.mode == Mode::Idle {
                     self.vad = None;
@@ -1111,6 +1148,10 @@ impl Engine {
                 self.ring_start = 0;
                 let _ = self.speaker.send(SpeakCtl::Unload);
                 trim_working_set();
+                emit(&Event::AsrState {
+                    state: "unloaded".into(),
+                    error: None,
+                });
                 emit(&Event::Unloaded);
             }
             Command::Shutdown => return false,

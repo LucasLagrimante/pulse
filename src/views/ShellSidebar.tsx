@@ -1,7 +1,9 @@
 /** Barra lateral: marca, navegacao visivel, acoes de rodape e status local. Extraido do shell (P0-1); recebe estado e handlers por props. */
+import { Suspense } from "react";
 import { ModuleIcon, PulseMark } from "../Identity";
 import { ALL_NAVIGATION_ITEMS, type NavigationItem } from "../appShared";
 import type { BetaFeaturesConfig } from "../betaFeatures";
+import { VoiceModelSelector } from "../lazyModules";
 import type { PlatformCopy } from "../platform";
 
 export type ShellSidebarProps = {
@@ -93,6 +95,11 @@ export function ShellSidebar({ activeArea, betaFeatures, pc, setActiveArea, setS
                 Sem conta
               </p>
             </div>
+            {betaFeatures.pulseAssistant && (
+              <Suspense fallback={null}>
+                <VoiceModelSelector onOpenAssistant={() => setActiveArea("Assistente")} />
+              </Suspense>
+            )}
           </div>
         </aside>
     </>

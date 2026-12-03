@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter};
 
 pub const STATE_EVENT: &str = "pulse://assistant-state";
+/// Estado do modelo de voz em memória (`unloaded` | `loading` | `ready` | `error`).
+pub const MODEL_STATE_EVENT: &str = "pulse://assistant-model-state";
 /// Treino do nome: "listening" quando o microfone abriu de verdade.
 pub const CALIBRATION_EVENT: &str = "pulse://assistant-calibration";
 const MAX_ROUNDS: usize = 4;
@@ -115,6 +117,63 @@ struct Session {
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+static VOICE_MODEL_STATE: Mutex<Option<VoiceModelState>> = Mutex::new(None);
+
+/// Estado real do modelo de reconhecimento de fala na memória do `pulse-assistant-host`.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceModelState {
+    /// `"unloaded"` | `"loading"` | `"ready"` | `"error"`
+    pub state: String,
+    pub error: Option<String>,
+}
+
+impl Default for VoiceModelState {
+    fn default() -> Self {
+        Self {
+            state: "unloaded".into(),
+            error: None,
+        }
+    }
+}
+
+pub fn voice_model_state() -> VoiceModelState {
+    let current = VOICE_MODEL_STATE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_default();
+    if current.state == "ready" && !host::is_running() {
+        return VoiceModelState::default();
+    }
+    current
+}
+
+pub fn set_voice_model_state(state: &str, error: Option<String>) {
+    let normalized = match state {
+        "loading" | "ready" | "error" => state,
+        _ => "unloaded",
+    };
+    let next = VoiceModelState {
+        state: normalized.to_owned(),
+        error,
+    };
+    let changed = {
+        let mut g = VOICE_MODEL_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let prev = g.as_ref();
+        if prev == Some(&next) {
+            false
+        } else {
+            *g = Some(next.clone());
+            true
+        }
+    };
+    if changed {
+        if let Some(a) = app() {
+            let _ = a.emit(MODEL_STATE_EVENT, &next);
+        }
+    }
+}
 /// Gravação do treino do nome em andamento: as transcrições vão para cá em
 /// vez de virarem perguntas.
 struct Calibration {
@@ -829,7 +888,13 @@ pub fn on_host_event(event: Event) {
                 fail(message, false);
             }
         }
-        Event::Ready { .. } | Event::Unloaded | Event::Embedded { .. } => {}
+        Event::AsrState { state, error } => {
+            set_voice_model_state(&state, error);
+        }
+        Event::Unloaded => {
+            set_voice_model_state("unloaded", None);
+        }
+        Event::Ready { .. } | Event::Embedded { .. } => {}
     }
 }
 

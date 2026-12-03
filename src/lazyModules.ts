@@ -20,3 +20,4 @@ export const ShellDock = lazy(() => import("./ShellDock").then(module => ({ defa
 export const AssistantHub = lazy(() => import("./assistant/AssistantHub").then(module => ({ default: module.AssistantHub })));
 export const AssistantFab = lazy(() => import("./assistant/AssistantFab").then(module => ({ default: module.AssistantFab })));
 export const AssistantOverlay = lazy(() => import("./assistant/AssistantOverlay").then(module => ({ default: module.AssistantOverlay })));
+export const VoiceModelSelector = lazy(() => import("./assistant/VoiceModelSelector").then(module => ({ default: module.VoiceModelSelector })));
