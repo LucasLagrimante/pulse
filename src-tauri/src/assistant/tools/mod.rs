@@ -18,6 +18,7 @@ pub const PULSE_CONFIG: &str = "pulse_configurar";
 pub const VAULT_SEARCH: &str = "vault_buscar";
 pub const VAULT_READ: &str = "vault_ler";
 pub const VAULT_CREATE: &str = "vault_criar_nota";
+pub const MEMORY_SAVE: &str = "memoria_guardar";
 
 fn function(name: &str, description: &str, parameters: Value) -> Value {
     json!({
@@ -27,7 +28,7 @@ fn function(name: &str, description: &str, parameters: Value) -> Value {
 }
 
 /// Definições das tools disponíveis para este pedido.
-pub fn definitions(vault_enabled: bool) -> Vec<Value> {
+pub fn definitions(vault_enabled: bool, memory_enabled: bool) -> Vec<Value> {
     let mut tools = vec![
         function(
             RESPOND,
@@ -160,6 +161,22 @@ pub fn definitions(vault_enabled: bool) -> Vec<Value> {
             }),
         ));
     }
+    if memory_enabled {
+        tools.push(function(
+            MEMORY_SAVE,
+            "Guarda um fato durável sobre o usuário na memória do Pulse (onde mora, trabalho, preferências, pessoas, projetos). Use quando ele pedir para lembrar ou contar algo sobre si que valha para conversas futuras. Nunca guarde senhas, chaves, documentos ou dados de saúde.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "fato": {"type": "string", "description":
+                        "Uma frase curta em terceira pessoa, até 200 caracteres (ex.: \"Mora em Juiz de Fora (MG).\")."},
+                    "onde": {"type": "string", "enum": ["alma", "memoria"], "description":
+                        "`alma`: quem o usuário é e como quer ser tratado (estável, até 1.375 caracteres no total). `memoria`: contexto em andamento (até 2.200)."}
+                },
+                "required": ["fato", "onde"]
+            }),
+        ));
+    }
     tools
 }
 
@@ -204,6 +221,7 @@ pub fn pending_chip(name: &str, args: &Value) -> String {
         VAULT_SEARCH => "Procurando no vault".into(),
         VAULT_READ => "Lendo nota".into(),
         VAULT_CREATE => "Salvando no vault".into(),
+        MEMORY_SAVE => "Guardando na memória".into(),
         _ => "Trabalhando".into(),
     }
 }
@@ -356,6 +374,25 @@ fn run_inner(cfg: &AssistantConfig, or_key: &str, name: &str, args: &Value) -> T
                 },
             }
         }
+        MEMORY_SAVE => match super::memory::add(
+            super::memory::Kind::parse(&s("onde")).unwrap_or(super::memory::Kind::Memory),
+            &s("fato"),
+            super::memory::SOURCE_ASKED,
+        ) {
+            Ok(item) => ToolOutcome {
+                content: format!("Guardado na memória: {}", item.text),
+                chip: "Guardado na memória".into(),
+                ok: true,
+                ..Default::default()
+            },
+            Err(e) => ToolOutcome {
+                content: format!(
+                    "Não foi possível guardar: {e} Diga ao usuário que a memória está cheia e que ele pode revisá-la no Pulse."
+                ),
+                chip: "Memória cheia".into(),
+                ..Default::default()
+            },
+        },
         other => ToolOutcome {
             content: format!("Tool desconhecida: {other}"),
             chip: "Tool desconhecida".into(),
@@ -375,12 +412,14 @@ mod tests {
                 .map(|t| t["function"]["name"].as_str().unwrap().to_owned())
                 .collect()
         };
-        let without = names(&definitions(false));
+        let without = names(&definitions(false, false));
         assert!(without.contains(&RESPOND.to_owned()));
         assert!(without.contains(&PULSE_STATUS.to_owned()));
         assert!(without.contains(&PULSE_CONFIG.to_owned()));
         assert!(!without.iter().any(|n| n.starts_with("vault_")));
-        let with = names(&definitions(true));
+        assert!(!without.contains(&MEMORY_SAVE.to_owned()));
+        let with = names(&definitions(true, true));
+        assert!(with.contains(&MEMORY_SAVE.to_owned()));
         assert!(with.contains(&VAULT_CREATE.to_owned()));
         // Nenhuma tool de captura: o print é decidido localmente pela intenção.
         assert!(!with

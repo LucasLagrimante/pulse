@@ -159,6 +159,12 @@ pub struct AssistantConfig {
     /// Ao encher o contexto: `true` resume as trocas antigas e continua;
     /// `false` começa conversa nova sem gastar com o resumo.
     pub compact_context: bool,
+    /// Usa a memória do usuário (`memory.json`) nas respostas e oferece a
+    /// tool de guardar fatos quando ele pede.
+    pub memory_enabled: bool,
+    /// Curadoria automática quando a conversa esfria (uma chamada curta ao
+    /// modelo configurado, só se houve trocas novas).
+    pub memory_auto_curate: bool,
 }
 
 impl Default for AssistantConfig {
@@ -185,6 +191,8 @@ impl Default for AssistantConfig {
             card_seconds: 8,
             conversation_idle_minutes: 10,
             compact_context: true,
+            memory_enabled: true,
+            memory_auto_curate: true,
         }
     }
 }

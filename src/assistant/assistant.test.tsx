@@ -66,6 +66,8 @@ function baseStatus(overrides: Partial<AssistantStatus> = {}): AssistantStatus {
       cardSeconds: 8,
       conversationIdleMinutes: 10,
       compactContext: true,
+      memoryEnabled: true,
+      memoryAutoCurate: true,
     },
     models: [
       { id: "silero-vad", kind: "vad", label: "Silero VAD", description: "Detecta fala", bytes: 2_000_000, installed: true },
@@ -171,6 +173,26 @@ describe("AssistantOverlay", () => {
     expect(overlayShowsCard({ ...listening, phase: "thinking", transcript: "abre o spotify" })).toBe(true);
     expect(overlayShowsCard({ ...listening, phase: "answer" })).toBe(true);
     expect(overlayShowsCard({ ...listening, phase: "error" })).toBe(true);
+  });
+
+  it("uses the compact card instead of the pill outside Windows", async () => {
+    setPlatformForTests("linux");
+    try {
+      let emit: ((e: { payload: unknown }) => void) | undefined;
+      vi.mocked(listen).mockImplementation((_name, cb) => {
+        emit = cb as typeof emit;
+        return Promise.resolve(() => {});
+      });
+      vi.mocked(invoke).mockResolvedValue({ phase: "idle" });
+      const { container } = render(<AssistantOverlay />);
+      await waitFor(() => expect(emit).toBeDefined());
+      act(() => emit?.({ payload: { phase: "listening" } }));
+      expect(container.querySelector(".assistant-pill")).toBeNull();
+      expect(container.querySelector(".assistant-card.is-compact .assistant-card-head")).not.toBeNull();
+      expect(screen.getByRole("status", { name: "Pulse Assistente: Ouvindo" })).toBeInTheDocument();
+    } finally {
+      setPlatformForTests(null);
+    }
   });
 
   it("renders the answer, chips and an unavailable cost honestly", async () => {

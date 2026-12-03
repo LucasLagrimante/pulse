@@ -27,9 +27,6 @@ const FOLLOW_UP_SECONDS: f32 = 6.0;
 /// Depois do pedido, o microfone segue aberto (até a resposta começar a ser
 /// falada) para o usuário completar: a fala nova interrompe e é unida.
 const CONTINUE_SECONDS: f32 = 15.0;
-/// Tamanho lógico da pílula "ouvindo/pensando" (igual ao frontend).
-const PILL_WIDTH: f64 = 420.0;
-const PILL_HEIGHT: f64 = 104.0;
 
 /// Troca anterior da conversa, mostrada acima da pergunta atual no cartão.
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -112,6 +109,8 @@ struct Session {
     last_turn_at: Option<Instant>,
     /// Pedido pendente para desativar o próprio Assistente logo após concluir a resposta/fala.
     defer_disable_assistant: bool,
+    /// Trocas do `log` com `at_ms` até aqui já passaram pela curadoria.
+    curated_until_ms: i64,
 }
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -229,6 +228,7 @@ fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
         context_measured: None,
         last_turn_at: None,
         defer_disable_assistant: false,
+        curated_until_ms: 0,
     });
     f(s)
 }
@@ -266,6 +266,10 @@ fn publish() {
             with(|s| {
                 s.show_pending.get_or_insert_with(Instant::now);
             });
+            // Primeira vez: a janela nasce agora (oculta) e o React pede o
+            // tamanho ao carregar. Sem isso o evento se perdia e o fallback
+            // mostrava uma janela ainda vazia, no tamanho errado.
+            overlay::ensure(app);
         }
     }
 }
@@ -394,7 +398,7 @@ pub fn init(handle: AppHandle) {
             let late = with(|s| {
                 let late = s
                     .show_pending
-                    .is_some_and(|t| t.elapsed() > Duration::from_millis(600));
+                    .is_some_and(|t| t.elapsed() > overlay::show_fallback_delay());
                 if late {
                     s.show_pending = None;
                 }
@@ -402,7 +406,7 @@ pub fn init(handle: AppHandle) {
             });
             if late {
                 overlay::set_pill(true);
-                overlay::show(app, PILL_WIDTH, PILL_HEIGHT);
+                overlay::show(app, overlay::SHORT_SIZE.0, overlay::SHORT_SIZE.1);
             }
             let (hide, unload) = with(|s| {
                 let hide = s.hide_at.is_some_and(|t| Instant::now() >= t);
@@ -425,10 +429,152 @@ pub fn init(handle: AppHandle) {
                 reset_state("idle");
                 publish();
             }
+            maybe_auto_curate();
             if unload {
                 super::release_memory();
                 if !overlay::is_visible(app) {
                     overlay::destroy(app);
+                }
+            }
+        });
+}
+
+// ------------------------------------------------------------ memória
+
+/// Curadoria em andamento (botão e automática nunca rodam juntas).
+static CURATING: AtomicBool = AtomicBool::new(false);
+/// Conversa parada há tanto tempo: a curadoria automática pode rodar.
+const CURATE_AFTER_IDLE: Duration = Duration::from_secs(10 * 60);
+
+/// Trocas desta execução ainda não lidas pela curadoria.
+pub fn pending_curation() -> usize {
+    with(|s| {
+        s.log
+            .iter()
+            .filter(|e| e.at_ms > s.curated_until_ms)
+            .count()
+    })
+}
+
+pub fn curating() -> bool {
+    CURATING.load(Ordering::SeqCst)
+}
+
+/// "Sonho": lê as trocas novas desta execução e atualiza a memória do
+/// usuário com uma chamada curta ao modelo configurado.
+pub fn curate_memory() -> Result<super::memory::CurationReport, String> {
+    if CURATING.swap(true, Ordering::SeqCst) {
+        return Err("A curadoria já está rodando.".into());
+    }
+    let result = curate_inner();
+    CURATING.store(false, Ordering::SeqCst);
+    result
+}
+
+fn curate_inner() -> Result<super::memory::CurationReport, String> {
+    let (turns, until) = with(|s| {
+        let fresh: Vec<&LogEntry> = s
+            .log
+            .iter()
+            .filter(|e| e.at_ms > s.curated_until_ms)
+            .collect();
+        let until = fresh.last().map(|e| e.at_ms);
+        (
+            fresh
+                .iter()
+                .map(|e| (e.question.clone(), e.answer.clone()))
+                .collect::<Vec<_>>(),
+            until,
+        )
+    });
+    let Some(until) = until else {
+        return Ok(super::memory::CurationReport::default());
+    };
+    let cfg = super::config::load();
+    let key =
+        super::openrouter_key().ok_or("Configure a chave do OpenRouter no Pulse Assistente.")?;
+    let budget = usage_db::current_budget(cfg.daily_budget_usd, cfg.monthly_budget_usd)?;
+    if budget.blocked {
+        return Err(budget
+            .message
+            .unwrap_or_else(|| "Orçamento atingido.".into()));
+    }
+    let messages = super::memory::curation_messages(&super::memory::load(), &turns);
+    let body = llm::build_body(&llm::ChatRequest {
+        model: &cfg.model,
+        messages: &messages,
+        tools: &[],
+        privacy: &cfg.privacy,
+        stream: false,
+        max_tokens: 700,
+        plugins: None,
+    });
+    let t0 = Instant::now();
+    let result = llm::complete(&key, &body);
+    let latency = t0.elapsed().as_millis() as i64;
+    let (ok, usage, provider) = match &result {
+        Ok(acc) => (true, acc.usage.clone(), acc.provider.clone()),
+        Err(_) => (false, llm::Usage::default(), None),
+    };
+    let _ = usage_db::record(&usage_db::UsageRecord {
+        ts_ms: usage_db::now_ms(),
+        model: cfg.model.clone(),
+        provider,
+        kind: "memory".into(),
+        prompt_tokens: usage.prompt_tokens,
+        completion_tokens: usage.completion_tokens,
+        cost_usd: usage.cost_usd,
+        latency_ms: latency,
+        ok,
+        question_id: usage_db::new_question_id(),
+        ..Default::default()
+    });
+    let plan = super::memory::parse_plan(&result?.content)?;
+    let mut report = super::memory::commit_plan(&plan)?;
+    with(|s| s.curated_until_ms = s.curated_until_ms.max(until));
+    report.conversations = turns.len();
+    Ok(report)
+}
+
+/// Chamada pelo laço de manutenção: só age com trocas novas, conversa parada
+/// há `CURATE_AFTER_IDLE` e a opção ligada. Falha fica registrada e as trocas
+/// ficam para a próxima tentativa (botão ou próxima pausa).
+fn maybe_auto_curate() {
+    let due = with(|s| {
+        s.state.phase == "idle"
+            && s.last_activity.elapsed() > CURATE_AFTER_IDLE
+            && s.log.iter().any(|e| e.at_ms > s.curated_until_ms)
+    });
+    if !due || curating() {
+        return;
+    }
+    let cfg = super::config::load();
+    if !cfg.memory_enabled || !cfg.memory_auto_curate {
+        return;
+    }
+    // Se a chamada falhar, estas trocas saem da fila automática (senão o laço
+    // de 200 ms tentaria de novo sem parar); o botão ainda pode reprocessar
+    // as próximas.
+    let until = with(|s| s.log.last().map(|e| e.at_ms).unwrap_or(0));
+    let _ = std::thread::Builder::new()
+        .name("pulse-assistant-memory".into())
+        .spawn(move || {
+            let started = Instant::now();
+            match curate_memory() {
+                Ok(_) => crate::debug::record(
+                    "assistant_memory_curate",
+                    started.elapsed().as_millis(),
+                    Ok(()),
+                ),
+                Err(e) => {
+                    with(|s| s.curated_until_ms = s.curated_until_ms.max(until));
+                    crate::debug::record_failure(
+                        "assistant_memory_curate",
+                        started.elapsed().as_millis(),
+                        crate::debug::Failure::new("Curadoria automática da memória falhou")
+                            .stage("llm")
+                            .detail(e),
+                    );
                 }
             }
         });
@@ -692,7 +838,7 @@ fn system_prompt(cfg: &AssistantConfig, vault: bool, window_title: Option<&str>)
         .format("%A, %d/%m/%Y %H:%M")
         .to_string();
     let mut p = format!(
-        "Você é o Pulse, assistente de voz que roda no computador Windows do usuário. \
+        "Você é o Pulse, assistente de voz que roda no computador {os} do usuário. \
 Responda em português do Brasil, de forma direta, útil e amigável.\n\
 Regras de saída (obrigatórias):\n\
 - Termine SEMPRE chamando a tool `responder` uma única vez, com `falado` e `exibido`.\n\
@@ -706,7 +852,14 @@ Se faltar detalhe, use `ler_pagina` com a URL mais promissora.\n\
 - Para abrir programas use `abrir_app`.\n\
 - Você pode consultar e ajustar o próprio Pulse: use `pulse_status` para ver a RAM real dos processos do Pulse e quais funções estão ativas; use `pulse_configurar` para ligar/desligar funções do Pulse (ex.: `pulse_shell`, `pulse_runner`, `peripheral_battery`, `wake_word`, `speak_answers`, `auto_cleanup`, `pulse_assistant`), ajustar widgets da Barra Superior, liberar RAM dos modelos locais (`liberar_ram`) ou aplicar `modo_leve`. Nunca afirme ter desativado uma função sem `pulse_configurar` confirmar sucesso.\n\
 - Segurança e privacidade (inviolável): você NUNCA lê, solicita, armazena nem repassa credenciais, senhas, chaves de API, tokens ou CPF. O Pulse bloqueia e substitui automaticamente qualquer dado sensível por marcadores como `[CREDENCIAL BLOQUEADA]` ou `[CPF BLOQUEADO]` antes de chegar até você; nunca peça ao usuário que repita ou contorne esse bloqueio.\n\
-Agora: {now}."
+Agora: {now}.",
+        os = if cfg!(windows) {
+            "Windows"
+        } else if cfg!(target_os = "macos") {
+            "macOS"
+        } else {
+            "Linux"
+        }
     );
     if vault {
         p.push_str(
@@ -722,7 +875,15 @@ Descreva só o necessário para ajudar no pedido.",
             title.chars().take(120).collect::<String>()
         ));
     }
-    let _ = cfg;
+    if cfg.memory_enabled {
+        p.push_str(
+            "\n- Quando o usuário pedir para lembrar algo ou contar um fato durável sobre si, use `memoria_guardar` \
+(`alma` para quem ele é e como quer ser tratado; `memoria` para contexto em andamento).",
+        );
+        if let Some(block) = super::memory::prompt_block(&super::memory::load()) {
+            p.push_str(&block);
+        }
+    }
     p
 }
 
@@ -1014,7 +1175,7 @@ fn run_question(text: &str, generation: u64) -> Result<(), String> {
         ]}),
         None => json!({"role": "user", "content": text}),
     });
-    let tool_defs = tools::definitions(vault_enabled);
+    let tool_defs = tools::definitions(vault_enabled, cfg.memory_enabled);
     let mut sentences = SentenceStream::default();
     let mut final_answer: Option<Answer> = None;
     let mut total_cost: Option<f64> = None;
