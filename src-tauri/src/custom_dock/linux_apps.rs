@@ -28,6 +28,24 @@ pub struct DesktopEntry {
     pub startup_wm_class: Option<String>,
     pub no_display: bool,
     pub terminal: bool,
+    /// Ações nativas do app (`Actions=` + `[Desktop Action x]`), na ordem declarada.
+    pub actions: Vec<DesktopAction>,
+}
+
+/// Ação extra declarada pelo próprio aplicativo (ex.: "Nova janela anônima").
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesktopAction {
+    pub id: String,
+    pub name: String,
+    pub exec: String,
+}
+
+/// Seção `[Desktop Action x]` em leitura.
+#[derive(Default)]
+struct RawAction {
+    name: Option<String>,
+    localized_name: Option<String>,
+    exec: Option<String>,
 }
 
 /// Interpreta o conteúdo de um `.desktop`. Só aceita `Type=Application` e
@@ -44,6 +62,9 @@ pub fn parse_desktop_file(path: &str, content: &str) -> Option<DesktopEntry> {
     let mut hidden = false;
     let mut no_display = false;
     let mut terminal = false;
+    let mut declared_actions: Vec<String> = Vec::new();
+    let mut raw_actions: HashMap<String, RawAction> = HashMap::new();
+    let mut current_action: Option<String> = None;
 
     for line in content.lines() {
         let trimmed = line.trim();
@@ -52,16 +73,41 @@ pub fn parse_desktop_file(path: &str, content: &str) -> Option<DesktopEntry> {
         }
         if trimmed.starts_with('[') && trimmed.ends_with(']') {
             in_main = trimmed == "[Desktop Entry]";
-            continue;
-        }
-        if !in_main {
+            current_action = trimmed
+                .strip_prefix("[Desktop Action ")
+                .and_then(|rest| rest.strip_suffix(']'))
+                .map(|id| id.trim().to_owned())
+                .filter(|id| !id.is_empty());
             continue;
         }
         let Some((key, value)) = trimmed.split_once('=') else {
             continue;
         };
         let (key, value) = (key.trim(), value.trim());
+        if let Some(id) = &current_action {
+            let action = raw_actions.entry(id.clone()).or_default();
+            match key {
+                "Name" if action.name.is_none() => action.name = Some(value.to_owned()),
+                "Name[pt_BR]" | "Name[pt]" if action.localized_name.is_none() => {
+                    action.localized_name = Some(value.to_owned())
+                }
+                "Exec" if action.exec.is_none() => action.exec = Some(value.to_owned()),
+                _ => {}
+            }
+            continue;
+        }
+        if !in_main {
+            continue;
+        }
         match key {
+            "Actions" => {
+                declared_actions = value
+                    .split(';')
+                    .map(str::trim)
+                    .filter(|id| !id.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            }
             "Type" => entry_type = Some(value.to_owned()),
             "Name" if name.is_none() => name = Some(value.to_owned()),
             "Name[pt_BR]" | "Name[pt]" if localized_name.is_none() => {
@@ -89,6 +135,21 @@ pub fn parse_desktop_file(path: &str, content: &str) -> Option<DesktopEntry> {
         .and_then(|s| s.to_str())
         .unwrap_or_default()
         .to_owned();
+    // Só ações listadas em `Actions=` valem (a especificação ignora seções órfãs).
+    let mut actions: Vec<DesktopAction> = Vec::new();
+    for id in declared_actions {
+        if actions.iter().any(|a| a.id == id) {
+            continue;
+        }
+        let Some(raw) = raw_actions.remove(&id) else {
+            continue;
+        };
+        let name = raw.localized_name.or(raw.name).filter(|n| !n.is_empty());
+        let exec = raw.exec.filter(|e| !e.trim().is_empty());
+        if let (Some(name), Some(exec)) = (name, exec) {
+            actions.push(DesktopAction { id, name, exec });
+        }
+    }
     Some(DesktopEntry {
         path: path.to_owned(),
         id,
@@ -98,6 +159,7 @@ pub fn parse_desktop_file(path: &str, content: &str) -> Option<DesktopEntry> {
         startup_wm_class: wm_class,
         no_display,
         terminal,
+        actions,
     })
 }
 
@@ -673,6 +735,37 @@ mod tests {
         assert_eq!(e.icon.as_deref(), Some("system-file-manager"));
         assert_eq!(e.startup_wm_class.as_deref(), Some("dolphin"));
         assert!(!e.no_display);
+    }
+
+    #[test]
+    fn parses_declared_desktop_actions_in_order() {
+        let e = entry(
+            "/chrome.desktop",
+            "[Desktop Entry]\nType=Application\nName=Chrome\nExec=chrome %U\nActions=new-window;incognito;missing;\n\
+             [Desktop Action incognito]\nName=New Incognito Window\nName[pt_BR]=Nova janela anônima\nExec=chrome --incognito\n\
+             [Desktop Action new-window]\nName=New Window\nExec=chrome\n\
+             [Desktop Action orphan]\nName=Órfã\nExec=x\n",
+        );
+        assert_eq!(e.exec, "chrome %U");
+        assert_eq!(
+            e.actions,
+            vec![
+                DesktopAction {
+                    id: "new-window".into(),
+                    name: "New Window".into(),
+                    exec: "chrome".into(),
+                },
+                DesktopAction {
+                    id: "incognito".into(),
+                    name: "Nova janela anônima".into(),
+                    exec: "chrome --incognito".into(),
+                },
+            ]
+        );
+        // Seção de ação sem `Actions=` não vale e não vaza para a entrada principal.
+        let d = entry("/usr/share/applications/org.kde.dolphin.desktop", DOLPHIN);
+        assert!(d.actions.is_empty());
+        assert_eq!(d.exec, "dolphin %u");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Folder } from "lucide-react";
-import { type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   buildDockSlots,
   computeDockLayout,
@@ -22,10 +22,13 @@ const MENU_PAD = 6;
 const MENU_WIDTH = 220;
 const MENU_GAP = 6;
 const MENU_LEAVE_MS = 500;
+const MENU_SEPARATOR_HEIGHT = 9;
 
 interface DockMenuEntry {
   label: string;
   action: string;
+  /** `app`: ação nativa do `.desktop`; `dock`: abrir, fixar, fechar. */
+  group?: string;
 }
 
 interface DockMenu {
@@ -34,8 +37,19 @@ interface DockMenu {
   entries: DockMenuEntry[];
 }
 
+/** Índices das entradas que abrem um grupo novo (recebem separador acima). */
+function menuSeparators(entries: readonly DockMenuEntry[]): Set<number> {
+  const out = new Set<number>();
+  entries.forEach((entry, index) => {
+    if (index > 0 && (entry.group ?? "dock") !== (entries[index - 1].group ?? "dock")) out.add(index);
+  });
+  return out;
+}
+
 function menuHeight(entries: readonly DockMenuEntry[]): number {
-  return entries.length * MENU_ITEM_HEIGHT + 2 * MENU_PAD + MENU_GAP;
+  return (
+    entries.length * MENU_ITEM_HEIGHT + menuSeparators(entries).size * MENU_SEPARATOR_HEIGHT + 2 * MENU_PAD + MENU_GAP
+  );
 }
 
 function useDockSnapshot(): [ShellDockSnapshot | null, () => void] {
@@ -133,7 +147,10 @@ export function ShellDock() {
         : baseLayout,
     [baseLayout, menu],
   );
-  const sizes = magnifiedSizes(slots, iconSize, pointerX, magnification);
+  // Com o menu aberto a ampliação congela (como no macOS): o ícone ampliado e o rótulo
+  // não sobem por cima do menu.
+  const sizes = magnifiedSizes(slots, iconSize, menu ? null : pointerX, magnification);
+  const separators = useMemo(() => (menu ? menuSeparators(menu.entries) : new Set<number>()), [menu]);
 
   // O tamanho da janela acompanha o conteúdo; só reenvia quando muda.
   useEffect(() => {
@@ -216,7 +233,7 @@ export function ShellDock() {
   return (
     <div
       ref={stageRef}
-      className="shell-dock"
+      className={`shell-dock${menu ? " has-menu" : ""}`}
       data-theme={theme}
       role="toolbar"
       aria-label="Dock do Pulse"
@@ -248,16 +265,19 @@ export function ShellDock() {
             left: Math.min(Math.max(menu.x - MENU_WIDTH / 2, MENU_PAD), layout.width - MENU_WIDTH - MENU_PAD),
           }}
         >
-          {menu.entries.map(entry => (
-            <button
-              key={entry.action}
-              type="button"
-              role="menuitem"
-              className="shell-dock-menu-item"
-              onClick={() => runMenuAction(menu.key, entry.action)}
-            >
-              {entry.label}
-            </button>
+          {menu.entries.map((entry, index) => (
+            <Fragment key={entry.action}>
+              {separators.has(index) && <hr className="shell-dock-menu-separator" aria-hidden="true" />}
+              <button
+                type="button"
+                role="menuitem"
+                className="shell-dock-menu-item"
+                title={entry.label}
+                onClick={() => runMenuAction(menu.key, entry.action)}
+              >
+                {entry.label}
+              </button>
+            </Fragment>
           ))}
         </div>
       )}

@@ -175,6 +175,7 @@ html[data-window="shell-dock"] {
 /* Menu de contexto: renderizado na própria janela (sem gtk::Menu, que toma grab de ponteiro). */
 .shell-dock-menu {
   position: absolute;
+  z-index: 10;
   box-sizing: border-box;
   padding: 6px;
   border-radius: 12px;
@@ -196,6 +197,24 @@ html[data-window="shell-dock"] {
   font: 13px/32px system-ui, sans-serif;
   text-align: left;
   cursor: default;
+}
+
+.shell-dock-menu-item {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-dock-menu-separator {
+  height: 1px;
+  margin: 4px 6px;
+  border: 0;
+  background: var(--dock-pill-border);
+}
+
+/* Menu aberto: nenhum rótulo de ícone por cima dele. */
+.shell-dock.has-menu .shell-dock-label {
+  opacity: 0;
 }
 
 .shell-dock-menu-item:hover {

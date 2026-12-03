@@ -1,0 +1,223 @@
+/* Painéis de rede e brilho do popup da Barra Superior (Linux). Só tokens do tema. */
+
+.shell-net,
+.shell-brightness {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 4px 0 10px;
+  flex-shrink: 0;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.shell-net-wifi-title {
+  align-items: center;
+  margin-top: 6px;
+}
+
+.shell-net-title-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.shell-net-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell-net-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--neu-line);
+  border-radius: 4px;
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  font: inherit;
+  font-size: .66rem;
+  text-align: left;
+  box-sizing: border-box;
+}
+
+button.shell-net-row {
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+button.shell-net-row:hover:not(:disabled) {
+  background: var(--neu-surface-hover);
+}
+
+button.shell-net-row:disabled {
+  cursor: default;
+}
+
+.shell-net-row.is-active {
+  border-color: var(--neu-accent);
+}
+
+.shell-net-name {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.shell-net-name strong,
+.shell-net-name small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-net-name strong {
+  font-weight: 600;
+}
+
+.shell-net-name small {
+  color: var(--neu-text-muted);
+  font-size: .58rem;
+}
+
+.shell-net-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-accent);
+  font-size: .54rem;
+  letter-spacing: .04em;
+}
+
+.shell-net-muted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--neu-text-muted);
+  font-size: .62rem;
+}
+
+.shell-net-message {
+  margin: 0;
+  color: var(--neu-text-secondary);
+  font-size: .62rem;
+}
+
+.shell-net-message.is-error {
+  color: var(--neu-danger);
+}
+
+.shell-net-icon-btn,
+.shell-net-link {
+  border: 0;
+  background: none;
+  color: var(--neu-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.shell-net-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  padding: 2px;
+}
+
+.shell-net-link {
+  align-self: flex-start;
+  padding: 0;
+  font-size: .6rem;
+  text-decoration: underline;
+}
+
+.shell-net-switch {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--neu-divider);
+  border-radius: 999px;
+  background: var(--neu-track-bg);
+  cursor: pointer;
+}
+
+.shell-net-switch span {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--neu-text-muted);
+  transition: transform 140ms ease;
+}
+
+.shell-net-switch.is-on {
+  border-color: var(--neu-accent);
+  background: var(--neu-accent);
+}
+
+.shell-net-switch.is-on span {
+  transform: translateX(12px);
+  background: var(--neu-surface);
+}
+
+.shell-net-switch:disabled,
+.shell-net-icon-btn:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.shell-net-settings {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 7px 10px;
+  border: 1px solid var(--neu-divider);
+  border-radius: 4px;
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  font: inherit;
+  font-size: .64rem;
+  cursor: pointer;
+}
+
+.shell-net-settings:hover {
+  background: var(--neu-surface-hover);
+}
+
+.is-spinning {
+  animation: shell-net-spin 900ms linear infinite;
+}
+
+@keyframes shell-net-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.shell-brightness-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) 38px;
+  align-items: center;
+  gap: 10px;
+  color: var(--neu-text-primary);
+}
+
+.shell-brightness-row input[type="range"] {
+  width: 100%;
+  accent-color: var(--neu-accent);
+}
+
+.shell-brightness-value {
+  text-align: right;
+  font-size: .7rem;
+}

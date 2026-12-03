@@ -26,6 +26,11 @@ export type ShellTopbarSnapshot = {
   volumeMuted: boolean | null;
   volumeUnavailableReason: string | null;
   battery: { percent: number; charging: boolean } | null;
+  /** Interface da rota padrão: `wifi`, `ethernet`, `other` ou `offline`. */
+  netKind: ShellNetKind | null;
+  netInterface: string | null;
+  /** Brilho da tela interna; `null` sem tela interna ligada. */
+  brightnessPercent: number | null;
   peripheralEnabled: boolean;
   peripherals: ShellPeripheralChip[];
   quotas: ShellQuotaChip[];
@@ -33,7 +38,34 @@ export type ShellTopbarSnapshot = {
 };
 
 /** Popups do `tray-flyout` aceitos pelo backend (`custom_dock::popup_mode`). */
-export type ShellPopupMode = "audio" | "quotas" | "clock" | "peripherals" | "cpu" | "ram" | "gpu" | "network";
+export type ShellPopupMode = "audio" | "quotas" | "clock" | "peripherals" | "cpu" | "ram" | "gpu" | "network" | "brightness";
+
+export type ShellNetKind = "wifi" | "ethernet" | "other" | "offline";
+
+const NET_KINDS: readonly ShellNetKind[] = ["wifi", "ethernet", "other", "offline"];
+
+/** Rótulo da conexão principal no título do widget de rede. */
+export function netKindLabel(kind: ShellNetKind | null, iface: string | null): string {
+  switch (kind) {
+    case "wifi":
+      return `Wi-Fi (${iface ?? "?"})`;
+    case "ethernet":
+      return `Cabo (${iface ?? "?"})`;
+    case "other":
+      return `Conectado por ${iface ?? "outra interface"}`;
+    case "offline":
+      return "Sem conexão";
+    default:
+      return "Rede";
+  }
+}
+
+/** Próximo brilho pela roda do mouse (passos de 5%, nunca abaixo de 1%). */
+export function nextBrightnessLevel(current: number | null | undefined, deltaY: number): number | null {
+  if (current == null || !Number.isFinite(current) || deltaY === 0) return null;
+  const next = current + (deltaY < 0 ? 5 : -5);
+  return Math.min(100, Math.max(1, Math.round(next)));
+}
 
 /**
  * Widgets que só existem no Windows. A bandeja (`tray`) existe nos dois: no Windows
@@ -171,6 +203,9 @@ export function parseShellTopbarSnapshot(value: unknown): ShellTopbarSnapshot | 
       battery && typeof battery === "object" && num(battery.percent) != null
         ? { percent: num(battery.percent) as number, charging: battery.charging === true }
         : null,
+    netKind: NET_KINDS.find(kind => kind === raw.netKind) ?? null,
+    netInterface: text(raw.netInterface),
+    brightnessPercent: num(raw.brightnessPercent),
     peripheralEnabled: raw.peripheralEnabled === true,
     peripherals: list(raw.peripherals)
       .filter((p): p is Record<string, unknown> => p != null && typeof p === "object")

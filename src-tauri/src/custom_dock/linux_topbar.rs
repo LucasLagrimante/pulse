@@ -477,6 +477,11 @@ pub struct ShellTopbarSnapshot {
     pub volume_muted: Option<bool>,
     pub volume_unavailable_reason: Option<String>,
     pub battery: Option<BatteryReading>,
+    /// Tipo da interface da rota padrão: `wifi`, `ethernet`, `other` ou `offline`.
+    pub net_kind: Option<String>,
+    pub net_interface: Option<String>,
+    /// Brilho da tela interna ligada (ausente em desktop ou com a tampa fechada).
+    pub brightness_percent: Option<f64>,
     pub peripheral_enabled: bool,
     pub peripherals: Vec<PeripheralSummary>,
     pub quotas: Vec<QuotaAlertSummary>,
@@ -533,6 +538,36 @@ pub fn byte_rate(previous: u64, current: u64, elapsed: Duration) -> Option<f64> 
         return None;
     }
     Some((current - previous) as f64 / secs)
+}
+
+/// Tipo e nome da interface por onde sai o tráfego (rota padrão), lido do
+/// `/proc` e `/sys` para não chamar o NetworkManager a cada 2 s.
+fn primary_link() -> (&'static str, Option<String>) {
+    let Some(iface) = std::fs::read_to_string("/proc/net/route")
+        .ok()
+        .and_then(|table| super::linux_controls::primary_interface(&table))
+    else {
+        return ("offline", None);
+    };
+    let base = Path::new("/sys/class/net").join(&iface);
+    let link_type = std::fs::read_to_string(base.join("type")).unwrap_or_default();
+    let kind = link_kind(
+        base.join("wireless").exists() || base.join("phy80211").exists(),
+        link_type.trim(),
+        base.join("device").exists(),
+    );
+    (kind, Some(iface))
+}
+
+/// `ARPHRD_ETHER` (1) com dispositivo físico e sem rádio é cabo.
+pub fn link_kind(wireless: bool, link_type: &str, physical: bool) -> &'static str {
+    if wireless {
+        "wifi"
+    } else if link_type == "1" && physical {
+        "ethernet"
+    } else {
+        "other"
+    }
 }
 
 /// Lê a bateria do notebook em `/sys/class/power_supply/BAT*`.
@@ -664,6 +699,9 @@ pub fn collect_snapshot(force_volume: bool, force_peripherals: bool) -> ShellTop
             snapshot.net_tx_bps = byte_rate(prev_tx, tx, elapsed);
         }
         state.net_prev = Some((now, rx, tx));
+        let (kind, iface) = primary_link();
+        snapshot.net_kind = Some(kind.to_owned());
+        snapshot.net_interface = iface;
     } else {
         state.networks = None;
         state.net_prev = None;
@@ -716,6 +754,8 @@ pub fn collect_snapshot(force_volume: bool, force_peripherals: bool) -> ShellTop
         );
     }
     snapshot.battery = read_notebook_battery();
+    snapshot.brightness_percent = super::linux_controls::find_backlight()
+        .and_then(|b| super::linux_controls::brightness_percent(b.current, b.max));
     snapshot.widgets = widgets;
     snapshot
 }
@@ -826,6 +866,14 @@ mod tests {
         assert_eq!(byte_rate(0, 2048, Duration::from_secs(2)), Some(1024.0));
         assert_eq!(byte_rate(10, 5, Duration::from_secs(2)), None);
         assert_eq!(byte_rate(0, 100, Duration::from_millis(50)), None);
+    }
+
+    #[test]
+    fn link_kind_tells_wifi_from_cable() {
+        assert_eq!(link_kind(true, "1", true), "wifi");
+        assert_eq!(link_kind(false, "1", true), "ethernet");
+        assert_eq!(link_kind(false, "1", false), "other");
+        assert_eq!(link_kind(false, "65534", false), "other");
     }
 
     #[test]

@@ -8,6 +8,8 @@ import {
   formatRateCompact,
   formatShellClock,
   isTopBarWidgetAvailable,
+  netKindLabel,
+  nextBrightnessLevel,
   nextVolumeLevel,
   opensPerformanceOnDoubleClick,
   parseShellTopbarSnapshot,
@@ -120,6 +122,34 @@ describe("helpers da Barra Superior webview", () => {
     expect(parsed?.quotas).toEqual([{ label: "Claude 5h 40%", tooltip: "t", severity: 1 }]);
     expect(parsed?.peripherals[0]).toMatchObject({ label: "Mouse 18%", lowBattery: true, kind: "other" });
     expect(parsed?.theme).toBe("dark");
+    expect(parsed?.netKind).toBeNull();
+    expect(parsed?.brightnessPercent).toBeNull();
+  });
+
+  it("aceita só tipos de conexão conhecidos e brilho finito", () => {
+    const parsed = parseShellTopbarSnapshot({ supported: true, netKind: "wifi", netInterface: "wlan0", brightnessPercent: 30 });
+    expect(parsed?.netKind).toBe("wifi");
+    expect(parsed?.netInterface).toBe("wlan0");
+    expect(parsed?.brightnessPercent).toBe(30);
+    expect(parseShellTopbarSnapshot({ supported: true, netKind: "satélite", brightnessPercent: NaN })).toMatchObject({
+      netKind: null,
+      brightnessPercent: null,
+    });
+  });
+
+  it("descreve a conexão principal", () => {
+    expect(netKindLabel("wifi", "wlan0")).toBe("Wi-Fi (wlan0)");
+    expect(netKindLabel("ethernet", "enp4s0")).toBe("Cabo (enp4s0)");
+    expect(netKindLabel("offline", null)).toBe("Sem conexão");
+    expect(netKindLabel(null, null)).toBe("Rede");
+  });
+
+  it("ajusta o brilho em passos de 5% sem apagar a tela", () => {
+    expect(nextBrightnessLevel(30, -1)).toBe(35);
+    expect(nextBrightnessLevel(4, 1)).toBe(1);
+    expect(nextBrightnessLevel(98, -1)).toBe(100);
+    expect(nextBrightnessLevel(null, -1)).toBeNull();
+    expect(nextBrightnessLevel(50, 0)).toBeNull();
   });
 });
 
@@ -171,6 +201,49 @@ describe("ShellTopBar", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Abrir o Pulse" }));
     expect(invoke).toHaveBeenCalledWith("show_main_window");
+  });
+
+  it("abre o menu do Pulse ao soltar o botão direito, não ao apertar", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_topbar_snapshot") return Promise.resolve(snapshot) as never;
+      return Promise.resolve(null) as never;
+    });
+    render(<ShellTopBar />);
+    await screen.findByText("37%");
+    const brand = screen.getByRole("button", { name: "Abrir o Pulse" });
+
+    fireEvent.contextMenu(brand, { button: 2 });
+    expect(invoke).not.toHaveBeenCalledWith("shell_brand_menu", expect.anything());
+
+    fireEvent.mouseUp(brand, { button: 0 });
+    expect(invoke).not.toHaveBeenCalledWith("shell_brand_menu", expect.anything());
+
+    fireEvent.mouseUp(brand, { button: 2 });
+    expect(invoke).toHaveBeenCalledWith("shell_brand_menu", expect.objectContaining({ anchorX: expect.any(Number) }));
+  });
+
+  it("mostra o tipo de conexão e o brilho só quando há tela interna", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_topbar_snapshot") {
+        return Promise.resolve({
+          ...snapshot,
+          widgets: ["network"],
+          netKind: "ethernet",
+          netInterface: "enp4s0",
+          brightnessPercent: 30,
+        }) as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+    render(<ShellTopBar />);
+    const brightness = (await screen.findByText("30%")).closest("button") as HTMLButtonElement;
+    expect(document.querySelector('[data-widget="network"]')?.getAttribute("title")).toContain("Cabo (enp4s0)");
+
+    fireEvent.click(brightness);
+    expect(invoke).toHaveBeenCalledWith("shell_topbar_toggle_popup", expect.objectContaining({ mode: "brightness" }));
+
+    fireEvent.wheel(brightness, { deltaY: -100 });
+    expect(invoke).toHaveBeenCalledWith("shell_set_brightness", { percent: 35 });
   });
 
   it("abre o popup do widget e o Desempenho no duplo clique", async () => {

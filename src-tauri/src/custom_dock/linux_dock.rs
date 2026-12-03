@@ -183,6 +183,9 @@ pub struct DockItem {
     pub minimized: bool,
     pub window_count: usize,
     pub window_ids: Vec<u64>,
+    /// Ações nativas do `.desktop` (só para o menu de contexto; fora do snapshot).
+    #[serde(skip)]
+    pub app_actions: Vec<String>,
 }
 
 struct Group {
@@ -268,6 +271,10 @@ pub fn build_items(
             minimized: !windows.is_empty() && windows.iter().all(|w| w.minimized),
             window_count: windows.len(),
             window_ids: windows.iter().map(|w| w.id).collect(),
+            app_actions: entry
+                .as_ref()
+                .map(|e| e.actions.iter().map(|a| a.name.clone()).collect())
+                .unwrap_or_default(),
         }
     };
 
@@ -358,15 +365,35 @@ pub enum MenuAction {
     Launch,
     TogglePin,
     Close,
+    /// Ação nativa do app: índice em `DesktopEntry::actions`.
+    App(usize),
 }
 
-/// Entradas do menu de contexto (rótulo, ação) para um item.
+/// Máximo de ações nativas no menu (Chrome/VS Code declaram 2–3; evita listas gigantes).
+pub const MAX_APP_ACTIONS: usize = 8;
+
+/// Entradas do menu de contexto (rótulo, ação) para um item: primeiro as ações
+/// nativas do app (como a jump list do Windows), depois as da Dock.
 pub fn context_menu_model(item: &DockItem) -> Vec<(String, MenuAction)> {
     let mut menu = Vec::new();
     let can_launch = item.desktop_path.is_some();
+    let launch_label = if item.running { "Nova janela" } else { "Abrir" };
     if can_launch {
-        let label = if item.running { "Nova janela" } else { "Abrir" };
-        menu.push((label.to_owned(), MenuAction::Launch));
+        for (index, name) in item.app_actions.iter().enumerate() {
+            // "Nova janela" do próprio app repetiria a entrada da Dock.
+            if name.trim().eq_ignore_ascii_case(launch_label)
+                || name.trim().eq_ignore_ascii_case("Nova janela")
+            {
+                continue;
+            }
+            if menu.len() >= MAX_APP_ACTIONS {
+                break;
+            }
+            menu.push((name.clone(), MenuAction::App(index)));
+        }
+    }
+    if can_launch {
+        menu.push((launch_label.to_owned(), MenuAction::Launch));
     }
     if can_launch {
         let label = if item.pinned {
@@ -984,16 +1011,32 @@ fn find_item(key: &str) -> Option<DockItem> {
 
 /// Abre o aplicativo do `.desktop` (sem terminal anexado ao Pulse).
 pub fn launch_desktop(path: &str) -> Result<(), String> {
-    use std::os::unix::process::CommandExt;
     let entries = linux_apps::installed_entries(false);
     let entry = linux_apps::entry_for_path(&entries, path)
         .ok_or_else(|| format!("Atalho não encontrado: {path}"))?;
-    let mut argv = linux_apps::exec_argv(&entry.exec);
-    if entry.terminal {
+    spawn_exec(&entry.exec, entry.terminal, &entry.name)
+}
+
+/// Executa a ação nativa `index` do `.desktop` (ex.: "Nova janela anônima").
+pub fn launch_desktop_action(path: &str, index: usize) -> Result<(), String> {
+    let entries = linux_apps::installed_entries(false);
+    let entry = linux_apps::entry_for_path(&entries, path)
+        .ok_or_else(|| format!("Atalho não encontrado: {path}"))?;
+    let action = entry
+        .actions
+        .get(index)
+        .ok_or_else(|| format!("Ação indisponível em {}.", entry.name))?;
+    spawn_exec(&action.exec, entry.terminal, &action.name)
+}
+
+fn spawn_exec(exec: &str, terminal: bool, name: &str) -> Result<(), String> {
+    use std::os::unix::process::CommandExt;
+    let mut argv = linux_apps::exec_argv(exec);
+    if terminal {
         argv.splice(0..0, ["x-terminal-emulator".to_owned(), "-e".to_owned()]);
     }
     if argv.is_empty() {
-        return Err(format!("Comando vazio em {}.", entry.name));
+        return Err(format!("Comando vazio em {name}."));
     }
     let program = argv.remove(0);
     let mut child = std::process::Command::new(&program)
@@ -1065,6 +1108,10 @@ fn perform(action: MenuAction, key: &str) {
             .and_then(|path| launch_desktop(&path)),
         MenuAction::TogglePin => toggle_pin(key).map(|_| ()),
         MenuAction::Close => close_item(key),
+        MenuAction::App(index) => find_item(key)
+            .and_then(|i| i.desktop_path)
+            .ok_or_else(|| "Aplicativo sem atalho .desktop.".to_owned())
+            .and_then(|path| launch_desktop_action(&path, index)),
     };
     if let Err(err) = result {
         crate::debug::record("custom_dock_menu_action", 0, Err(&err));
@@ -1074,11 +1121,12 @@ fn perform(action: MenuAction, key: &str) {
 /// Entrada do menu de contexto entregue ao frontend (renderizado em HTML dentro da
 /// própria janela da Dock: um `gtk::Menu` aberto por IPC, sem evento de gatilho,
 /// toma grab de ponteiro/teclado que pode não ser solto).
-fn action_name(action: MenuAction) -> &'static str {
+fn action_name(action: MenuAction) -> String {
     match action {
-        MenuAction::Launch => "launch",
-        MenuAction::TogglePin => "togglePin",
-        MenuAction::Close => "close",
+        MenuAction::Launch => "launch".to_owned(),
+        MenuAction::TogglePin => "togglePin".to_owned(),
+        MenuAction::Close => "close".to_owned(),
+        MenuAction::App(index) => format!("app:{index}"),
     }
 }
 
@@ -1087,7 +1135,18 @@ pub fn parse_action(name: &str) -> Option<MenuAction> {
         "launch" => Some(MenuAction::Launch),
         "togglePin" => Some(MenuAction::TogglePin),
         "close" => Some(MenuAction::Close),
-        _ => None,
+        _ => name
+            .strip_prefix("app:")
+            .and_then(|index| index.parse().ok())
+            .map(MenuAction::App),
+    }
+}
+
+/// Grupo visual da entrada: ações do app ficam separadas das da Dock.
+fn action_group(action: MenuAction) -> &'static str {
+    match action {
+        MenuAction::App(_) => "app",
+        _ => "dock",
     }
 }
 
@@ -1097,7 +1156,8 @@ pub fn context_menu_entries(key: &str) -> Result<Vec<super::DockMenuEntry>, Stri
         .into_iter()
         .map(|(label, action)| super::DockMenuEntry {
             label,
-            action: action_name(action).to_owned(),
+            action: action_name(action),
+            group: action_group(action).to_owned(),
         })
         .collect())
 }
@@ -1356,8 +1416,14 @@ mod tests {
 
     #[test]
     fn menu_actions_round_trip_and_reject_unknown() {
-        for action in [MenuAction::Launch, MenuAction::TogglePin, MenuAction::Close] {
-            assert_eq!(parse_action(action_name(action)), Some(action));
+        for action in [
+            MenuAction::Launch,
+            MenuAction::TogglePin,
+            MenuAction::Close,
+            MenuAction::App(0),
+            MenuAction::App(7),
+        ] {
+            assert_eq!(parse_action(&action_name(action)), Some(action));
         }
         assert_eq!(parse_action("rm -rf"), None);
         assert_eq!(InputMode::parse("expanded"), Some(InputMode::Expanded));
@@ -1481,6 +1547,30 @@ mod tests {
             context_menu_model(&unknown[0]),
             vec![("Fechar janela".to_owned(), MenuAction::Close)]
         );
+    }
+
+    #[test]
+    fn native_actions_come_first_without_repeating_new_window() {
+        let chrome = linux_apps::parse_desktop_file(
+            "/a/chrome.desktop",
+            "[Desktop Entry]\nType=Application\nName=Chrome\nExec=chrome %U\nStartupWMClass=chrome\n\
+             Actions=new-window;incognito;\n\
+             [Desktop Action new-window]\nName[pt_BR]=Nova janela\nName=New Window\nExec=chrome\n\
+             [Desktop Action incognito]\nName=Nova janela anônima\nExec=chrome --incognito\n",
+        )
+        .expect("entry");
+        let windows = vec![win(1, "chrome", "a", false, false)];
+        let running = items(&windows, std::slice::from_ref(&chrome), &[], &[]);
+        assert_eq!(
+            context_menu_model(&running[0]),
+            vec![
+                ("Nova janela anônima".to_owned(), MenuAction::App(1)),
+                ("Nova janela".to_owned(), MenuAction::Launch),
+                ("Fixar na Dock".to_owned(), MenuAction::TogglePin),
+                ("Fechar janela".to_owned(), MenuAction::Close),
+            ]
+        );
+        assert_eq!(parse_action("app:x"), None);
     }
 
     #[test]

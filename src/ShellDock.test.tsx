@@ -102,6 +102,37 @@ describe("ShellDock", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
   });
 
+  it("ações nativas do app ficam numa seção separada e o menu congela a ampliação", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_dock_snapshot") return Promise.resolve(SNAPSHOT) as never;
+      if (command === "get_shell_dock_icons") return Promise.resolve({}) as never;
+      if (command === "shell_dock_context_menu") {
+        return Promise.resolve([
+          { label: "Nova janela anônima", action: "app:1", group: "app" },
+          { label: "Nova janela", action: "launch", group: "dock" },
+          { label: "Fechar janela", action: "close", group: "dock" },
+        ]) as never;
+      }
+      return Promise.resolve(undefined) as never;
+    });
+    const { container } = render(<ShellDock />);
+    fireEvent.contextMenu(await screen.findByRole("button", { name: "Dolphin" }));
+    const native = await screen.findByRole("menuitem", { name: "Nova janela anônima" });
+    expect(container.querySelectorAll(".shell-dock-menu-separator")).toHaveLength(1);
+    expect(container.querySelector(".shell-dock")).toHaveClass("has-menu");
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith(
+        "shell_dock_set_layout",
+        expect.objectContaining({ menuOpen: true, height: 129 + 3 * 32 + 9 + 2 * 6 + 6 }),
+      );
+    });
+    fireEvent.click(native);
+    expect(invoke).toHaveBeenCalledWith("shell_dock_menu_action", {
+      key: "/usr/share/applications/org.kde.dolphin.desktop",
+      action: "app:1",
+    });
+  });
+
   it("clique ativa o app e botão direito pede o menu de contexto", async () => {
     render(<ShellDock />);
     const dolphin = await screen.findByRole("button", { name: "Dolphin" });

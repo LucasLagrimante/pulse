@@ -22,11 +22,13 @@ pub mod icons;
 #[cfg(target_os = "linux")]
 pub mod linux_apps;
 #[cfg(target_os = "linux")]
+pub mod linux_controls;
+#[cfg(target_os = "linux")]
 pub mod linux_dock;
 #[cfg(target_os = "linux")]
-pub mod linux_panel;
-#[cfg(target_os = "linux")]
 pub mod linux_menu;
+#[cfg(target_os = "linux")]
+pub mod linux_panel;
 #[cfg(target_os = "linux")]
 pub mod linux_topbar;
 #[cfg(target_os = "linux")]
@@ -75,6 +77,8 @@ pub struct DockStatus {
 pub struct DockMenuEntry {
     pub label: String,
     pub action: String,
+    /// `app` (ações nativas do `.desktop`) ou `dock` (abrir, fixar, fechar).
+    pub group: String,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -343,7 +347,7 @@ pub fn toggle_shell_popup_at(
 /// Modos aceitos pelo popup do Shell (`TrayFlyout` ouve `pulse://flyout-mode`).
 #[cfg(any(windows, target_os = "linux"))]
 pub fn popup_mode(raw: &str) -> Option<&'static str> {
-    const MODES: [&str; 9] = [
+    const MODES: [&str; 10] = [
         "full",
         "audio",
         "quotas",
@@ -353,6 +357,7 @@ pub fn popup_mode(raw: &str) -> Option<&'static str> {
         "ram",
         "gpu",
         "network",
+        "brightness",
     ];
     MODES.iter().copied().find(|mode| *mode == raw)
 }
@@ -842,56 +847,225 @@ pub fn raise_own_window(title: &str) {
     }
 }
 
-/// Menu do botão Pulse da barra (clique direito): abrir, Arquivos e fechar.
+/// Itens do menu do botão Pulse no Linux, na mesma ordem do menu Win32
+/// (`topbar.rs::open_pulse_menu`). `0` é separador.
+#[cfg(target_os = "linux")]
+pub mod brand_menu {
+    pub const OPEN_PULSE: i32 = 1;
+    pub const OPEN_PERF: i32 = 2;
+    pub const OPEN_FILES: i32 = 3;
+    pub const OPEN_STORAGE: i32 = 4;
+    pub const OPEN_QUOTAS: i32 = 5;
+    pub const OPEN_BETA: i32 = 6;
+    pub const LOCK: i32 = 10;
+    pub const SLEEP: i32 = 11;
+    pub const RESTART: i32 = 12;
+    pub const SHUTDOWN: i32 = 13;
+    pub const LOGOUT: i32 = 14;
+    pub const RESTORE_PANEL: i32 = 20;
+    pub const EXIT: i32 = 21;
+
+    pub fn model(restore_label: &str) -> Vec<(i32, String)> {
+        [
+            (OPEN_PULSE, "Abrir Pulse"),
+            (OPEN_PERF, "Desempenho"),
+            (OPEN_FILES, "Arquivos"),
+            (OPEN_STORAGE, "Armazenamento"),
+            (OPEN_QUOTAS, "Assinaturas de IA"),
+            (OPEN_BETA, "Recursos Beta"),
+            (0, ""),
+            (LOCK, "Bloquear tela"),
+            (SLEEP, "Suspender"),
+            (RESTART, "Reiniciar…"),
+            (SHUTDOWN, "Desligar…"),
+            (LOGOUT, "Encerrar sessão…"),
+            (0, ""),
+            (RESTORE_PANEL, restore_label),
+            (EXIT, "Sair do Pulse"),
+        ]
+        .into_iter()
+        .map(|(id, label)| (id, label.to_owned()))
+        .collect()
+    }
+}
+
+/// Desliga o Pulse Shell e devolve o painel nativo (mesmo caminho do botão da
+/// tela Recursos Beta). Roda fora do thread do GTK: `shutdown` fecha a barra.
+#[cfg(target_os = "linux")]
+fn restore_native_panel_from_shell() {
+    std::thread::spawn(|| {
+        shutdown();
+        match crate::beta_features::disable_custom_dock_flag() {
+            Ok(updated) => notify_config_changed(&updated),
+            Err(err) => crate::debug::record("custom_dock_restore_taskbar", 0, Err(&err)),
+        }
+        crate::debug::record("custom_dock_restore_taskbar", 0, Ok(()));
+    });
+}
+
+#[cfg(target_os = "linux")]
+fn run_power_action(action: linux_controls::PowerAction) {
+    std::thread::spawn(move || {
+        let result = linux_controls::power(action);
+        crate::debug::record(
+            "custom_dock_power_action",
+            0,
+            result.as_ref().map(|_| ()).map_err(String::as_str),
+        );
+    });
+}
+
+/// Menu do botão Pulse da barra (clique direito): mesmas opções do Windows.
 #[tauri::command]
 pub async fn shell_brand_menu(anchor_x: f64) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
+        use linux_controls::PowerAction;
         use linux_tray::MenuEntry;
-        let entry = |id: i32, label: &str| MenuEntry {
-            id,
-            label: label.to_owned(),
-            enabled: true,
-            separator: false,
-            check: None,
-            children: Vec::new(),
-        };
-        let separator = MenuEntry {
-            separator: true,
-            ..entry(0, "")
-        };
+        let entries = brand_menu::model(linux_controls::native_panel_label())
+            .into_iter()
+            .map(|(id, label)| MenuEntry {
+                id,
+                separator: id == 0,
+                label,
+                enabled: true,
+                check: None,
+                children: Vec::new(),
+            })
+            .collect();
         let app = clone_app_handle().ok_or_else(|| "App indisponível.".to_owned())?;
-        let handle = app.clone();
-        linux_menu::popup(
-            &app,
-            vec![
-                entry(1, "Abrir o Pulse"),
-                entry(2, "Abrir Pulse Arquivos"),
-                separator,
-                entry(3, "Fechar o Pulse"),
-            ],
-            anchor_x,
-            move |id| match id {
-                1 => {
-                    let _ = crate::tray::show_main_window(handle.clone());
-                }
-                2 => {
-                    let _ = crate::tray::show_files_window_sync(handle.clone(), None);
-                }
-                3 => {
-                    crate::launcher::shutdown();
-                    shutdown();
-                    handle.exit(0);
-                }
-                _ => {}
-            },
-        );
+        linux_menu::popup(&app, entries, anchor_x, move |id| match id {
+            brand_menu::OPEN_PULSE => open_main_window(),
+            brand_menu::OPEN_PERF => open_main_module("Desempenho"),
+            brand_menu::OPEN_FILES => open_standalone_files_window(),
+            brand_menu::OPEN_STORAGE => open_main_module("Armazenamento"),
+            brand_menu::OPEN_QUOTAS => open_main_module("Assinaturas"),
+            brand_menu::OPEN_BETA => open_beta_settings_in_main(),
+            brand_menu::LOCK => run_power_action(PowerAction::Lock),
+            brand_menu::SLEEP => run_power_action(PowerAction::Suspend),
+            brand_menu::RESTART => run_power_action(PowerAction::Restart),
+            brand_menu::SHUTDOWN => run_power_action(PowerAction::Shutdown),
+            brand_menu::LOGOUT => run_power_action(PowerAction::Logout),
+            brand_menu::RESTORE_PANEL => restore_native_panel_from_shell(),
+            brand_menu::EXIT => exit_pulse_from_shell(),
+            _ => {}
+        });
         Ok(())
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = anchor_x;
         Err("O menu do botão Pulse existe só no Linux.".to_owned())
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub type ShellNetworkStatus = linux_controls::NetworkStatus;
+
+#[cfg(not(target_os = "linux"))]
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShellNetworkStatus {
+    pub available: bool,
+}
+
+#[cfg(not(target_os = "linux"))]
+const LINUX_ONLY: &str = "Disponível só na Barra Superior do Linux.";
+
+/// Conexões ativas e redes Wi-Fi para o popup de rede da Barra Superior.
+#[tauri::command]
+pub async fn get_shell_network_status(rescan: Option<bool>) -> ShellNetworkStatus {
+    #[cfg(target_os = "linux")]
+    {
+        let rescan = rescan.unwrap_or(false);
+        tauri::async_runtime::spawn_blocking(move || linux_controls::network_status(rescan))
+            .await
+            .unwrap_or_default()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = rescan;
+        ShellNetworkStatus::default()
+    }
+}
+
+#[tauri::command]
+pub async fn shell_network_connect(ssid: String) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let result =
+            tauri::async_runtime::spawn_blocking(move || linux_controls::connect_wifi(&ssid))
+                .await
+                .map_err(|e| e.to_string())?;
+        crate::debug::record(
+            "custom_dock_network_connect",
+            0,
+            result.as_ref().map(|_| ()).map_err(String::as_str),
+        );
+        result
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = ssid;
+        Err(LINUX_ONLY.to_owned())
+    }
+}
+
+#[tauri::command]
+pub async fn shell_network_set_wifi(enabled: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(move || linux_controls::set_wifi_enabled(enabled))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = enabled;
+        Err(LINUX_ONLY.to_owned())
+    }
+}
+
+#[tauri::command]
+pub fn shell_open_network_settings() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        hide_shell_popup();
+        linux_controls::open_network_settings()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        Err(LINUX_ONLY.to_owned())
+    }
+}
+
+/// Brilho atual da tela interna ligada; `None` sem backlight ajustável.
+#[tauri::command]
+pub fn get_shell_brightness() -> Option<f64> {
+    #[cfg(target_os = "linux")]
+    {
+        linux_controls::find_backlight()
+            .and_then(|b| linux_controls::brightness_percent(b.current, b.max))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        None
+    }
+}
+
+/// Ajusta o brilho da tela interna; devolve o percentual efetivamente aplicado.
+#[tauri::command]
+pub async fn shell_set_brightness(percent: f64) -> Result<f64, String> {
+    #[cfg(target_os = "linux")]
+    {
+        tauri::async_runtime::spawn_blocking(move || linux_controls::set_brightness(percent))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = percent;
+        Err(LINUX_ONLY.to_owned())
     }
 }
 
