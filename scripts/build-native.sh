@@ -154,7 +154,7 @@ echo "==> 3/5  build Rust + instalador NSIS (Windows, via wrapper .bat)"
 cat > "$STAGING/run-build.bat" <<BATEOF
 @echo off
 setlocal
-taskkill /IM pulse-windows.exe /F >nul 2>&1
+node "$STAGING_WIN\scripts\kill-running-app.mjs" >nul 2>&1
 set "CARGO_TARGET_DIR=$TARGET_DIR_WIN"
 rem PATH herdado do WSL pode vir sem .cargo\bin (ambiente da sessão WSL defasado)
 if exist "%USERPROFILE%\.cargo\bin\cargo.exe" set "PATH=%USERPROFILE%\.cargo\bin;%PATH%"

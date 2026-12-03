@@ -12,6 +12,12 @@
 
 !macro PULSE_KILL_HIDDEN IMAGE
   Push $0
+  ; Encerra primeiro os processos sem `--dock-watchdog`, preservando o sentinela
+  ; do Pulse Shell para que ele restaure a barra de tarefas nativa e a WorkArea
+  ; ao detectar a saída do processo principal. Só depois o taskkill /F limpa
+  ; eventuais sobras.
+  nsExec::Exec `"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$$p = @(Get-CimInstance Win32_Process -Filter ('Name=' + [char]39 + '${IMAGE}' + [char]39) -ErrorAction SilentlyContinue); if ($$p.Count -gt 0) { $$w = @($$p | Where-Object { $$_.CommandLine -like '*--dock-watchdog*' }); $$o = @($$p | Where-Object { $$_.CommandLine -notlike '*--dock-watchdog*' }); foreach ($$x in $$o) { Stop-Process -Id $$x.ProcessId -Force -ErrorAction SilentlyContinue }; if ($$w.Count -gt 0) { $$ids = @($$w | ForEach-Object { $$_.ProcessId }); for ($$i = 0; $$i -lt 30; $$i++) { Start-Sleep -Milliseconds 100; if (@(Get-Process -Id $$ids -ErrorAction SilentlyContinue).Count -eq 0) { break } } } }"`
+  Pop $0 ; código de saída do PowerShell (ignorado)
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM ${IMAGE} /T'
   Pop $0 ; código de saída do taskkill (ignorado)
   Pop $0 ; restaura $0
