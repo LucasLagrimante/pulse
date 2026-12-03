@@ -1,6 +1,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PulseMark } from "../Identity";
+import { usePlatform } from "../platform";
 import {
   ASSISTANT_STATE_EVENT,
   assistantApi,
@@ -130,6 +131,7 @@ export function AssistantOverlay() {
   const previousPhase = useRef<OverlayState["phase"]>("idle");
   // "Ver completa": a resposta inteira, sem o corte de parágrafos.
   const [expanded, setExpanded] = useState(false);
+  const { os } = usePlatform();
 
   useEffect(() => {
     let disposed = false;
@@ -178,6 +180,10 @@ export function AssistantOverlay() {
   }, [state.fullDisplay]);
 
   const card = overlayShowsCard(state);
+  // A pílula depende do recorte da janela que só o Windows faz (SetWindowRgn).
+  // Fora dele o estado curto é um cartão compacto, com o mesmo cabeçalho,
+  // largura e fundo do cartão completo.
+  const compact = !card && os !== "windows";
   const canExpand = state.phase === "answer" && state.fullDisplay.length > state.display.length;
 
   useLayoutEffect(() => {
@@ -185,12 +191,13 @@ export function AssistantOverlay() {
     if (!root || state.phase === "idle") return;
     let frame = 0;
     const report = () => {
-      const width = card ? CARD_WIDTH : PILL_WIDTH;
-      const height = card ? Math.ceil(root.scrollHeight) : PILL_HEIGHT;
+      const pill = !card && !compact;
+      const width = pill ? PILL_WIDTH : CARD_WIDTH;
+      const height = pill ? PILL_HEIGHT : Math.ceil(root.scrollHeight);
       const key = `${width}x${height}`;
       if (key === lastSize.current) return;
       lastSize.current = key;
-      void assistantApi.overlayResize(width, height, !card).catch(() => undefined);
+      void assistantApi.overlayResize(width, height, pill).catch(() => undefined);
     };
     // Dois quadros: garante que o WebView pintou o estado novo antes de a
     // janela aparecer ou mudar de tamanho.
@@ -204,10 +211,49 @@ export function AssistantOverlay() {
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [card, state.phase, appearance]);
+  }, [card, compact, state.phase, appearance]);
 
   if (state.phase === "idle") {
     return <div ref={rootRef} className="assistant-overlay-idle" aria-hidden="true" />;
+  }
+
+  if (compact) {
+    return (
+      <div
+        key={appearance}
+        ref={rootRef}
+        className={`assistant-card is-compact is-${state.phase}`}
+        role="status"
+        aria-live="polite"
+        aria-label={`Pulse Assistente: ${PHASE_LABEL[state.phase]}`}
+      >
+        <header className="assistant-card-head">
+          <Orb phase={state.phase} level={level} small />
+          <div className="assistant-card-title assistant-compact-text">
+            <strong>
+              {PHASE_LABEL[state.phase]}
+              <span className="assistant-dots" aria-hidden="true">
+                <i />
+                <i />
+                <i />
+              </span>
+            </strong>
+            {state.phase === "listening" && state.transcript ? (
+              <span className="assistant-pill-live" title={state.transcript}>
+                {liveTail(state.transcript)}
+              </span>
+            ) : (
+              <span>{subtitle(state)}</span>
+            )}
+          </div>
+          <span className={`assistant-wave is-${state.phase}`} aria-hidden="true">
+            {bars.map((b, i) => (
+              <i key={i} style={{ "--bar": Math.max(0.12, b).toFixed(3), "--i": i } as CSSProperties} />
+            ))}
+          </span>
+        </header>
+      </div>
+    );
   }
 
   if (!card) {

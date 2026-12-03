@@ -19,6 +19,7 @@ import {
   type OverlayState,
 } from "./assistantApi";
 import { ModelPicker, OpenRouterKeyField, PrivacySettings, WebSearchSettings } from "./ModelPrivacyPanel";
+import { MemoryPanel } from "./MemoryPanel";
 import { UsagePanel } from "./UsagePanel";
 import { VaultPanel } from "./VaultPanel";
 import {
@@ -835,6 +836,7 @@ export function AssistantHub({
               <PrivacySettings status={status} busy={busy} onSave={patch => void save(patch)} />
               <WebSearchSettings status={status} busy={busy} onSave={patch => void save(patch)} onRefresh={() => void refresh()} />
             </details>
+            <MemoryPanel config={config} busy={busy} onSave={patch => void save(patch)} />
             <AssistantHistory />
             <details className="assistant-settings-item">
               <summary>Custos e orçamento</summary>

@@ -5,14 +5,18 @@ import {
   BatteryCharging,
   BatteryMedium,
   Cpu,
+  EthernetPort,
   Folder,
   Gpu,
   MemoryStick,
   Mouse,
   Sparkles,
+  Sun,
   Volume1,
   Volume2,
   VolumeX,
+  Wifi,
+  WifiOff,
   type LucideIcon,
 } from "lucide-react";
 import { type MouseEvent, type WheelEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -23,6 +27,8 @@ import {
   formatPercent,
   formatRateCompact,
   formatShellClock,
+  netKindLabel,
+  nextBrightnessLevel,
   nextVolumeLevel,
   opensPerformanceOnDoubleClick,
   parseShellTopbarSnapshot,
@@ -151,14 +157,23 @@ function chipsForWidget(id: TopBarWidgetId, snapshot: ShellTopbarSnapshot, clock
         text: formatPercent(snapshot.gpuPercent),
         title: snapshot.gpuPercent == null ? "GPU: o driver não expõe uso no Linux" : "GPU — duplo clique: Desempenho",
       }];
-    case "network":
+    case "network": {
+      const Icon =
+        snapshot.netKind === "wifi"
+          ? Wifi
+          : snapshot.netKind === "ethernet"
+            ? EthernetPort
+            : snapshot.netKind === "offline"
+              ? WifiOff
+              : ArrowDownUp;
       return [{
         key: id,
         widget: id,
-        Icon: ArrowDownUp,
+        Icon,
         text: `↓${formatRateCompact(snapshot.netRxBps)} ↑${formatRateCompact(snapshot.netTxBps)}`,
-        title: "Rede (download / upload por segundo)",
+        title: `${netKindLabel(snapshot.netKind, snapshot.netInterface)} — clique: conexões e Wi-Fi; duplo clique: Desempenho`,
       }];
+    }
     case "peripherals":
       if (!snapshot.peripheralEnabled) return [];
       return snapshot.peripherals.map((dev, index) => ({
@@ -263,6 +278,28 @@ export function ShellTopBar() {
       .catch(ignore);
   };
 
+  const brightness = snapshot?.brightnessPercent ?? null;
+
+  const openBrightness = (target: HTMLElement) => {
+    const rect = target.getBoundingClientRect();
+    void invoke("shell_topbar_toggle_popup", { mode: "brightness", anchorX: rect.left + rect.width / 2 }).catch(ignore);
+  };
+
+  const handleBrightnessWheel = (event: WheelEvent<HTMLButtonElement>) => {
+    const next = nextBrightnessLevel(brightness, event.deltaY);
+    if (next == null) return;
+    void invoke("shell_set_brightness", { percent: next }).then(() => refresh()).catch(ignore);
+  };
+
+  // O GTK abre o menu no "soltar" do botão direito: aberto no "apertar"
+  // (evento `contextmenu`), o próprio soltar o fechava na mesma hora.
+  const openBrandMenu = (event: MouseEvent<HTMLButtonElement>) => {
+    if (event.button !== 2) return;
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    void invoke("shell_brand_menu", { anchorX: rect.left }).catch(ignore);
+  };
+
   const widgets = snapshot ? visibleTopBarWidgets(snapshot.widgets, platform.os) : [];
   // A bandeja vem de outro comando: o marcador "tray" guarda a posição configurada.
   const chipsFor = (ids: readonly TopBarWidgetId[]) =>
@@ -300,11 +337,8 @@ export function ShellTopBar() {
           title="Abrir o Pulse"
           aria-label="Abrir o Pulse"
           onClick={() => void invoke("show_main_window").catch(ignore)}
-          onContextMenu={event => {
-            event.preventDefault();
-            const rect = event.currentTarget.getBoundingClientRect();
-            void invoke("shell_brand_menu", { anchorX: rect.left }).catch(ignore);
-          }}
+          onMouseUp={openBrandMenu}
+          onContextMenu={event => event.preventDefault()}
         >
           <PulseMark />
           <strong>Pulse</strong>
@@ -330,8 +364,10 @@ export function ShellTopBar() {
               title={item.title}
               data-widget="tray"
               onClick={event => clickTray(item, event)}
-              onAuxClick={event => clickTray(item, event)}
-              onContextMenu={event => clickTray(item, event)}
+              onMouseUp={event => {
+                if (event.button !== 0) clickTray(item, event);
+              }}
+              onContextMenu={event => event.preventDefault()}
             >
               {item.icon ? (
                 <img src={item.icon} alt="" width={16} height={16} draggable={false} />
@@ -344,6 +380,19 @@ export function ShellTopBar() {
             </button>
           ))}
         {chipsAfterTray.map(renderChip)}
+        {brightness != null && (
+          <button
+            type="button"
+            className="shell-topbar-item shell-topbar-chip"
+            title="Brilho da tela — clique: ajustar; roda: ±5%"
+            data-widget="brightness"
+            onClick={event => openBrightness(event.currentTarget)}
+            onWheel={handleBrightnessWheel}
+          >
+            <Sun size={14} aria-hidden="true" />
+            <span>{formatPercent(brightness)}</span>
+          </button>
+        )}
         {battery && (
           <span className="shell-topbar-item shell-topbar-chip" title={`Bateria: ${battery.percent}%${battery.charging ? " (carregando)" : ""}`}>
             {battery.charging ? <BatteryCharging size={14} aria-hidden="true" /> : <BatteryMedium size={14} aria-hidden="true" />}

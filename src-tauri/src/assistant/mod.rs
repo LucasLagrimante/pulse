@@ -14,6 +14,7 @@ pub mod host;
 pub mod hotkey;
 pub mod intent;
 pub mod llm;
+pub mod memory;
 pub mod models;
 pub mod openrouter_models;
 pub mod overlay;
@@ -529,6 +530,104 @@ pub fn assistant_history() -> Vec<session::LogEntry> {
 #[tauri::command]
 pub fn assistant_clear_history() {
     session::clear_history();
+}
+
+/// Um arquivo da memória como o Hub mostra: itens, uso e teto.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryFileView {
+    pub items: Vec<memory::MemoryItem>,
+    pub used: usize,
+    pub limit: usize,
+    pub path: String,
+}
+
+/// Alma e memória, última curadoria e quantas trocas desta execução ainda
+/// não passaram por ela.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemoryView {
+    pub soul: MemoryFileView,
+    pub memory: MemoryFileView,
+    pub last_curation_ms: Option<i64>,
+    pub pending_conversations: usize,
+    pub curating: bool,
+}
+
+fn memory_view() -> MemoryView {
+    let store = memory::load();
+    let file = |kind: memory::Kind| MemoryFileView {
+        items: store.items(kind).clone(),
+        used: store.used(kind),
+        limit: kind.limit(),
+        path: memory::file_path(kind).to_string_lossy().into_owned(),
+    };
+    MemoryView {
+        soul: file(memory::Kind::Soul),
+        memory: file(memory::Kind::Memory),
+        last_curation_ms: store.last_curation_ms,
+        pending_conversations: session::pending_curation(),
+        curating: session::curating(),
+    }
+}
+
+fn memory_kind(kind: &str) -> Result<memory::Kind, String> {
+    memory::Kind::parse(kind).ok_or_else(|| "Arquivo de memória desconhecido.".to_owned())
+}
+
+#[tauri::command]
+pub fn assistant_memory_get() -> MemoryView {
+    memory_view()
+}
+
+#[tauri::command]
+pub fn assistant_memory_add(kind: String, text: String) -> Result<MemoryView, String> {
+    memory::add(memory_kind(&kind)?, &text, memory::SOURCE_MANUAL)?;
+    Ok(memory_view())
+}
+
+#[tauri::command]
+pub fn assistant_memory_update(id: String, text: String) -> Result<MemoryView, String> {
+    memory::update(&id, &text)?;
+    Ok(memory_view())
+}
+
+#[tauri::command]
+pub fn assistant_memory_delete(id: String) -> Result<MemoryView, String> {
+    memory::delete(&id)?;
+    Ok(memory_view())
+}
+
+/// Apaga um arquivo (`alma`/`memoria`) ou os dois (`kind` ausente).
+#[tauri::command]
+pub fn assistant_memory_clear(kind: Option<String>) -> Result<MemoryView, String> {
+    let kind = kind.as_deref().map(memory_kind).transpose()?;
+    memory::clear(kind)?;
+    Ok(memory_view())
+}
+
+/// Botão "Aprender com as conversas": roda a curadoria agora.
+#[tauri::command]
+pub async fn assistant_memory_curate() -> Result<memory::CurationReport, String> {
+    let started = std::time::Instant::now();
+    let result = tauri::async_runtime::spawn_blocking(session::curate_memory)
+        .await
+        .map_err(|e| e.to_string())?;
+    match &result {
+        Ok(_) => crate::debug::record(
+            "assistant_memory_curate",
+            started.elapsed().as_millis(),
+            Ok(()),
+        ),
+        Err(e) => crate::debug::record_failure(
+            "assistant_memory_curate",
+            started.elapsed().as_millis(),
+            crate::debug::Failure::new("Curadoria da memória falhou")
+                .stage("manual")
+                .detail(e.clone()),
+        ),
+    }
+    result
 }
 
 /// Esquece a conversa em andamento (botão "Nova conversa").

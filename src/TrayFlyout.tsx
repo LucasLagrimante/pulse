@@ -20,7 +20,7 @@ import {
   type ProviderUsage,
 } from "./subscriptionHelpers";
 import { ProviderIcon } from "./ProviderIcon";
-import { currentPlatformCopy, usePlatformCopy } from "./platform";
+import { currentPlatformCopy, usePlatform, usePlatformCopy } from "./platform";
 import type { PeripheralBatterySnapshot, PeripheralKind } from "./PeripheralBattery";
 import type { BetaFeaturesConfig } from "./betaFeatures";
 import { useNeumorphicTheme } from "./appHooks";
@@ -53,6 +53,7 @@ import { MiniUsageBar, MiniCapacityBar, SparklineChart } from "./Charts";
 import { type HardwareTelemetrySnapshot, DEFAULT_TRAY_METRICS, type TelemetryPreferences, DEFAULT_TELEMETRY_PREFERENCES, isDefaultTraySelection, sanitizeTelemetryPreferences, formatTelemetryNumber, telemetryMetricColor, MAX_TRAY_METRICS, buildUnifiedMetrics } from "./telemetry";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { type ResourceKind, ResourceProcessPanel } from "./ResourceProcessPanel";
+import { ShellBrightnessPanel, ShellNetworkPanel } from "./ShellSystemPanels";
 import { type NavigationItem } from "./appShared";
 
 const PeripheralBattery = lazy(() => import("./PeripheralBattery").then(module => ({ default: module.PeripheralBattery })));
@@ -80,6 +81,8 @@ export function TrayFlyout({
 }) {
   const [theme, toggleTheme] = useNeumorphicTheme();
   const pc = usePlatformCopy();
+  // Rede/Wi-Fi pelo NetworkManager só existe na Barra Superior do Linux.
+  const isLinuxShell = usePlatform().os === "linux";
   const [overview, setOverview] = useState<SystemOverview>();
   const [processToClose, setProcessToClose] = useState<TopProcess | null>(null);
   const [terminatingId, setTerminatingId] = useState<number | null>(null);
@@ -162,7 +165,7 @@ export function TrayFlyout({
   }, []);
   const [peripheralBatteryEnabled, setPeripheralBatteryEnabled] = useState(false);
   const [customDockEnabled, setCustomDockEnabled] = useState(false);
-  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "quotas" | "clock" | "peripherals" | ResourceKind>("full");
+  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "quotas" | "clock" | "peripherals" | "brightness" | ResourceKind>("full");
   const [resourceRefreshToken, setResourceRefreshToken] = useState(0);
   const [peripheralSnapshot, setPeripheralSnapshot] = useState<PeripheralBatterySnapshot | null>(null);
   const flyoutContainerRef = useRef<HTMLElement | null>(null);
@@ -211,6 +214,7 @@ export function TrayFlyout({
         mode === "ram" ||
         mode === "gpu" ||
         mode === "network" ||
+        mode === "brightness" ||
         mode === "full"
       ) {
         setFlyoutMode(mode);
@@ -1063,8 +1067,10 @@ export function TrayFlyout({
                 : flyoutMode === "gpu"
                   ? "GPU · APLICATIVOS"
                   : flyoutMode === "network"
-                    ? "REDE · APLICATIVOS"
-                    : "PAINEL RÁPIDO";
+                    ? "REDE · CONEXÕES E APLICATIVOS"
+                    : flyoutMode === "brightness"
+                      ? "BRILHO DA TELA"
+                      : "PAINEL RÁPIDO";
 
   const showMetricsSection = flyoutMode === "full" && !customDockEnabled;
   const showAudioSection = flyoutMode === "full" || flyoutMode === "audio";
@@ -1155,6 +1161,10 @@ export function TrayFlyout({
             <ShellClockPopup />
           </Suspense>
         )}
+
+        {flyoutMode === "network" && isLinuxShell && <ShellNetworkPanel isForeground={isForeground} />}
+
+        {flyoutMode === "brightness" && <ShellBrightnessPanel isForeground={isForeground} />}
 
         {isResourcePanel && (
           <ResourceProcessPanel
@@ -1937,7 +1947,7 @@ export function TrayFlyout({
         </section>
         )}
 
-        {!isResourcePanel && (
+        {!isResourcePanel && flyoutMode !== "brightness" && (
           <footer className="flyout-actions">
             <button
               aria-label="Abrir interface completa"

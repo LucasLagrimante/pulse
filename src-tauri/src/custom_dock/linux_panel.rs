@@ -19,9 +19,19 @@
 //! 4. ao iniciar com o Pulse Shell desligado, um estado pendente é restaurado.
 //!
 //! Fora do KDE (GNOME, Xfce…) nada é tocado.
+//!
+//! Popups de notificação: o padrão do Plasma (`PopupPosition` ausente ou
+//! `CloseToWidget`) ancora o popup no ícone de notificações da bandeja, que fica
+//! dentro do painel encolhido (10×10 no canto). O popup nasce colado nesse ponto
+//! e é cortado pela borda da tela. Enquanto o painel está encolhido, fixamos
+//! `PopupPosition=BottomRight` em `plasmanotifyrc` e avisamos o Plasma pelo sinal
+//! `org.kde.kconfig.notify.ConfigChanged` (ele recarrega na hora). O valor
+//! original vai no mesmo arquivo de estado e volta junto com o painel. Se o
+//! usuário já escolheu um canto fixo, nada é alterado.
 
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     path::PathBuf,
     process::{Child, Command, Stdio},
     sync::Mutex,
@@ -35,6 +45,9 @@ const SHRUNK_MAX: u32 = 16;
 /// Comprimento pedido ao encolher: o painel vira um ponto no canto, em vez de
 /// uma faixa de 10 px que fica à mostra quando a Dock some (auto-ocultar).
 const SHRUNK_LENGTH: u32 = 10;
+/// Espessura padrão de painel do Plasma 5/6, usada só no reparo de um painel que
+/// ficou encolhido sem o estado original salvo.
+const DEFAULT_THICKNESS: u32 = 44;
 const DBUS_TIMEOUT: Duration = Duration::from_secs(4);
 const STATE_FILE: &str = "plasma-panel-state.json";
 
@@ -63,6 +76,69 @@ struct SavedState {
     version: u32,
     pid: u32,
     panels: Vec<PanelState>,
+    /// `PopupPosition` original das notificações: `None` = não alterado pelo
+    /// Pulse; `Some("")` = chave ausente (padrão do Plasma); `Some(v)` = valor.
+    #[serde(default)]
+    popup_position: Option<String>,
+}
+
+const NOTIFY_RC: &str = "plasmanotifyrc";
+const NOTIFY_GROUP: &str = "Notifications";
+const NOTIFY_KEY: &str = "PopupPosition";
+/// Posição fixa enquanto o painel está encolhido (mesmo canto do Windows).
+const POPUP_WHILE_HIDDEN: &str = "BottomRight";
+
+/// Decide o que guardar do `PopupPosition` atual. `None` quando o usuário já
+/// escolheu um canto fixo (não há o que corrigir) ou o valor é inesperado.
+pub fn popup_original_to_save(current: &str) -> Option<String> {
+    let value = current.trim();
+    if value.is_empty() || value == "CloseToWidget" {
+        Some(value.to_owned())
+    } else {
+        None
+    }
+}
+
+/// Aspas simples para `sh`.
+fn sh_quote(value: &str) -> String {
+    format!("'{}'", value.replace('\'', "'\\''"))
+}
+
+/// Argumentos do `kwriteconfig` que gravam `value` (`""` apaga a chave).
+pub fn build_popup_write_args(value: &str) -> Vec<String> {
+    let mut args = vec![
+        "--file".to_owned(),
+        NOTIFY_RC.to_owned(),
+        "--group".to_owned(),
+        NOTIFY_GROUP.to_owned(),
+        "--key".to_owned(),
+        NOTIFY_KEY.to_owned(),
+    ];
+    if value.is_empty() {
+        args.push("--delete".to_owned());
+    } else {
+        args.push(value.to_owned());
+    }
+    args
+}
+
+/// Trecho `sh` que o guarda roda para devolver o `PopupPosition` original
+/// (vazio quando não há o que restaurar). Valor fora do formato nunca entra.
+pub fn build_popup_restore_shell(write_tool: Option<&str>, original: Option<&str>) -> String {
+    let (Some(tool), Some(value)) = (write_tool, original) else {
+        return String::new();
+    };
+    if !value.is_empty() && !is_valid_hiding(value) {
+        return String::new();
+    }
+    let write = std::iter::once(sh_quote(tool))
+        .chain(build_popup_write_args(value).iter().map(|a| sh_quote(a)))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "{write}; command -v gdbus >/dev/null && gdbus emit --session --object-path /{NOTIFY_RC} \
+--signal org.kde.kconfig.notify.ConfigChanged \"{{'{NOTIFY_GROUP}': [b'{NOTIFY_KEY}']}}\""
+    )
 }
 
 // ---------------------------------------------------------------------------
@@ -95,15 +171,54 @@ pub fn build_hide_script() -> String {
     )
 }
 
+/// Painel no formato que o próprio Pulse deixa ao encolher (ponto de ~10 px).
+pub fn looks_shrunk(p: &PanelState) -> bool {
+    p.height > 0
+        && p.height <= SHRUNK_MAX
+        && p.max_length > 0
+        && p.max_length <= SHRUNK_LENGTH
+        && p.min_length <= SHRUNK_LENGTH
+}
+
+/// Estado salvo sem as medidas que são do painel encolhido: um "original" assim
+/// (capturado com o painel já encolhido) nunca é reaplicado.
+pub fn sanitize_saved(states: &[PanelState]) -> Vec<PanelState> {
+    states
+        .iter()
+        .map(|s| {
+            if looks_shrunk(s) {
+                PanelState {
+                    height: 0,
+                    min_length: 0,
+                    max_length: 0,
+                    ..s.clone()
+                }
+            } else {
+                s.clone()
+            }
+        })
+        .collect()
+}
+
+/// Reparo sem estado salvo: painel encolhido volta à espessura padrão e ao
+/// comprimento da tela (largura em cima/embaixo, altura nas laterais).
+pub fn build_repair_script() -> String {
+    format!(
+        "var __a=panels();for(var __j=0;__j<__a.length;__j++){{var __p=__a[__j];if(__p.height>0&&__p.height<={SHRUNK_MAX}&&__p.maximumLength>0&&__p.maximumLength<={SHRUNK_LENGTH}&&__p.minimumLength<={SHRUNK_LENGTH}){{var __g=screenGeometry(__p.screen);var __v=(__p.location==\"left\"||__p.location==\"right\");var __l=Math.round(__v?__g.height:__g.width);if(__l>{SHRUNK_LENGTH}){{__p.height={DEFAULT_THICKNESS};__p.maximumLength=__l;__p.minimumLength=__l;}}}}}}{REPORT_JS}"
+    )
+}
+
 /// Devolve cada painel ao `hiding` salvo (por id) e relata o resultado.
 pub fn build_restore_script(states: &[PanelState]) -> String {
     let map = states
         .iter()
         .filter(|s| is_valid_hiding(&s.hiding))
-        .map(|s| format!(
+        .map(|s| {
+            format!(
                 "\"{}\":[\"{}\",{},{},{}]",
                 s.id, s.hiding, s.height, s.max_length, s.min_length
-            ))
+            )
+        })
         .collect::<Vec<_>>()
         .join(",");
     format!(
@@ -155,10 +270,11 @@ pub fn verify_hidden(report: &[PanelState], saved: &[PanelState]) -> bool {
 /// Cada painel do estado salvo voltou ao `hiding` e à espessura originais.
 pub fn verify_restored(report: &[PanelState], saved: &[PanelState]) -> bool {
     saved.iter().all(|s| {
-        report
-            .iter()
-            .find(|p| p.id == s.id)
-            .is_none_or(|p| p.hiding == s.hiding && (s.height == 0 || p.height == s.height))
+        report.iter().find(|p| p.id == s.id).is_none_or(|p| {
+            p.hiding == s.hiding
+                && (s.height == 0 || p.height == s.height)
+                && (s.max_length == 0 || p.max_length == s.max_length)
+        })
     })
 }
 
@@ -185,14 +301,19 @@ pub fn build_dbus_command(tool: &str, script: &str) -> Vec<String> {
     }
 }
 
-/// Argumentos do guarda: espera `pid` morrer e então roda `command`.
-pub fn build_guard_args(pid: u32, state_file: &str, command: &[String]) -> Vec<String> {
+/// Argumentos do guarda: espera `pid` morrer, roda `command` e depois o trecho
+/// `post` (restauração do popup de notificações; pode ser vazio). Só age se o
+/// arquivo de estado ainda for deste `pid` (outra instância já pode tê-lo
+/// assumido) e só apaga o arquivo se a restauração rodou: com o plasmashell
+/// fora do ar (fim de sessão), o original fica para o próximo início.
+pub fn build_guard_args(pid: u32, state_file: &str, post: &str, command: &[String]) -> Vec<String> {
     let mut args = vec![
         "-c".to_owned(),
-        "pid=$1; f=$2; shift 2; while kill -0 \"$pid\" 2>/dev/null; do sleep 2; done; \"$@\" >/dev/null 2>&1; rm -f \"$f\"".to_owned(),
+        "pid=$1; f=$2; post=$3; shift 3; while kill -0 \"$pid\" 2>/dev/null; do sleep 2; done; grep -q \"\\\"pid\\\": $pid,\" \"$f\" 2>/dev/null || exit 0; \"$@\" >/dev/null 2>&1 || exit 0; [ -n \"$post\" ] && sh -c \"$post\" >/dev/null 2>&1; rm -f \"$f\"".to_owned(),
         "pulse-panel-guard".to_owned(),
         pid.to_string(),
         state_file.to_owned(),
+        post.to_owned(),
     ];
     args.extend(command.iter().cloned());
     args
@@ -261,6 +382,87 @@ fn read_panels() -> Result<Vec<PanelState>, String> {
     run_script(&build_read_script()).map(|out| parse_report(&out))
 }
 
+/// Se algum painel está no formato encolhido, aplica o reparo e devolve o
+/// relatório novo; senão devolve `report` como veio.
+fn repair_shrunk(report: Vec<PanelState>) -> Result<Vec<PanelState>, String> {
+    if !report.iter().any(looks_shrunk) {
+        return Ok(report);
+    }
+    let repaired = run_script(&build_repair_script()).map(|out| parse_report(&out));
+    crate::debug::record(
+        "custom_dock_panel_repair",
+        0,
+        repaired.as_ref().map(|_| ()).map_err(String::as_str),
+    );
+    let repaired = repaired?;
+    if repaired.iter().any(looks_shrunk) {
+        return Err("o Plasma não aceitou o tamanho de reparo do painel".to_owned());
+    }
+    Ok(repaired)
+}
+
+// ---------------------------------------------------------------------------
+// Popup de notificações (plasmanotifyrc)
+// ---------------------------------------------------------------------------
+
+fn first_tool(candidates: &[&str]) -> Option<String> {
+    candidates
+        .iter()
+        .find_map(|tool| find_in_path(tool).map(|p| p.to_string_lossy().into_owned()))
+}
+
+fn kwriteconfig_tool() -> Option<String> {
+    first_tool(&["kwriteconfig6", "kwriteconfig5"])
+}
+
+/// `PopupPosition` original a salvar, ou `None` se não há o que alterar (canto
+/// fixo escolhido pelo usuário ou ferramentas ausentes).
+fn read_popup_original() -> Option<String> {
+    kwriteconfig_tool()?;
+    let reader = first_tool(&["kreadconfig6", "kreadconfig5"])?;
+    let args = [
+        "--file",
+        NOTIFY_RC,
+        "--group",
+        NOTIFY_GROUP,
+        "--key",
+        NOTIFY_KEY,
+    ]
+    .map(str::to_owned);
+    let current = run_with_timeout(&reader, &args).ok()?;
+    popup_original_to_save(&current)
+}
+
+/// Avisa o Plasma (KConfigWatcher) de que `PopupPosition` mudou.
+fn notify_popup_changed() -> Result<(), String> {
+    let conn = zbus::blocking::Connection::session().map_err(|e| e.to_string())?;
+    let changed: HashMap<String, Vec<Vec<u8>>> = HashMap::from([(
+        NOTIFY_GROUP.to_owned(),
+        vec![NOTIFY_KEY.as_bytes().to_vec()],
+    )]);
+    conn.emit_signal(
+        None::<&str>,
+        format!("/{NOTIFY_RC}").as_str(),
+        "org.kde.kconfig.notify",
+        "ConfigChanged",
+        &changed,
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn write_popup(value: &str) -> Result<(), String> {
+    let tool = kwriteconfig_tool().ok_or("kwriteconfig ausente")?;
+    run_with_timeout(&tool, &build_popup_write_args(value))?;
+    notify_popup_changed()
+}
+
+/// Melhor esforço: a falha fica na trilha de auditoria sem desfazer o painel.
+fn apply_popup(value: &str, op: &str) {
+    if let Err(err) = write_popup(value) {
+        crate::debug::record(op, 0, Err(&err));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Estado persistido e runtime
 // ---------------------------------------------------------------------------
@@ -275,7 +477,7 @@ fn load_saved() -> Option<SavedState> {
     (saved.version == 1 && !saved.panels.is_empty()).then_some(saved)
 }
 
-fn write_saved(panels: &[PanelState]) -> Result<(), String> {
+fn write_saved(panels: &[PanelState], popup_position: Option<String>) -> Result<(), String> {
     let path = state_path();
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
@@ -284,6 +486,7 @@ fn write_saved(panels: &[PanelState]) -> Result<(), String> {
         version: 1,
         pid: std::process::id(),
         panels: panels.to_vec(),
+        popup_position,
     })
     .map_err(|e| e.to_string())?;
     let tmp = path.with_extension("json.tmp");
@@ -324,7 +527,7 @@ fn kill_guard(rt: &mut Runtime) {
     }
 }
 
-fn spawn_guard(rt: &mut Runtime, saved: &[PanelState]) {
+fn spawn_guard(rt: &mut Runtime, saved: &[PanelState], popup: Option<&str>) {
     kill_guard(rt);
     let Some(tool) = available_tool() else {
         return;
@@ -332,9 +535,11 @@ fn spawn_guard(rt: &mut Runtime, saved: &[PanelState]) {
     let command: Vec<String> = std::iter::once(tool.clone())
         .chain(build_dbus_command(&tool, &build_restore_script(saved)))
         .collect();
+    let post = build_popup_restore_shell(kwriteconfig_tool().as_deref(), popup);
     let args = build_guard_args(
         std::process::id(),
         &state_path().to_string_lossy(),
+        &post,
         &command,
     );
     use std::os::unix::process::CommandExt;
@@ -353,14 +558,39 @@ fn spawn_guard(rt: &mut Runtime, saved: &[PanelState]) {
 fn restore_locked(rt: &mut Runtime) -> Result<bool, String> {
     let Some(saved) = load_saved() else {
         kill_guard(rt);
-        rt.hidden = false;
+        let was_hidden = std::mem::take(&mut rt.hidden);
+        // Sem estado salvo, um painel que ainda está encolhido (estado perdido por
+        // uma versão anterior ou por outra instância) volta ao tamanho padrão.
+        if is_kde_desktop(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+            && available_tool().is_some()
+        {
+            let repaired = read_panels().and_then(|report| {
+                let shrunk = report.iter().any(looks_shrunk);
+                repair_shrunk(report).map(|_| shrunk)
+            });
+            return match repaired {
+                Ok(shrunk) => Ok(shrunk || was_hidden),
+                Err(e) if was_hidden => Err(format!(
+                    "Não foi possível restaurar o painel do Plasma ({e})."
+                )),
+                Err(_) => Ok(false),
+            };
+        }
         return Ok(false);
     };
-    let script = build_restore_script(&saved.panels);
+    let panels = sanitize_saved(&saved.panels);
+    let script = build_restore_script(&panels);
     let mut last_error = String::new();
     for _ in 0..2 {
-        match run_script(&script) {
-            Ok(out) if verify_restored(&parse_report(&out), &saved.panels) => {
+        match run_script(&script).map(|out| parse_report(&out)) {
+            Ok(report) if verify_restored(&report, &panels) => {
+                if let Err(e) = repair_shrunk(report) {
+                    last_error = e;
+                    continue;
+                }
+                if let Some(popup) = saved.popup_position.as_deref() {
+                    apply_popup(popup, "custom_dock_popup_restore");
+                }
                 let _ = std::fs::remove_file(state_path());
                 kill_guard(rt);
                 rt.hidden = false;
@@ -408,16 +638,36 @@ pub fn hide_native_panel() -> Result<bool, String> {
     }
     // Estado pendente (sessão anterior caiu com o painel oculto): o original é o
     // do arquivo, nunca o `autohide` que o próprio Pulse deixou.
-    let originals = load_saved().map(|s| s.panels).unwrap_or(current);
-    if let Err(err) = write_saved(&originals) {
+    // O mesmo vale para o popup: o pendente guarda o original, não o canto fixo.
+    let pending = load_saved();
+    let popup = pending
+        .as_ref()
+        .and_then(|s| s.popup_position.clone())
+        .or_else(read_popup_original);
+    // Sem estado pendente, painel já encolhido não é "original": repara antes de
+    // salvar, senão a restauração devolveria o próprio ponto de 10 px.
+    let originals = match pending {
+        Some(saved) => sanitize_saved(&saved.panels),
+        None => match repair_shrunk(current) {
+            Ok(report) => report,
+            Err(err) => {
+                rt.note = Some(format!("{NO_DBUS_NOTE} ({err})"));
+                return Ok(false);
+            }
+        },
+    };
+    if let Err(err) = write_saved(&originals, popup.clone()) {
         rt.note = Some(format!("Não foi possível salvar o estado do painel: {err}"));
         return Ok(false);
     }
-    spawn_guard(&mut rt, &originals);
+    spawn_guard(&mut rt, &originals, popup.as_deref());
 
     let applied = run_script(&build_hide_script()).map(|out| parse_report(&out));
     match applied {
         Ok(report) if verify_hidden(&report, &originals) => {
+            if popup.is_some() {
+                apply_popup(POPUP_WHILE_HIDDEN, "custom_dock_popup_hide");
+            }
             rt.hidden = true;
             Ok(true)
         }
@@ -523,7 +773,8 @@ mod tests {
     #[test]
     fn restore_script_maps_original_hiding_by_panel_id() {
         let script = build_restore_script(&[state(3, "none"), state(9, "dodgewindows")]);
-        assert!(script.contains("{\"3\":[\"none\",56,3440,3440],\"9\":[\"dodgewindows\",56,3440,3440]}"));
+        assert!(script
+            .contains("{\"3\":[\"none\",56,3440,3440],\"9\":[\"dodgewindows\",56,3440,3440]}"));
         assert!(script.contains("__a[__j].hiding=__h[0]"));
         assert!(script.contains("__a[__j].height=__h[1]"));
         // Ordem do mapa: [hiding, height, max, min].
@@ -566,6 +817,62 @@ mod tests {
     }
 
     #[test]
+    fn shrunk_state_is_never_reapplied_as_original() {
+        let dot = PanelState {
+            min_length: 10,
+            max_length: 10,
+            ..shrunk(3)
+        };
+        assert!(looks_shrunk(&dot));
+        assert!(!looks_shrunk(&state(3, "none")));
+        // Painel fino mas comprido (escolha do usuário) não é o ponto do Pulse.
+        assert!(!looks_shrunk(&shrunk(3)));
+        let clean = sanitize_saved(&[dot, state(4, "none")]);
+        assert_eq!(
+            (clean[0].height, clean[0].max_length, clean[0].min_length),
+            (0, 0, 0)
+        );
+        assert_eq!(clean[0].hiding, "none");
+        assert_eq!(clean[1], state(4, "none"));
+        // Comprimento também precisa voltar.
+        let saved = [state(3, "none")];
+        let short = PanelState {
+            max_length: 10,
+            ..state(3, "none")
+        };
+        assert!(!verify_restored(&[short], &saved));
+    }
+
+    #[test]
+    fn repair_script_uses_screen_length_and_default_thickness() {
+        let script = build_repair_script();
+        assert!(script.contains("screenGeometry(__p.screen)"));
+        assert!(script.contains("__p.height=44;"));
+        assert!(script.contains("__p.location==\"left\""));
+        assert!(script.contains("print("));
+    }
+
+    #[test]
+    fn guard_only_acts_on_its_own_state_and_keeps_it_on_failure() {
+        let dir = std::env::temp_dir().join(format!("pulse-guard-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("state.json");
+        let run = |body: &str, command: &[&str]| {
+            std::fs::write(&file, body).unwrap();
+            let cmd: Vec<String> = command.iter().map(|s| (*s).to_owned()).collect();
+            let args = build_guard_args(999_999_999, &file.to_string_lossy(), "", &cmd);
+            Command::new("sh").args(args).status().unwrap();
+            file.exists()
+        };
+        let mine = "{\n  \"version\": 1,\n  \"pid\": 999999999,\n  \"panels\": []\n}";
+        let other = "{\n  \"version\": 1,\n  \"pid\": 123,\n  \"panels\": []\n}";
+        assert!(!run(mine, &["true"]), "restaurou: apaga o estado");
+        assert!(run(mine, &["false"]), "falhou: mantém o estado");
+        assert!(run(other, &["true"]), "estado de outra instância: não mexe");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn dbus_command_differs_between_qdbus_and_dbus_send() {
         let q = build_dbus_command("/usr/bin/qdbus", "print(1)");
         assert_eq!(q[0], "org.kde.plasmashell");
@@ -580,10 +887,67 @@ mod tests {
     #[test]
     fn guard_waits_for_pid_then_runs_the_restore_command() {
         let command = vec!["qdbus".to_owned(), "a".to_owned()];
-        let args = build_guard_args(42, "/tmp/state.json", &command);
+        let args = build_guard_args(42, "/tmp/state.json", "echo x", &command);
         assert_eq!(args[0], "-c");
         assert!(args[1].contains("kill -0"));
-        assert_eq!(&args[3..], ["42", "/tmp/state.json", "qdbus", "a"]);
+        assert!(args[1].contains("sh -c \"$post\""));
+        assert_eq!(
+            &args[3..],
+            ["42", "/tmp/state.json", "echo x", "qdbus", "a"]
+        );
+    }
+
+    #[test]
+    fn popup_is_only_overridden_when_anchored_to_the_tray() {
+        assert_eq!(popup_original_to_save(""), Some(String::new()));
+        assert_eq!(popup_original_to_save("\n"), Some(String::new()));
+        assert_eq!(
+            popup_original_to_save("CloseToWidget\n"),
+            Some("CloseToWidget".to_owned())
+        );
+        // Canto fixo escolhido pelo usuário: não mexe.
+        assert_eq!(popup_original_to_save("TopRight"), None);
+        assert_eq!(popup_original_to_save("BottomRight"), None);
+    }
+
+    #[test]
+    fn popup_write_args_delete_absent_key_or_set_value() {
+        let set = build_popup_write_args("BottomRight");
+        assert_eq!(
+            set,
+            [
+                "--file",
+                "plasmanotifyrc",
+                "--group",
+                "Notifications",
+                "--key",
+                "PopupPosition",
+                "BottomRight"
+            ]
+        );
+        let del = build_popup_write_args("");
+        assert_eq!(del.last().map(String::as_str), Some("--delete"));
+    }
+
+    #[test]
+    fn popup_restore_shell_quotes_and_rejects_bad_values() {
+        let sh = build_popup_restore_shell(Some("/usr/bin/kwriteconfig5"), Some(""));
+        assert!(sh.starts_with("'/usr/bin/kwriteconfig5' '--file' 'plasmanotifyrc'"));
+        assert!(sh.contains("'--delete'"));
+        assert!(sh.contains("org.kde.kconfig.notify.ConfigChanged"));
+        let set = build_popup_restore_shell(Some("/x/kwriteconfig6"), Some("CloseToWidget"));
+        assert!(set.contains("'CloseToWidget'"));
+        assert!(build_popup_restore_shell(None, Some("")).is_empty());
+        assert!(build_popup_restore_shell(Some("/x/k"), None).is_empty());
+        assert!(build_popup_restore_shell(Some("/x/k"), Some("a';rm -rf ~;'")).is_empty());
+        assert_eq!(sh_quote("it's"), "'it'\\''s'");
+    }
+
+    #[test]
+    fn saved_state_without_popup_field_still_loads() {
+        let legacy = r#"{"version":1,"pid":1,"panels":[]}"#;
+        let saved: SavedState = serde_json::from_str(legacy).expect("estado antigo");
+        assert_eq!(saved.popup_position, None);
     }
 
     /// Teste vivo no desktop real (KDE): oculta, lê de volta e restaura na hora.
@@ -602,5 +966,27 @@ mod tests {
         println!("restaurado={restored:?} depois: {after:?}");
         assert!(verify_restored(&after, &before));
         assert!(!is_hidden());
+    }
+}
+
+#[cfg(test)]
+mod live_repair_tests {
+    use super::*;
+
+    /// Painel encolhido sem estado salvo (o defeito relatado) volta ao sair.
+    /// Rode com `cargo test --lib live_repair_without_saved_state -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_repair_without_saved_state() {
+        let _ = std::fs::remove_file(state_path());
+        run_script(&build_hide_script()).expect("encolher");
+        let shrunk = read_panels().unwrap();
+        println!("encolhido sem estado: {shrunk:?}");
+        assert!(shrunk.iter().any(looks_shrunk));
+        let restored = restore_native_panel();
+        let after = read_panels().unwrap();
+        println!("restaurado={restored:?} depois: {after:?}");
+        assert!(matches!(restored, Ok(true)));
+        assert!(!after.iter().any(looks_shrunk));
     }
 }

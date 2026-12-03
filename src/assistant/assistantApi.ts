@@ -46,7 +46,69 @@ export type AssistantConfig = {
   conversationIdleMinutes: number;
   /** Contexto cheio: resumir e continuar (true) ou começar outra (false). */
   compactContext: boolean;
+  /** Usa a memória do usuário nas respostas (e a tool de guardar fatos). */
+  memoryEnabled: boolean;
+  /** Curadoria automática quando a conversa fica parada. */
+  memoryAutoCurate: boolean;
 };
+
+export type MemoryKind = "alma" | "memoria";
+
+export type MemoryItem = { id: string; text: string; source: string };
+
+export type MemoryFile = { items: MemoryItem[]; used: number; limit: number; path: string };
+
+export type MemoryView = {
+  soul: MemoryFile;
+  memory: MemoryFile;
+  lastCurationMs: number | null;
+  pendingConversations: number;
+  curating: boolean;
+};
+
+export type CurationReport = {
+  conversations: number;
+  added: number;
+  updated: number;
+  promoted: number;
+  removed: number;
+  skipped: number;
+};
+
+const finiteNumber = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+function sanitizeMemoryFile(value: unknown): MemoryFile {
+  const raw = (value != null && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  const items = Array.isArray(raw.items)
+    ? raw.items
+        .filter((i): i is Record<string, unknown> => i != null && typeof i === "object")
+        .filter(i => typeof i.id === "string" && typeof i.text === "string" && i.text.trim() !== "")
+        .map(i => ({
+          id: i.id as string,
+          text: i.text as string,
+          source: typeof i.source === "string" ? i.source : "manual",
+        }))
+    : [];
+  const used = finiteNumber(raw.used) ?? items.reduce((sum, i) => sum + [...i.text].length, 0);
+  return {
+    items,
+    used: Math.max(0, used),
+    limit: Math.max(1, finiteNumber(raw.limit) ?? 1),
+    path: typeof raw.path === "string" ? raw.path : "",
+  };
+}
+
+/** Valida a resposta dos comandos de memória; item malformado cai fora. */
+export function sanitizeMemoryView(value: unknown): MemoryView {
+  const raw = (value != null && typeof value === "object" ? value : {}) as Record<string, unknown>;
+  return {
+    soul: sanitizeMemoryFile(raw.soul),
+    memory: sanitizeMemoryFile(raw.memory),
+    lastCurationMs: finiteNumber(raw.lastCurationMs),
+    pendingConversations: Math.max(0, finiteNumber(raw.pendingConversations) ?? 0),
+    curating: raw.curating === true,
+  };
+}
 
 export type LocalModelKind = "vad" | "stt" | "tts" | "embed";
 
@@ -412,6 +474,15 @@ export const assistantApi = {
   cancelCalibrate: () => invoke<void>("assistant_calibrate_cancel"),
   history: async () => sanitizeHistory(await invoke<unknown>("assistant_history")),
   clearHistory: () => invoke<void>("assistant_clear_history"),
+  memory: async () => sanitizeMemoryView(await invoke<unknown>("assistant_memory_get")),
+  memoryAdd: async (kind: MemoryKind, text: string) =>
+    sanitizeMemoryView(await invoke<unknown>("assistant_memory_add", { kind, text })),
+  memoryUpdate: async (id: string, text: string) =>
+    sanitizeMemoryView(await invoke<unknown>("assistant_memory_update", { id, text })),
+  memoryDelete: async (id: string) => sanitizeMemoryView(await invoke<unknown>("assistant_memory_delete", { id })),
+  memoryClear: async (kind?: MemoryKind) =>
+    sanitizeMemoryView(await invoke<unknown>("assistant_memory_clear", { kind: kind ?? null })),
+  memoryCurate: () => invoke<CurationReport>("assistant_memory_curate"),
   overlayState: async () => sanitizeOverlayState(await invoke<unknown>("assistant_overlay_state")),
   askText: (text: string) => invoke<void>("assistant_ask_text", { text }),
   testVoice: () => invoke<void>("assistant_test_voice"),

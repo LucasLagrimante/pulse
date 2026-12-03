@@ -38,7 +38,7 @@ pub fn set_pill(pill: bool) {
 }
 
 /// Último tamanho lógico pedido (para reposicionar quando a Dock aparece).
-static LAST_SIZE: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new((420.0, 104.0));
+static LAST_SIZE: std::sync::Mutex<(f64, f64)> = std::sync::Mutex::new(SHORT_SIZE);
 
 /// Último retângulo físico aplicado (x, y, largura, altura).
 #[cfg(windows)]
@@ -46,6 +46,53 @@ static LAST_RECT: std::sync::Mutex<Option<(i32, i32, i32, i32)>> = std::sync::Mu
 /// Distância da borda direita e da base (px lógicos): longe da quina.
 const MARGIN_X: f64 = 32.0;
 const MARGIN_Y: f64 = 40.0;
+
+/// Tamanho lógico do estado curto (ouvindo/pensando): a pílula no Windows; o
+/// cartão compacto nas outras plataformas (sem recorte de janela).
+#[cfg(windows)]
+pub const SHORT_SIZE: (f64, f64) = (420.0, 104.0);
+#[cfg(not(windows))]
+pub const SHORT_SIZE: (f64, f64) = (400.0, 66.0);
+
+/// Quando a janela foi criada: o WebView ainda carrega o app por ~1 s.
+static CREATED_AT: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+/// Janela recém-criada: tempo para o React desenhar e pedir o tamanho antes
+/// de o fallback mostrar a janela (senão aparece um quadro vazio que pisca).
+const FIRST_LOAD_GRACE: std::time::Duration = std::time::Duration::from_millis(2500);
+const SHOW_FALLBACK: std::time::Duration = std::time::Duration::from_millis(600);
+
+/// Espera máxima entre "estado novo" e mostrar sem o tamanho do frontend.
+pub fn show_fallback_delay() -> std::time::Duration {
+    let created = *CREATED_AT.lock().unwrap_or_else(|e| e.into_inner());
+    match created {
+        Some(at) if at.elapsed() < FIRST_LOAD_GRACE => FIRST_LOAD_GRACE,
+        _ => SHOW_FALLBACK,
+    }
+}
+
+/// Cria a janela oculta antes da primeira exibição, para o frontend carregar
+/// e medir o conteúdo; quem mostra é o pedido de tamanho que ele faz.
+/// Roda fora do thread de quem publica (comando síncrono no Windows trava ao
+/// criar janela) e uma única vez, mesmo com publicações seguidas.
+pub fn ensure(app: &AppHandle) {
+    static CREATING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if window(app).is_some() || CREATING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return;
+    }
+    // Conta a carência desde já: o fallback do laço não cria uma segunda
+    // janela enquanto esta ainda está sendo construída.
+    *CREATED_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+    let app = app.clone();
+    let spawned = std::thread::Builder::new()
+        .name("pulse-assistant-overlay-create".into())
+        .spawn(move || {
+            let _ = ensure_window(&app);
+            CREATING.store(false, std::sync::atomic::Ordering::SeqCst);
+        });
+    if spawned.is_err() {
+        CREATING.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 
 fn window(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(LABEL)
@@ -60,7 +107,9 @@ fn ensure_window(app: &AppHandle) -> Option<WebviewWindow> {
     let w = match crate::webview_memory::apply_shared_browser_args(
         tauri::WebviewWindowBuilder::new(app, LABEL, tauri::WebviewUrl::App("index.html".into()))
             .title("Pulse Assistente")
-            .inner_size(64.0, 64.0)
+            // Já no tamanho do estado curto: no Linux o GTK mapeia a janela
+            // fixa com o tamanho que ela tinha, e o ajuste posterior piscava.
+            .inner_size(SHORT_SIZE.0, SHORT_SIZE.1)
             .decorations(false)
             .always_on_top(true)
             .skip_taskbar(true)
@@ -83,6 +132,7 @@ fn ensure_window(app: &AppHandle) -> Option<WebviewWindow> {
             return None;
         }
     };
+    *CREATED_AT.lock().unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
     prepare_window(&w);
     Some(w)
 }
