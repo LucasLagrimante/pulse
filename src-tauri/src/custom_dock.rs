@@ -46,6 +46,8 @@ pub mod telemetry_feed;
 #[cfg(windows)]
 pub mod topbar;
 #[cfg(windows)]
+pub mod topbar_icons;
+#[cfg(windows)]
 pub mod tray_proxy;
 #[cfg(windows)]
 pub mod watchdog;

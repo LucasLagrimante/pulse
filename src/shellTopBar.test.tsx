@@ -277,4 +277,44 @@ describe("ShellTopBar", () => {
       vi.useRealTimers();
     }
   });
+
+  it("exibe ícone em todos os marcadores (incluindo periféricos por tipo e estado vazio)", async () => {
+    const fullSnapshot = {
+      ...snapshot,
+      widgets: ["cpu", "ram", "gpu", "network", "peripherals", "quotas", "volume", "clock"],
+      ramPercent: 52,
+      gpuPercent: 18,
+      netRxBps: 2048,
+      netTxBps: 512,
+      peripheralEnabled: true,
+      peripherals: [
+        { label: "Teclado 40%", tooltip: "Teclado: 40%", lowBattery: false, kind: "keyboard" },
+      ],
+    };
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_topbar_snapshot") return Promise.resolve(fullSnapshot) as never;
+      return Promise.resolve(null) as never;
+    });
+
+    const { unmount } = render(<ShellTopBar />);
+    expect(await screen.findByText("Teclado 40%")).toBeInTheDocument();
+
+    for (const widget of ["cpu", "ram", "gpu", "network", "peripherals", "quotas", "volume"]) {
+      const btn = document.querySelector(`button[data-widget="${widget}"]`);
+      expect(btn).not.toBeNull();
+      expect(btn?.querySelector("svg")).not.toBeNull();
+    }
+    unmount();
+
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_topbar_snapshot") {
+        return Promise.resolve({ ...fullSnapshot, peripherals: [] }) as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+
+    render(<ShellTopBar />);
+    const emptyPerif = await screen.findByText("Perif. —");
+    expect(emptyPerif.closest("button")?.querySelector("svg")).not.toBeNull();
+  });
 });

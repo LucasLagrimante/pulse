@@ -14,6 +14,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { type KeyboardEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -112,6 +113,49 @@ function quotaOptionsFromPayload(
         })),
     }))
     .filter(provider => provider.windows.length > 0 || provider.creditsRemaining != null);
+}
+
+function describeSelectedQuotaKey(
+  key: string,
+  providers: QuotaProviderOption[],
+): { label: string; detail: string | null } {
+  const sepIndex = key.indexOf("::");
+  if (sepIndex <= 0) return { label: key, detail: null };
+  const providerId = key.slice(0, sepIndex).trim();
+  const selector = key.slice(sepIndex + 2).trim();
+  const provider = providers.find(item => item.id.toLowerCase() === providerId.toLowerCase());
+  const providerName = provider?.provider ?? providerId;
+
+  if (selector === "auto" || selector === "*") {
+    return {
+      label: `${providerName} · Menor cota do provedor`,
+      detail: planLabel(provider?.plan ?? null),
+    };
+  }
+  if (selector === "credits") {
+    return {
+      label: `${providerName} · Saldo em dólares`,
+      detail: provider?.creditsRemaining != null ? formatUsd(provider.creditsRemaining) : null,
+    };
+  }
+  if (selector.startsWith("window::")) {
+    const rawWindow = selector.slice("window::".length).trim();
+    const wanted = rawWindow.toLowerCase();
+    const win =
+      provider?.windows.find(item => item.label.trim().toLowerCase() === wanted) ??
+      provider?.windows.find(item => item.id.trim().toLowerCase() === wanted);
+    if (win) {
+      return {
+        label: `${providerName} · ${quotaWindowOptionLabel(win)}`,
+        detail: quotaWindowOptionValue(win),
+      };
+    }
+    return {
+      label: `${providerName} · ${rawWindow || "Janela"}`,
+      detail: null,
+    };
+  }
+  return { label: key, detail: null };
 }
 
 function reorderItems<T>(items: T[], fromIndex: number, toIndex: number): T[] {
@@ -218,6 +262,10 @@ export function BetaHub({
   const [dragOverWidget, setDragOverWidget] = useState<TopBarWidgetId | null>(null);
   const [dragPinned, setDragPinned] = useState<string | null>(null);
   const [dragOverPinned, setDragOverPinned] = useState<string | null>(null);
+  const [dragQuota, setDragQuota] = useState<string | null>(null);
+  const [dragOverQuota, setDragOverQuota] = useState<string | null>(null);
+  const [dragPeripheral, setDragPeripheral] = useState<string | null>(null);
+  const [dragOverPeripheral, setDragOverPeripheral] = useState<string | null>(null);
   const platform = usePlatform();
   // Linux: Barra Superior + Dock em webview; "barra nativa" é o painel do KDE Plasma.
   // Fora do Windows e do Linux o Shell não existe (`topBarOnly` só cobre esse resto).
@@ -591,7 +639,27 @@ export function BetaHub({
     if (configured.length > 0) return configured;
     return (config.topBarQuotaProviders ?? []).map(quotaProviderAutoKey);
   }, [config.topBarQuotaWindows, config.topBarQuotaProviders]);
-  const selectedPeripheralIds = config.topBarPeripheralDevices ?? [];
+  const selectedPeripheralIds = useMemo(
+    () => config.topBarPeripheralDevices ?? [],
+    [config.topBarPeripheralDevices],
+  );
+
+  const selectedQuotaEntries = useMemo(
+    () =>
+      selectedQuotaKeys.map(key => ({
+        key,
+        ...describeSelectedQuotaKey(key, quotaOptions),
+      })),
+    [selectedQuotaKeys, quotaOptions],
+  );
+
+  const selectedPeripheralEntries = useMemo(() => {
+    const byId = new Map(peripheralOptions.map(dev => [dev.id, dev.name]));
+    return selectedPeripheralIds.map(id => ({
+      id,
+      name: byId.get(id) ?? id,
+    }));
+  }, [selectedPeripheralIds, peripheralOptions]);
 
   const handleToggleTopBarQuota = async (key: string) => {
     const exists = selectedQuotaKeys.includes(key);
@@ -606,12 +674,27 @@ export function BetaHub({
     });
   };
 
+  const handleMoveTopBarQuota = async (fromIndex: number, toIndex: number) => {
+    const next = reorderItems(selectedQuotaKeys, fromIndex, toIndex);
+    if (next === selectedQuotaKeys) return;
+    await handleDockPatch("reorder:topbar-quotas", {
+      topBarQuotaWindows: next,
+      topBarQuotaProviders: [],
+    });
+  };
+
   const handleToggleTopBarPeripheral = async (deviceId: string) => {
     const exists = selectedPeripheralIds.includes(deviceId);
     const next = exists
       ? selectedPeripheralIds.filter(id => id !== deviceId)
       : [...selectedPeripheralIds, deviceId];
     await handleDockPatch(`topbar-periph:${deviceId}`, { topBarPeripheralDevices: next });
+  };
+
+  const handleMoveTopBarPeripheral = async (fromIndex: number, toIndex: number) => {
+    const next = reorderItems(selectedPeripheralIds, fromIndex, toIndex);
+    if (next === selectedPeripheralIds) return;
+    await handleDockPatch("reorder:topbar-peripherals", { topBarPeripheralDevices: next });
   };
 
   const handleRestoreTaskbar = async () => {
@@ -1096,7 +1179,8 @@ export function BetaHub({
                       </ul>
                     )}
 
-                    {activeWidgetIds.includes("quotas") && quotaOptions.length > 0 && (
+                    {activeWidgetIds.includes("quotas") &&
+                      (quotaOptions.length > 0 || selectedQuotaEntries.length > 0) && (
                       <div className="beta-subpicker" role="group" aria-label="Cotas de IA exibidas na Barra Superior">
                         <div className="beta-subpicker-head">
                           <strong>Cotas de IA fixas na Barra Superior</strong>
@@ -1110,6 +1194,90 @@ export function BetaHub({
                           Marque uma ou mais janelas. Cada seleção vira um chip com provedor,
                           duração da janela e percentual restante.
                         </p>
+                        {selectedQuotaEntries.length > 0 && (
+                          <div className="beta-suborder">
+                            <div className="beta-suborder-head">
+                              <span>Ordem na Barra Superior</span>
+                              <span className="beta-section-meta">Arraste ou use ↑ / ↓ para ordenar</span>
+                            </div>
+                            <ul
+                              className="beta-order-list beta-suborder-list"
+                              aria-label="Ordem das cotas de IA na Barra Superior"
+                            >
+                              {selectedQuotaEntries.map((entry, index) => (
+                                <li
+                                  key={entry.key}
+                                  draggable={busyKey == null}
+                                  onDragStart={() => setDragQuota(entry.key)}
+                                  onDragOver={e => {
+                                    e.preventDefault();
+                                    if (dragQuota && dragQuota !== entry.key) {
+                                      setDragOverQuota(entry.key);
+                                    }
+                                  }}
+                                  onDragLeave={() => {
+                                    if (dragOverQuota === entry.key) setDragOverQuota(null);
+                                  }}
+                                  onDrop={e => {
+                                    e.preventDefault();
+                                    const fromIdx = dragQuota ? selectedQuotaKeys.indexOf(dragQuota) : -1;
+                                    const toIdx = index;
+                                    setDragQuota(null);
+                                    setDragOverQuota(null);
+                                    if (fromIdx >= 0 && fromIdx !== toIdx) {
+                                      void handleMoveTopBarQuota(fromIdx, toIdx);
+                                    }
+                                  }}
+                                  onDragEnd={() => {
+                                    setDragQuota(null);
+                                    setDragOverQuota(null);
+                                  }}
+                                  className={`beta-order-row beta-suborder-row ${
+                                    dragQuota === entry.key ? "is-dragging" : ""
+                                  } ${dragOverQuota === entry.key ? "is-drag-over" : ""}`}
+                                >
+                                  <div className="beta-order-main">
+                                    <GripVertical size={14} className="beta-drag-handle" aria-hidden="true" />
+                                    <span className="beta-suborder-index">{index + 1}</span>
+                                    <div className="beta-suborder-label">
+                                      <strong>{entry.label}</strong>
+                                      {entry.detail && <span>{entry.detail}</span>}
+                                    </div>
+                                  </div>
+                                  <div className="beta-order-actions">
+                                    <button
+                                      type="button"
+                                      className="beta-move-btn"
+                                      aria-label={`Mover cota ${entry.label} para cima`}
+                                      disabled={index === 0 || busyKey != null}
+                                      onClick={() => void handleMoveTopBarQuota(index, index - 1)}
+                                    >
+                                      <ArrowUp size={13} aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="beta-move-btn"
+                                      aria-label={`Mover cota ${entry.label} para baixo`}
+                                      disabled={index === selectedQuotaEntries.length - 1 || busyKey != null}
+                                      onClick={() => void handleMoveTopBarQuota(index, index + 1)}
+                                    >
+                                      <ArrowDown size={13} aria-hidden="true" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="beta-move-btn is-remove"
+                                      aria-label={`Remover cota ${entry.label} da Barra Superior`}
+                                      disabled={busyKey != null}
+                                      onClick={() => void handleToggleTopBarQuota(entry.key)}
+                                    >
+                                      <X size={13} aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
                         {quotaOptions.map(provider => {
                           const plan = planLabel(provider.plan);
                           const autoKey = quotaProviderAutoKey(provider.id);
@@ -1180,7 +1348,7 @@ export function BetaHub({
 
                     {config.peripheralBattery &&
                       activeWidgetIds.includes("peripherals") &&
-                      peripheralOptions.length > 0 && (
+                      (peripheralOptions.length > 0 || selectedPeripheralEntries.length > 0) && (
                         <div className="beta-subpicker" role="group" aria-label="Periféricos exibidos na Barra Superior">
                           <div className="beta-subpicker-head">
                             <strong>Baterias de periféricos fixas na Barra Superior</strong>
@@ -1190,23 +1358,110 @@ export function BetaHub({
                                 : `${selectedPeripheralIds.length} selecionado(s)`}
                             </span>
                           </div>
-                          <div className="beta-chip-list">
-                            {peripheralOptions.map(dev => {
-                              const active = selectedPeripheralIds.includes(dev.id);
-                              return (
-                                <button
-                                  key={dev.id}
-                                  type="button"
-                                  className={`beta-chip-toggle${active ? " is-active" : ""}`}
-                                  aria-pressed={active}
-                                  disabled={busyKey != null}
-                                  onClick={() => void handleToggleTopBarPeripheral(dev.id)}
-                                >
-                                  {dev.name}
-                                </button>
-                              );
-                            })}
-                          </div>
+                          {selectedPeripheralEntries.length > 0 && (
+                            <div className="beta-suborder">
+                              <div className="beta-suborder-head">
+                                <span>Ordem na Barra Superior</span>
+                                <span className="beta-section-meta">Arraste ou use ↑ / ↓ para ordenar</span>
+                              </div>
+                              <ul
+                                className="beta-order-list beta-suborder-list"
+                                aria-label="Ordem dos periféricos na Barra Superior"
+                              >
+                                {selectedPeripheralEntries.map((dev, index) => (
+                                  <li
+                                    key={dev.id}
+                                    draggable={busyKey == null}
+                                    onDragStart={() => setDragPeripheral(dev.id)}
+                                    onDragOver={e => {
+                                      e.preventDefault();
+                                      if (dragPeripheral && dragPeripheral !== dev.id) {
+                                        setDragOverPeripheral(dev.id);
+                                      }
+                                    }}
+                                    onDragLeave={() => {
+                                      if (dragOverPeripheral === dev.id) setDragOverPeripheral(null);
+                                    }}
+                                    onDrop={e => {
+                                      e.preventDefault();
+                                      const fromIdx = dragPeripheral
+                                        ? selectedPeripheralIds.indexOf(dragPeripheral)
+                                        : -1;
+                                      const toIdx = index;
+                                      setDragPeripheral(null);
+                                      setDragOverPeripheral(null);
+                                      if (fromIdx >= 0 && fromIdx !== toIdx) {
+                                        void handleMoveTopBarPeripheral(fromIdx, toIdx);
+                                      }
+                                    }}
+                                    onDragEnd={() => {
+                                      setDragPeripheral(null);
+                                      setDragOverPeripheral(null);
+                                    }}
+                                    className={`beta-order-row beta-suborder-row ${
+                                      dragPeripheral === dev.id ? "is-dragging" : ""
+                                    } ${dragOverPeripheral === dev.id ? "is-drag-over" : ""}`}
+                                  >
+                                    <div className="beta-order-main">
+                                      <GripVertical size={14} className="beta-drag-handle" aria-hidden="true" />
+                                      <span className="beta-suborder-index">{index + 1}</span>
+                                      <div className="beta-suborder-label">
+                                        <strong>{dev.name}</strong>
+                                      </div>
+                                    </div>
+                                    <div className="beta-order-actions">
+                                      <button
+                                        type="button"
+                                        className="beta-move-btn"
+                                        aria-label={`Mover periférico ${dev.name} para cima`}
+                                        disabled={index === 0 || busyKey != null}
+                                        onClick={() => void handleMoveTopBarPeripheral(index, index - 1)}
+                                      >
+                                        <ArrowUp size={13} aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="beta-move-btn"
+                                        aria-label={`Mover periférico ${dev.name} para baixo`}
+                                        disabled={index === selectedPeripheralEntries.length - 1 || busyKey != null}
+                                        onClick={() => void handleMoveTopBarPeripheral(index, index + 1)}
+                                      >
+                                        <ArrowDown size={13} aria-hidden="true" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="beta-move-btn is-remove"
+                                        aria-label={`Remover periférico ${dev.name} da Barra Superior`}
+                                        disabled={busyKey != null}
+                                        onClick={() => void handleToggleTopBarPeripheral(dev.id)}
+                                      >
+                                        <X size={13} aria-hidden="true" />
+                                      </button>
+                                    </div>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {peripheralOptions.length > 0 && (
+                            <div className="beta-chip-list">
+                              {peripheralOptions.map(dev => {
+                                const active = selectedPeripheralIds.includes(dev.id);
+                                return (
+                                  <button
+                                    key={dev.id}
+                                    type="button"
+                                    className={`beta-chip-toggle${active ? " is-active" : ""}`}
+                                    aria-pressed={active}
+                                    disabled={busyKey != null}
+                                    onClick={() => void handleToggleTopBarPeripheral(dev.id)}
+                                  >
+                                    {dev.name}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       )}
                   </div>

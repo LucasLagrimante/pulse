@@ -399,6 +399,122 @@ describe("BetaHub", () => {
         },
       });
     });
+
+    rerender(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    const moveOpenCodeUp = screen.getByRole("button", {
+      name: /Mover cota OpenCode Go · Mensal \(30d\) para cima/i,
+    });
+    fireEvent.click(moveOpenCodeUp);
+    await waitFor(() => {
+      expect(invoke).toHaveBeenLastCalledWith("update_dock_settings", {
+        patch: {
+          topBarQuotaWindows: ["opencode-go::window::mensal", "claude::window::semanal"],
+          topBarQuotaProviders: [],
+        },
+      });
+    });
+
+    rerender(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    const removeClaude = screen.getByRole("button", {
+      name: /Remover cota Claude Code · Semanal \(7d\) da Barra Superior/i,
+    });
+    fireEvent.click(removeClaude);
+    await waitFor(() => {
+      expect(invoke).toHaveBeenLastCalledWith("update_dock_settings", {
+        patch: {
+          topBarQuotaWindows: ["opencode-go::window::mensal"],
+          topBarQuotaProviders: [],
+        },
+      });
+    });
+  });
+
+  it("allows reordering and removing pinned peripheral batteries in the top bar", async () => {
+    let state: BetaFeaturesConfig = {
+      ...DEFAULT_BETA_FEATURES,
+      peripheralBattery: true,
+      customDock: true,
+      dockHideNativeTaskbar: true,
+      topBarPeripheralDevices: ["mouse-1", "kbd-2", "headset-3"],
+    };
+    const onConfigChange = vi.fn((next: BetaFeaturesConfig) => {
+      state = next;
+    });
+
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "get_dock_status") {
+        return Promise.resolve({
+          supported: true,
+          running: true,
+          nativeTaskbarHidden: true,
+          watchdogActive: true,
+          itemCount: 2,
+          engine: "Win32 + Direct2D (Shell)",
+          unavailableReason: null,
+          lastError: null,
+        }) as never;
+      }
+      if (command === "list_dock_candidates") {
+        return Promise.resolve([]) as never;
+      }
+      if (command === "get_peripheral_batteries") {
+        return Promise.resolve({
+          devices: [
+            { id: "mouse-1", name: "MX Master 3S", connected: true },
+            { id: "kbd-2", name: "Keychron K2", connected: true },
+            { id: "headset-3", name: "Sony WH-1000XM5", connected: true },
+          ],
+        }) as never;
+      }
+      if (command === "update_dock_settings") {
+        const { patch } = args as { patch: Partial<BetaFeaturesConfig> };
+        state = { ...state, ...patch };
+        return Promise.resolve(state) as never;
+      }
+      return Promise.resolve({}) as never;
+    });
+
+    const { rerender } = render(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    selectTab(/PULSE SHELL/i);
+
+    const moveKbdUp = await screen.findByRole("button", {
+      name: "Mover periférico Keychron K2 para cima",
+    });
+    fireEvent.click(moveKbdUp);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenLastCalledWith("update_dock_settings", {
+        patch: {
+          topBarPeripheralDevices: ["kbd-2", "mouse-1", "headset-3"],
+        },
+      });
+    });
+
+    rerender(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    const moveKbdDown = screen.getByRole("button", {
+      name: "Mover periférico Keychron K2 para baixo",
+    });
+    fireEvent.click(moveKbdDown);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenLastCalledWith("update_dock_settings", {
+        patch: {
+          topBarPeripheralDevices: ["mouse-1", "kbd-2", "headset-3"],
+        },
+      });
+    });
+
+    rerender(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remover periférico Sony WH-1000XM5 da Barra Superior" }),
+    );
+    await waitFor(() => {
+      expect(invoke).toHaveBeenLastCalledWith("update_dock_settings", {
+        patch: {
+          topBarPeripheralDevices: ["mouse-1", "kbd-2"],
+        },
+      });
+    });
   });
 
   it("migrates the legacy provider selection to provider auto on first change", async () => {

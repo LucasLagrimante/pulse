@@ -4,12 +4,17 @@ import {
   ArrowDownUp,
   BatteryCharging,
   BatteryMedium,
+  Bluetooth,
   Cpu,
   EthernetPort,
   Folder,
+  Gamepad2,
   Gpu,
+  Headphones,
+  Keyboard,
   MemoryStick,
   Mouse,
+  PenTool,
   Sparkles,
   Sun,
   Volume1,
@@ -143,6 +148,23 @@ type Chip = {
   severity?: number;
 };
 
+function peripheralIcon(kind: string): LucideIcon {
+  switch (kind) {
+    case "mouse":
+      return Mouse;
+    case "keyboard":
+      return Keyboard;
+    case "headset":
+      return Headphones;
+    case "controller":
+      return Gamepad2;
+    case "stylus":
+      return PenTool;
+    default:
+      return Bluetooth;
+  }
+}
+
 function chipsForWidget(id: TopBarWidgetId, snapshot: ShellTopbarSnapshot, clock: Date): Chip[] {
   switch (id) {
     case "cpu":
@@ -176,10 +198,20 @@ function chipsForWidget(id: TopBarWidgetId, snapshot: ShellTopbarSnapshot, clock
     }
     case "peripherals":
       if (!snapshot.peripheralEnabled) return [];
+      if (snapshot.peripherals.length === 0) {
+        return [{
+          key: `${id}-empty`,
+          widget: id,
+          Icon: Mouse,
+          text: "Perif. —",
+          title: "Nenhum periférico com bateria medida (clique para abrir)",
+          severity: 0,
+        }];
+      }
       return snapshot.peripherals.map((dev, index) => ({
         key: `${id}-${index}`,
         widget: id,
-        Icon: Mouse,
+        Icon: peripheralIcon(dev.kind),
         text: dev.label,
         title: dev.tooltip,
         severity: dev.lowBattery ? 1 : 0,

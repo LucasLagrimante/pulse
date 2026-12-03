@@ -7,6 +7,7 @@ use super::{
     icons::{create_pulse_mark_icon, d2d_bitmap_from_icon},
     power, shell_log,
     telemetry_feed::{self, format_rate_compact, ShellTelemetrySnapshot},
+    topbar_icons::{self, VectorIcon},
     tray_proxy::{self, TrayClickButton},
     watchdog::{self, PROXY_PROP},
 };
@@ -36,7 +37,7 @@ use windows::{
                     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F,
                 },
                 D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory,
-                D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                ID2D1StrokeStyle, D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
                 D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT,
                 D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
             },
@@ -276,13 +277,19 @@ enum HitAction {
     Clock,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WidgetIcon {
+    Vector(VectorIcon),
+    Glyph(u16),
+}
+
 struct HitItem {
     action: HitAction,
     left: f32,
     right: f32,
     tooltip: String,
     alert: u8,
-    glyph: Option<u16>,
+    icon: Option<WidgetIcon>,
 }
 
 struct DibSurface {
@@ -351,6 +358,8 @@ struct TopBarState {
     bar_rect: RECT,
     appbar_space: Option<AppBarSpace>,
     surface: DibSurface,
+    d2d_factory: ID2D1Factory,
+    stroke_style: Option<ID2D1StrokeStyle>,
     dc_target: ID2D1DCRenderTarget,
     dwrite: IDWriteFactory,
     font_bold: IDWriteTextFormat,
@@ -499,7 +508,7 @@ impl TopBarState {
             right: lx + pulse_w,
             tooltip: "Menu Pulse e Sistema".to_owned(),
             alert: 0,
-            glyph: None,
+            icon: None,
         });
         lx += pulse_w + gap;
 
@@ -518,7 +527,7 @@ impl TopBarState {
             right: lx + app_item_w,
             tooltip: format!("Aplicativo em foco: {app_text}"),
             alert: 0,
-            glyph: None,
+            icon: None,
         });
         lx += app_item_w + gap;
 
@@ -530,7 +539,7 @@ impl TopBarState {
             right: lx + files_w,
             tooltip: "Abrir Explorador de Arquivos do Pulse".to_owned(),
             alert: 0,
-            glyph: None,
+            icon: None,
         });
         let left_end = lx + files_w + 12.0 * s;
 
@@ -541,7 +550,7 @@ impl TopBarState {
             label: String,
             tooltip: String,
             alert: u8,
-            glyph: Option<u16>,
+            icon: Option<WidgetIcon>,
         }
 
         let mut right_specs: Vec<RightSpec> = Vec::new();
@@ -551,11 +560,7 @@ impl TopBarState {
         let push_battery = |specs: &mut Vec<RightSpec>, this: &Self| {
             // Bateria de notebook (somente quando BatteryFlag != 128 && BatteryLifePercent <= 100)
             if let Some(ref bat) = this.telemetry.battery {
-                let text = if bat.charging {
-                    format!("⚡{}%", bat.percent)
-                } else {
-                    format!("{}%", bat.percent)
-                };
+                let text = format!("{}%", bat.percent);
                 let tw = this.measure_text(&text, &this.font_medium, 80.0 * s);
                 let bw = 16.0 * s + 3.0 * s + tw + chip_pad * 1.5;
                 specs.push(RightSpec {
@@ -572,7 +577,7 @@ impl TopBarState {
                     } else {
                         0
                     },
-                    glyph: None,
+                    icon: None,
                 });
             }
         };
@@ -591,7 +596,7 @@ impl TopBarState {
                                 view.tip.clone()
                             },
                             alert: 0,
-                            glyph: None,
+                            icon: None,
                         });
                     }
                 }
@@ -619,7 +624,7 @@ impl TopBarState {
                                 )
                             },
                             alert: 0,
-                            glyph: None,
+                            icon: None,
                         });
                     }
                 }
@@ -639,7 +644,7 @@ impl TopBarState {
                             "Calendário, data e hora (clique para abrir · arraste para reordenar)"
                                 .to_owned(),
                         alert: 0,
-                        glyph: None,
+                        icon: None,
                     });
                 }
                 "peripherals" => {
@@ -647,26 +652,29 @@ impl TopBarState {
                         if self.telemetry.peripherals.is_empty() {
                             let label = "Perif. —".to_owned();
                             let tw = self.measure_text(&label, &self.font_medium, 180.0 * s);
+                            let pw = 15.0 * s + 4.0 * s + tw + chip_pad * 1.5;
                             right_specs.push(RightSpec {
                                 action: HitAction::Widget("peripherals".to_owned()),
-                                width: tw + chip_pad * 2.0,
+                                width: pw,
                                 label,
                                 tooltip: "Nenhum periférico com bateria medida (clique para abrir)"
                                     .to_owned(),
                                 alert: 0,
-                                glyph: None,
+                                icon: Some(WidgetIcon::Glyph(peripheral_glyph(
+                                    crate::peripheral_battery::PeripheralKind::Mouse,
+                                ))),
                             });
                         } else {
                             for p in &self.telemetry.peripherals {
                                 let tw = self.measure_text(&p.label, &self.font_medium, 180.0 * s);
-                                let pw = 15.0 * s + 3.0 * s + tw + chip_pad * 1.5;
+                                let pw = 15.0 * s + 4.0 * s + tw + chip_pad * 1.5;
                                 right_specs.push(RightSpec {
                                     action: HitAction::Widget("peripherals".to_owned()),
                                     width: pw,
                                     label: p.label.clone(),
                                     tooltip: p.tooltip.clone(),
                                     alert: u8::from(p.low_battery),
-                                    glyph: Some(peripheral_glyph(p.kind)),
+                                    icon: Some(WidgetIcon::Glyph(peripheral_glyph(p.kind))),
                                 });
                             }
                         }
@@ -675,13 +683,14 @@ impl TopBarState {
                 "quotas" => {
                     for q in &self.telemetry.quotas {
                         let tw = self.measure_text(&q.label, &self.font_medium, 180.0 * s);
+                        let qw = 15.0 * s + 4.0 * s + tw + chip_pad * 1.5;
                         right_specs.push(RightSpec {
                             action: HitAction::Widget("quotas".to_owned()),
-                            width: tw + chip_pad * 2.0,
+                            width: qw,
                             label: q.label.clone(),
                             tooltip: q.tooltip.clone(),
                             alert: q.severity,
-                            glyph: None,
+                            icon: Some(WidgetIcon::Vector(VectorIcon::Quotas)),
                         });
                     }
                 }
@@ -693,7 +702,7 @@ impl TopBarState {
                             label: sp.1,
                             tooltip: sp.2,
                             alert: sp.3,
-                            glyph: None,
+                            icon: Some(WidgetIcon::Vector(sp.4)),
                         });
                     }
                 }
@@ -733,7 +742,7 @@ impl TopBarState {
                 right: rx + sp.width,
                 tooltip: sp.tooltip,
                 alert: sp.alert,
-                glyph: sp.glyph,
+                icon: sp.icon,
             });
             right_draw_items.push((item_idx, sp.label));
             rx += sp.width + gap;
@@ -1076,27 +1085,48 @@ impl TopBarState {
                             );
                         }
                         HitAction::Widget(_) => {
-                            let text_left = if let Some(g) = item.glyph {
-                                let glyph = [g];
-                                let gr = D2D_RECT_F {
-                                    left: item.left + chip_pad * 0.75,
-                                    top: 0.0,
-                                    right: item.left + chip_pad * 0.75 + 15.0 * s,
-                                    bottom: h - 1.0,
-                                };
-                                self.dc_target.DrawText(
-                                    &glyph,
-                                    &self.font_glyph,
-                                    &gr,
-                                    brush,
-                                    D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                                    DWRITE_MEASURING_MODE_NATURAL,
-                                );
-                                item.left + chip_pad * 0.75 + 18.0 * s
-                            } else {
-                                item.left + chip_pad
+                            let text_left = match item.icon {
+                                Some(WidgetIcon::Vector(vector)) => {
+                                    let icon_sz = 14.0 * s;
+                                    let icon_x = item.left + chip_pad * 0.75 + 0.5 * s;
+                                    let icon_y = ((h - 1.0) - icon_sz) * 0.5;
+                                    let icon_rect = D2D_RECT_F {
+                                        left: icon_x,
+                                        top: icon_y,
+                                        right: icon_x + icon_sz,
+                                        bottom: icon_y + icon_sz,
+                                    };
+                                    topbar_icons::draw_vector_icon(
+                                        &self.dc_target,
+                                        &self.d2d_factory,
+                                        self.stroke_style.as_ref(),
+                                        vector,
+                                        icon_rect,
+                                        brush,
+                                    );
+                                    item.left + chip_pad * 0.75 + 19.0 * s
+                                }
+                                Some(WidgetIcon::Glyph(g)) => {
+                                    let glyph = [g];
+                                    let gr = D2D_RECT_F {
+                                        left: item.left + chip_pad * 0.75,
+                                        top: 0.0,
+                                        right: item.left + chip_pad * 0.75 + 15.0 * s,
+                                        bottom: h - 1.0,
+                                    };
+                                    self.dc_target.DrawText(
+                                        &glyph,
+                                        &self.font_glyph,
+                                        &gr,
+                                        brush,
+                                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                                        DWRITE_MEASURING_MODE_NATURAL,
+                                    );
+                                    item.left + chip_pad * 0.75 + 19.0 * s
+                                }
+                                None => item.left + chip_pad,
                             };
-                            let text_right = if item.glyph.is_some() {
+                            let text_right = if item.icon.is_some() {
                                 item.right - chip_pad * 0.75
                             } else {
                                 item.right - chip_pad
@@ -1207,16 +1237,16 @@ impl TopBarState {
         &self.font_medium
     }
 
-    /// Retorna `(largura, texto, tooltip, alert_level)` ou `None` quando o widget
+    /// Retorna `(largura, texto, tooltip, alert_level, ícone)` ou `None` quando o widget
     /// deve ficar oculto (ex.: periféricos desativados ou cotas sem leitura).
-    fn build_widget_spec(&self, widget_id: &str) -> Option<(f32, String, String, u8)> {
+    fn build_widget_spec(&self, widget_id: &str) -> Option<(f32, String, String, u8, VectorIcon)> {
         let s = self.scale;
         let pad = 8.0 * s;
-        let (label, tip, alert) = match widget_id {
+        let (label, tip, alert, icon) = match widget_id {
             "cpu" => {
                 let text = match self.telemetry.cpu_percent {
-                    Some(v) => format!("CPU {:.0}%", v),
-                    None => "CPU —".to_owned(),
+                    Some(v) => format!("{:.0}%", v),
+                    None => "—".to_owned(),
                 };
                 let tip = match self.telemetry.cpu_percent {
                     Some(v) => {
@@ -1224,12 +1254,12 @@ impl TopBarState {
                     }
                     None => "CPU: aguardando leitura · clique: apps · duplo: Desempenho".to_owned(),
                 };
-                (text, tip, 0)
+                (text, tip, 0, VectorIcon::Cpu)
             }
             "ram" => {
                 let text = match self.telemetry.ram_percent {
-                    Some(v) => format!("RAM {:.0}%", v),
-                    None => "RAM —".to_owned(),
+                    Some(v) => format!("{:.0}%", v),
+                    None => "—".to_owned(),
                 };
                 let tip = self
                     .telemetry
@@ -1237,12 +1267,12 @@ impl TopBarState {
                     .clone()
                     .map(|detail| format!("{detail} · clique: apps · duplo: Desempenho"))
                     .unwrap_or_else(|| "Memória RAM · clique: apps · duplo: Desempenho".to_owned());
-                (text, tip, 0)
+                (text, tip, 0, VectorIcon::Ram)
             }
             "gpu" => {
                 let text = match self.telemetry.gpu_percent {
-                    Some(v) => format!("GPU {:.0}%", v),
-                    None => "GPU —".to_owned(),
+                    Some(v) => format!("{:.0}%", v),
+                    None => "—".to_owned(),
                 };
                 let tip = match self.telemetry.gpu_percent {
                     Some(v) => {
@@ -1250,14 +1280,14 @@ impl TopBarState {
                     }
                     None => "GPU: telemetria indisponível neste adaptador · clique: apps · duplo: Desempenho".to_owned(),
                 };
-                (text, tip, 0)
+                (text, tip, 0, VectorIcon::Gpu)
             }
             "network" => {
                 let text = match (self.telemetry.net_rx_bps, self.telemetry.net_tx_bps) {
                     (Some(rx), Some(tx)) => {
                         format!("↓{} ↑{}", format_rate_compact(rx), format_rate_compact(tx))
                     }
-                    _ => "Rede —".to_owned(),
+                    _ => "↓— ↑—".to_owned(),
                 };
                 let tip = match (self.telemetry.net_rx_bps, self.telemetry.net_tx_bps) {
                     (Some(rx), Some(tx)) => format!(
@@ -1267,13 +1297,13 @@ impl TopBarState {
                     ),
                     _ => "Rede: aguardando delta das interfaces ativas · clique: apps · duplo: Desempenho".to_owned(),
                 };
-                (text, tip, 0)
+                (text, tip, 0, VectorIcon::Network)
             }
             "peripherals" | "quotas" => return None,
             _ => return None,
         };
         let tw = self.measure_text(&label, &self.font_medium, 180.0 * s);
-        Some((tw + pad * 2.0, label, tip, alert))
+        Some((15.0 * s + 4.0 * s + tw + pad * 1.5, label, tip, alert, icon))
     }
 
     fn hit_at(&self, x: f32) -> Option<&HitItem> {
@@ -1916,6 +1946,7 @@ fn run_topbar_loop(
 
     let tooltip_hwnd = create_tooltip_window(hwnd, hinstance.into());
     let (clock_text, ms_next) = format_clock_pt_br();
+    let stroke_style = topbar_icons::create_round_stroke_style(&d2d_factory);
 
     let mut state = Box::new(TopBarState {
         hwnd,
@@ -1931,6 +1962,8 @@ fn run_topbar_loop(
         },
         appbar_space: None,
         surface,
+        d2d_factory,
+        stroke_style,
         dc_target,
         dwrite,
         font_bold,
