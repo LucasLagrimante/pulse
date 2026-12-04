@@ -100,12 +100,12 @@ use windows::{
                 MF_SEPARATOR, MF_STRING, MSG, MWMO_INPUTAVAILABLE, PM_NOREMOVE, QS_SENDMESSAGE,
                 SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SW_HIDE,
                 SW_MINIMIZE, SW_SHOWNA, SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-                TPM_RETURNCMD, ULW_ALPHA, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS, WM_APP,
-                WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY, WM_DISPLAYCHANGE, WM_DPICHANGED,
-                WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-                WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND, WM_TIMER, WNDCLASSW,
-                WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-                WS_POPUP,
+                TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WINEVENT_OUTOFCONTEXT,
+                WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY,
+                WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+                WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND,
+                WM_TIMER, WNDCLASSW, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+                WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
             },
         },
     },
@@ -538,18 +538,22 @@ unsafe extern "system" fn dock_wndproc(
             LRESULT(0)
         }
         WM_TIMER => {
-            match wparam.0 {
-                TIMER_RECONCILE_ID => {
-                    state.rebuild_items();
-                    state.render();
+            // Com o menu de contexto modal aberto, pausar timers evita
+            // redesenhar/mover a Dock e fechar o popup sob auto-hide.
+            if !state.menu_open {
+                match wparam.0 {
+                    TIMER_RECONCILE_ID => {
+                        state.rebuild_items();
+                        state.render();
+                    }
+                    TIMER_AUTOHIDE_ID => {
+                        state.update_visibility_state();
+                    }
+                    TIMER_ANIM_ID => {
+                        state.step_animation();
+                    }
+                    _ => {}
                 }
-                TIMER_AUTOHIDE_ID => {
-                    state.update_visibility_state();
-                }
-                TIMER_ANIM_ID => {
-                    state.step_animation();
-                }
-                _ => {}
             }
             LRESULT(0)
         }
