@@ -10,10 +10,12 @@
 pub mod answer;
 pub mod config;
 pub mod context;
+pub mod dictation;
 pub mod host;
 pub mod hotkey;
 pub mod intent;
 pub mod llm;
+pub mod meeting;
 pub mod memory;
 pub mod models;
 pub mod openrouter_models;
@@ -36,6 +38,7 @@ use tauri::{AppHandle, Emitter, Manager};
 
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static DOWNLOADS: Mutex<Option<HashMap<String, models::DownloadProgress>>> = Mutex::new(None);
+static DICTATION_HOTKEY_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 pub const DOWNLOAD_EVENT: &str = "pulse://assistant-download";
 
@@ -132,14 +135,25 @@ pub fn init(app: AppHandle) {
         std::sync::Arc::new(session::on_host_event),
     );
     session::init(app.clone());
-    // `pulse-windows --assistant-toggle` numa segunda instância: mesmo efeito
-    // do atalho global (útil no Wayland, ligado a um atalho do sistema).
+    dictation::init(&app);
+    meeting::init(&app);
+    // `pulse-windows --assistant-toggle` / `--dictation-toggle` numa segunda instância:
+    // mesmo efeito do atalho global (útil no Wayland, ligado a um atalho do sistema).
     #[cfg(unix)]
-    crate::single_instance::unix::set_assistant_handler(|| {
-        if is_enabled() {
-            std::thread::spawn(session::on_hotkey);
-        }
-    });
+    {
+        crate::single_instance::unix::set_assistant_handler(|| {
+            if is_enabled() {
+                std::thread::spawn(session::on_hotkey);
+            }
+        });
+        let app_for_dict = app.clone();
+        crate::single_instance::unix::set_dictation_handler(move || {
+            if is_enabled() && config::load().dictation.enabled {
+                let app = app_for_dict.clone();
+                std::thread::spawn(move || dictation::on_hotkey(&app));
+            }
+        });
+    }
     let enabled = crate::beta_features::load().pulse_assistant;
     let _ = std::thread::Builder::new()
         .name("pulse-assistant-start".into())
@@ -164,6 +178,8 @@ pub fn apply(enabled: bool) -> Result<(), String> {
     if !enabled {
         ENABLED.store(false, Ordering::Relaxed);
         hotkey::unregister();
+        hotkey::unregister_in(hotkey::Slot::Dictation);
+        dictation::cancel();
         session::interrupt();
         session::dismiss();
         host::stop();
@@ -190,6 +206,31 @@ pub fn reconfigure() -> Result<(), String> {
     let hotkey_result = hotkey::register(&cfg.hotkey, || {
         std::thread::spawn(session::on_hotkey);
     });
+    if cfg.dictation.enabled {
+        let app_for_dict = session::app_handle();
+        let dict_res =
+            hotkey::register_in(hotkey::Slot::Dictation, &cfg.dictation.hotkey, move || {
+                if let Some(app) = app_for_dict {
+                    std::thread::spawn(move || {
+                        let _ = dictation::toggle(app);
+                    });
+                }
+            });
+        crate::debug::record_result(
+            "dictation_hotkey_register",
+            0,
+            &dict_res,
+            "Falha ao registrar o atalho global de ditado",
+        );
+        *DICTATION_HOTKEY_ERROR
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = dict_res.err();
+    } else {
+        hotkey::unregister_in(hotkey::Slot::Dictation);
+        *DICTATION_HOTKEY_ERROR
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+    }
     if host::is_running() {
         host::send_if_running(&host_configure_command());
     }
@@ -224,6 +265,8 @@ pub struct AssistantStatus {
     pub hotkey_label: String,
     /// Limitação do atalho global nesta sessão (ex.: Wayland), se houver.
     pub hotkey_note: Option<String>,
+    /// Erro ao registrar o atalho global de ditado, se houver.
+    pub dictation_hotkey_error: Option<String>,
     pub config: config::AssistantConfig,
     pub models: Vec<models::ModelStatus>,
     pub downloads: Vec<models::DownloadProgress>,
@@ -248,6 +291,7 @@ fn status() -> AssistantStatus {
         voice_model_error: model_state.error,
         hotkey_label: hotkey::label(&cfg.hotkey),
         hotkey_note: hotkey::platform_note(),
+        dictation_hotkey_error: DICTATION_HOTKEY_ERROR.lock().ok().and_then(|g| g.clone()),
         models: models::statuses(),
         downloads: DOWNLOADS
             .lock()
@@ -531,9 +575,14 @@ pub async fn assistant_clear_brave_key() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn assistant_overlay_resize(width: f64, height: f64, pill: Option<bool>) {
+pub fn assistant_overlay_resize(width: f64, height: f64, pill: Option<bool>, center: Option<bool>) {
     if width.is_finite() && height.is_finite() {
         overlay::set_pill(pill.unwrap_or(false));
+        overlay::set_anchor(if center.unwrap_or(false) {
+            overlay::Anchor::BottomCenter
+        } else {
+            overlay::Anchor::BottomRight
+        });
         session::resize_overlay(width, height);
     }
 }
@@ -750,8 +799,176 @@ pub async fn assistant_unload_memory() -> Result<bool, String> {
         .map_err(|e| e.to_string())
 }
 
+// ---------------------------------------------------------------------------
+// Comandos Tauri — Ditado (Speech-to-Text)
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn dictation_get_state() -> dictation::DictationState {
+    dictation::current_state()
+}
+
+#[tauri::command]
+pub async fn dictation_toggle(app: AppHandle) -> Result<dictation::DictationState, String> {
+    tauri::async_runtime::spawn_blocking(move || dictation::toggle(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn dictation_cancel() {
+    dictation::cancel();
+}
+
+#[tauri::command]
+pub async fn dictation_list_history(
+    limit: Option<usize>,
+) -> Result<Vec<dictation::DictationEntry>, String> {
+    let n = limit.unwrap_or(50);
+    tauri::async_runtime::spawn_blocking(move || dictation::list_history(n))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn dictation_delete_entry(id: i64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || dictation::delete_entry(id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn dictation_clear_history() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(dictation::clear_history)
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn dictation_reprocess_entry(id: i64) -> Result<dictation::DictationEntry, String> {
+    tauri::async_runtime::spawn_blocking(move || dictation::reprocess_entry(id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+// ---------------------------------------------------------------------------
+// Comandos Tauri — Gerenciamento de Reuniões
+// ---------------------------------------------------------------------------
+
+#[tauri::command]
+pub fn meeting_get_status() -> meeting::MeetingStatus {
+    meeting::status()
+}
+
+#[tauri::command]
+pub async fn meeting_start(app: AppHandle) -> Result<meeting::MeetingStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::start_meeting(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_stop(
+    action: meeting::StopAction,
+    participants: Option<String>,
+) -> Result<meeting::MeetingStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::stop_meeting(action, participants))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn meeting_dismiss_invite() {
+    meeting::dismiss_invite();
+}
+
+#[tauri::command]
+pub async fn meeting_list() -> Result<Vec<meeting::history::MeetingInfo>, String> {
+    tauri::async_runtime::spawn_blocking(meeting::list_meetings)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn meeting_finalize(name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::finalize_meeting(&name))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_summarize(name: String, participants: Option<String>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::summarize_meeting(&name, participants))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_get_transcript(name: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::history::read_best_transcript(&name))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_read_file(name: String, file: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::history::read_meeting_file(&name, &file))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_open_file(name: String, file: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = meeting::history::resolve_meeting_dir(&name)?;
+        if file.contains("..") || file.contains('/') || file.contains('\\') {
+            return Err("Nome de arquivo inválido.".into());
+        }
+        meeting::history::open_path_in_os(&dir.join(file))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_open_folder(name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = meeting::history::resolve_meeting_dir(&name)?;
+        meeting::history::open_path_in_os(&dir)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_open_root_folder() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let root = meeting::history::meetings_root();
+        let _ = std::fs::create_dir_all(&root);
+        meeting::history::open_path_in_os(&root)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_delete_ai_files(name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::history::delete_ai_files(&name))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_delete(name: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::history::delete_meeting(&name))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Encerramento do app.
 pub fn shutdown() {
     hotkey::unregister();
+    hotkey::unregister_in(hotkey::Slot::Dictation);
+    dictation::cancel();
     host::stop();
 }

@@ -464,6 +464,7 @@ pub fn init(handle: AppHandle) {
                 late
             });
             if late {
+                overlay::set_anchor(overlay::Anchor::BottomRight);
                 overlay::set_pill(true);
                 overlay::show(app, overlay::SHORT_SIZE.0, overlay::SHORT_SIZE.1);
             }
@@ -714,8 +715,24 @@ fn listen_now(follow_up: bool) {
     }
 }
 
+/// Cancela qualquer escuta ativa do assistente quando outro recurso (Ditado)
+/// precisa assumir o microfone.
+pub fn cancel_for_external() {
+    let listening = with(|s| s.state.phase == "listening");
+    if listening {
+        host::send_if_running(&Command::ListenCancel);
+        update(|st| {
+            st.phase = "idle".into();
+            st.level = 0.0;
+        });
+    }
+}
+
 /// Eventos do processo de voz.
 pub fn on_host_event(event: Event) {
+    if super::dictation::on_host_event(&event) {
+        return;
+    }
     match event {
         Event::Listening => {
             if calibrating() {
@@ -894,7 +911,7 @@ pub fn on_host_event(event: Event) {
         Event::Unloaded => {
             set_voice_model_state("unloaded", None);
         }
-        Event::Ready { .. } | Event::Embedded { .. } => {}
+        Event::Ready { .. } | Event::Embedded { .. } | Event::Transcribed { .. } => {}
     }
 }
 
@@ -1502,11 +1519,15 @@ fn run_question(text: &str, generation: u64) -> Result<(), String> {
 
 /// O cartão pede o próprio tamanho (px lógicos) conforme o conteúdo.
 pub fn resize_overlay(width: f64, height: f64) {
+    let dictation_visible =
+        super::dictation::is_active() || super::dictation::current_state().phase != "idle";
     let (voice_only, phase) = with(|s| (s.state.voice_only, s.state.phase.clone()));
-    if voice_only || phase == "idle" {
+    if !dictation_visible && (voice_only || phase == "idle") {
         return;
     }
-    with(|s| s.show_pending = None);
+    if !dictation_visible {
+        with(|s| s.show_pending = None);
+    }
     if let Some(app) = app() {
         overlay::show(app, width, height);
     }

@@ -86,6 +86,116 @@ impl Default for VaultConfig {
     }
 }
 
+/// Prompt de pós-processamento para o Ditado (Speech-to-Text).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DictationPrompt {
+    pub id: String,
+    pub name: String,
+    pub prompt: String,
+}
+
+impl Default for DictationPrompt {
+    fn default() -> Self {
+        Self {
+            id: "clean".to_owned(),
+            name: "Limpar e pontuar".to_owned(),
+            prompt: default_dictation_prompts()[0].prompt.clone(),
+        }
+    }
+}
+
+pub fn default_dictation_prompts() -> Vec<DictationPrompt> {
+    vec![
+        DictationPrompt {
+            id: "clean".to_owned(),
+            name: "Limpar e pontuar".to_owned(),
+            prompt: "Corrija pontuação, capitalização e ortografia da transcrição ditada, removendo vícios de linguagem e repetições sem alterar o sentido nem adicionar informações. Devolva apenas o texto final pronto para colar.".to_owned(),
+        },
+        DictationPrompt {
+            id: "professional".to_owned(),
+            name: "Tom profissional".to_owned(),
+            prompt: "Reescreva a transcrição ditada em português claro, objetivo e profissional (ideal para e-mail ou Slack), preservando todos os fatos e sem inventar detalhes. Devolva apenas o texto final.".to_owned(),
+        },
+        DictationPrompt {
+            id: "bullets".to_owned(),
+            name: "Tópicos objetivos".to_owned(),
+            prompt: "Organize a transcrição ditada em tópicos concisos em Markdown (- item), mantendo fielmente tudo o que foi dito sem inventar informações. Devolva apenas os tópicos.".to_owned(),
+        },
+    ]
+}
+
+/// Preferências do módulo de Ditado (Speech-to-Text estilo Handy).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DictationConfig {
+    /// Ativa o atalho global de ditado.
+    pub enabled: bool,
+    /// Atalho global de ditado (padrão: Ctrl + Shift + D).
+    pub hotkey: HotkeyConfig,
+    /// Passa o texto transcrito pelo modelo OpenRouter configurado antes de colar.
+    pub post_process_enabled: bool,
+    /// Modelo OpenRouter para pós-processamento (vazio = mesmo modelo do Assistente).
+    pub post_process_model: String,
+    /// ID do prompt ativo em `post_process_prompts`.
+    pub post_process_prompt_id: String,
+    /// Prompts disponíveis para pós-processamento.
+    pub post_process_prompts: Vec<DictationPrompt>,
+    /// Vocabulário personalizado (nomes próprios, jargões técnicos) corrigido na transcrição.
+    pub custom_words: Vec<String>,
+    /// Método de colagem: `"ctrl_v"` | `"ctrl_shift_v"` | `"shift_insert"` | `"direct"` | `"none"`.
+    pub paste_mode: String,
+    /// Comportamento da área de transferência: `"dont_modify"` | `"copy_to_clipboard"`.
+    pub clipboard_handling: String,
+    /// Envia Enter automaticamente após colar.
+    pub auto_submit: bool,
+    /// Remove vícios de linguagem comuns ("é...", "hã...", "uh", "um") localmente.
+    pub remove_filler_words: bool,
+}
+
+impl Default for DictationConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            hotkey: HotkeyConfig {
+                ctrl: true,
+                alt: false,
+                shift: true,
+                win: false,
+                key: 0x44, // D
+            },
+            post_process_enabled: false,
+            post_process_model: String::new(),
+            post_process_prompt_id: "clean".to_owned(),
+            post_process_prompts: default_dictation_prompts(),
+            custom_words: Vec::new(),
+            paste_mode: "ctrl_v".to_owned(),
+            clipboard_handling: "dont_modify".to_owned(),
+            auto_submit: false,
+            remove_filler_words: true,
+        }
+    }
+}
+
+/// Preferências do módulo de Reuniões (detecção de chamadas + gravação + ata via OpenRouter).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MeetingConfig {
+    /// Detecta chamadas ativas (Meet, Teams, Zoom, Webex, Discord...) e oferece gravar.
+    pub auto_detect_calls: bool,
+    /// Modelo OpenRouter para revisão, resumo e ata (vazio = mesmo modelo do Assistente).
+    pub summary_model: String,
+}
+
+impl Default for MeetingConfig {
+    fn default() -> Self {
+        Self {
+            auto_detect_calls: true,
+            summary_model: String::new(),
+        }
+    }
+}
+
 /// Uma gravação do treino do nome.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
@@ -165,6 +275,10 @@ pub struct AssistantConfig {
     /// Curadoria automática quando a conversa esfria (uma chamada curta ao
     /// modelo configurado, só se houve trocas novas).
     pub memory_auto_curate: bool,
+    /// Configurações do Ditado (Speech-to-Text + pós-processamento OpenRouter).
+    pub dictation: DictationConfig,
+    /// Configurações do Gerenciamento de Reuniões.
+    pub meeting: MeetingConfig,
 }
 
 impl Default for AssistantConfig {
@@ -193,6 +307,8 @@ impl Default for AssistantConfig {
             compact_context: true,
             memory_enabled: true,
             memory_auto_curate: true,
+            dictation: DictationConfig::default(),
+            meeting: MeetingConfig::default(),
         }
     }
 }
@@ -332,7 +448,82 @@ impl AssistantConfig {
             .collect();
         self.card_seconds = self.card_seconds.clamp(3, 60);
         self.conversation_idle_minutes = self.conversation_idle_minutes.min(240);
+        if !hotkey_is_usable(&self.dictation.hotkey) {
+            self.dictation.hotkey = DictationConfig::default().hotkey;
+        }
+        self.dictation.post_process_model = if is_valid_model_id(&self.dictation.post_process_model)
+        {
+            self.dictation.post_process_model.trim().to_owned()
+        } else {
+            String::new()
+        };
+        if self.dictation.post_process_prompts.is_empty() {
+            self.dictation.post_process_prompts = default_dictation_prompts();
+        } else {
+            self.dictation.post_process_prompts.truncate(16);
+            for p in &mut self.dictation.post_process_prompts {
+                p.id = p.id.trim().chars().take(40).collect();
+                p.name = p.name.trim().chars().take(60).collect();
+                p.prompt = p.prompt.trim().chars().take(2000).collect();
+            }
+            self.dictation
+                .post_process_prompts
+                .retain(|p| !p.id.is_empty() && !p.name.is_empty() && !p.prompt.is_empty());
+            if self.dictation.post_process_prompts.is_empty() {
+                self.dictation.post_process_prompts = default_dictation_prompts();
+            }
+        }
+        if !self
+            .dictation
+            .post_process_prompts
+            .iter()
+            .any(|p| p.id == self.dictation.post_process_prompt_id)
+        {
+            self.dictation.post_process_prompt_id =
+                self.dictation.post_process_prompts[0].id.clone();
+        }
+        self.dictation.custom_words = clean_list(self.dictation.custom_words, false, 120);
+        // Compatibilidade com configs antigas que salvavam `"clipboard"`.
+        if self.dictation.paste_mode == "clipboard" {
+            self.dictation.paste_mode = "none".to_owned();
+            self.dictation.clipboard_handling = "copy_to_clipboard".to_owned();
+        }
+        if !matches!(
+            self.dictation.paste_mode.as_str(),
+            "ctrl_v" | "ctrl_shift_v" | "shift_insert" | "direct" | "none"
+        ) {
+            self.dictation.paste_mode = "ctrl_v".to_owned();
+        }
+        if !matches!(
+            self.dictation.clipboard_handling.as_str(),
+            "dont_modify" | "copy_to_clipboard"
+        ) {
+            self.dictation.clipboard_handling = "dont_modify".to_owned();
+        }
+        self.meeting.summary_model = if is_valid_model_id(&self.meeting.summary_model) {
+            self.meeting.summary_model.trim().to_owned()
+        } else {
+            String::new()
+        };
         self
+    }
+
+    /// Modelo efetivo para pós-processamento de ditado.
+    pub fn dictation_model_or_default(&self) -> &str {
+        if self.dictation.post_process_model.is_empty() {
+            &self.model
+        } else {
+            &self.dictation.post_process_model
+        }
+    }
+
+    /// Modelo efetivo para revisão/resumo/ata de reuniões.
+    pub fn meeting_model_or_default(&self) -> &str {
+        if self.meeting.summary_model.is_empty() {
+            &self.model
+        } else {
+            &self.meeting.summary_model
+        }
     }
 
     /// Modelo efetivo para pedidos com imagem.

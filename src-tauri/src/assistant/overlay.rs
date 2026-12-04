@@ -26,6 +26,40 @@ pub const LABEL: &str = "assistant-overlay";
 /// Formato atual: pílula (ouvindo/pensando) ou cartão.
 static PILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
+/// Posição do overlay na área útil do monitor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Anchor {
+    /// Canto inferior direito (Pulse Assistente).
+    BottomRight = 0,
+    /// Centralizado na base (pílula compacta de Ditado).
+    BottomCenter = 1,
+}
+
+static ANCHOR: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+fn current_anchor() -> Anchor {
+    if ANCHOR.load(std::sync::atomic::Ordering::Relaxed) == Anchor::BottomCenter as u8 {
+        Anchor::BottomCenter
+    } else {
+        Anchor::BottomRight
+    }
+}
+
+/// Define a posição (canto direito ou centro inferior) antes do próximo `show`.
+pub fn set_anchor(anchor: Anchor) {
+    if ANCHOR.swap(anchor as u8, std::sync::atomic::Ordering::Relaxed) != anchor as u8 {
+        #[cfg(windows)]
+        {
+            *LAST_RECT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        #[cfg(target_os = "linux")]
+        {
+            *linux::LAST_RECT.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+    }
+}
+
 /// Define o formato antes do próximo `show` (o frontend informa).
 pub fn set_pill(pill: bool) {
     if PILL.swap(pill, std::sync::atomic::Ordering::Relaxed) != pill {
@@ -362,38 +396,46 @@ mod linux {
         Some((area.position, area.size, monitor.scale_factor()))
     }
 
-    /// Canto inferior direito (pura, para teste).
-    pub fn corner(
+    /// Canto inferior direito ou centro inferior (pura, para teste).
+    pub fn place_in_work_area(
         area_pos: (i32, i32),
         area_size: (u32, u32),
         size: (i32, i32),
         margin: (i32, i32),
+        centered: bool,
     ) -> (i32, i32) {
         let right = area_pos.0 + area_size.0 as i32;
         let bottom = area_pos.1 + area_size.1 as i32;
-        (
-            (right - size.0 - margin.0).max(area_pos.0),
-            (bottom - size.1 - margin.1).max(area_pos.1),
-        )
+        let x = if centered {
+            (area_pos.0 + (area_size.0 as i32 - size.0) / 2).max(area_pos.0)
+        } else {
+            (right - size.0 - margin.0).max(area_pos.0)
+        };
+        (x, (bottom - size.1 - margin.1).max(area_pos.1))
     }
 
     #[cfg(test)]
     mod tests {
         #[test]
-        fn places_in_bottom_right_of_work_area() {
+        fn places_in_bottom_right_and_center_of_work_area() {
             // Monitor 1920x1080 com painel de 44 px embaixo.
             assert_eq!(
-                super::corner((0, 0), (1920, 1036), (420, 104), (32, 40)),
+                super::place_in_work_area((0, 0), (1920, 1036), (420, 104), (32, 40), false),
                 (1468, 892)
+            );
+            // Pílula compacta centralizada (176x42).
+            assert_eq!(
+                super::place_in_work_area((0, 0), (1920, 1036), (176, 42), (32, 40), true),
+                (872, 954)
             );
             // Segundo monitor à direita.
             assert_eq!(
-                super::corner((1920, 0), (2560, 1440), (840, 208), (64, 80)),
+                super::place_in_work_area((1920, 0), (2560, 1440), (840, 208), (64, 80), false),
                 (3576, 1152)
             );
             // Área menor que a janela: não sai pela esquerda/topo.
             assert_eq!(
-                super::corner((0, 0), (100, 100), (420, 104), (32, 40)),
+                super::place_in_work_area((0, 0), (100, 100), (420, 104), (32, 40), false),
                 (0, 0)
             );
         }
@@ -452,9 +494,12 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
         let before = win::foreground();
         let (area, scale) = win::target_work_area();
         let pw = (width.clamp(48.0, 480.0) * scale).round() as i32;
-        let ph = (height.clamp(48.0, 640.0) * scale).round() as i32;
+        let ph = (height.clamp(36.0, 640.0) * scale).round() as i32;
         let margin = (MARGIN_X * scale).round() as i32;
-        let x = area.right - pw - margin;
+        let x = match current_anchor() {
+            Anchor::BottomCenter => (area.left + (area.right - area.left - pw) / 2).max(area.left),
+            Anchor::BottomRight => area.right - pw - margin,
+        };
         let mut y = area.bottom - ph - (MARGIN_Y * scale).round() as i32;
         // A Dock do Pulse também é topmost e ocupa a base da tela: o overlay
         // fica acima dela, senão as duas disputam a Z-order e piscam juntas.
@@ -509,12 +554,18 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
             return true;
         };
         let pw = (width.clamp(48.0, 480.0) * scale).round() as i32;
-        let ph = (height.clamp(48.0, 640.0) * scale).round() as i32;
+        let ph = (height.clamp(36.0, 640.0) * scale).round() as i32;
         let margin = (
             (MARGIN_X * scale).round() as i32,
             (MARGIN_Y * scale).round() as i32,
         );
-        let (x, y) = linux::corner((pos.x, pos.y), (size.width, size.height), (pw, ph), margin);
+        let (x, y) = linux::place_in_work_area(
+            (pos.x, pos.y),
+            (size.width, size.height),
+            (pw, ph),
+            margin,
+            current_anchor() == Anchor::BottomCenter,
+        );
         let rect = (x, y, pw, ph);
         let visible = w.is_visible().unwrap_or(false);
         let mut last = linux::LAST_RECT.lock().unwrap_or_else(|e| e.into_inner());

@@ -133,9 +133,12 @@ pub mod unix {
     static ASSISTANT_HANDLER: OnceLock<FocusHandler> = OnceLock::new();
     /// Alternar o Pulse Runner (`--launcher-toggle`), mesmo molde do assistente.
     static LAUNCHER_HANDLER: OnceLock<FocusHandler> = OnceLock::new();
+    /// Alternar o Ditado (`--dictation-toggle`), mesmo molde do assistente.
+    static DICTATION_HANDLER: OnceLock<FocusHandler> = OnceLock::new();
     const FOCUS_MESSAGE: &[u8] = b"focus\n";
     const ASSISTANT_MESSAGE: &[u8] = b"assistant\n";
     const LAUNCHER_MESSAGE: &[u8] = b"launcher\n";
+    const DICTATION_MESSAGE: &[u8] = b"dictation\n";
 
     /// Mensagem que a segunda instância manda para a dona.
     pub fn message_for_args<S: AsRef<str>>(args: &[S]) -> &'static [u8] {
@@ -149,6 +152,11 @@ pub mod unix {
             .any(|a| a.as_ref() == crate::assistant::hotkey::RUNNER_TOGGLE_ARG)
         {
             LAUNCHER_MESSAGE
+        } else if args
+            .iter()
+            .any(|a| a.as_ref() == crate::assistant::hotkey::DICTATION_TOGGLE_ARG)
+        {
+            DICTATION_MESSAGE
         } else {
             FOCUS_MESSAGE
         }
@@ -163,6 +171,11 @@ pub mod unix {
     /// Registra a ação de alternar o Pulse Runner (pedido sem dono é ignorado).
     pub fn set_launcher_handler(handler: impl Fn() + Send + Sync + 'static) {
         let _ = LAUNCHER_HANDLER.set(Box::new(handler));
+    }
+
+    /// Registra a ação de alternar o Ditado (pedido sem dono é ignorado).
+    pub fn set_dictation_handler(handler: impl Fn() + Send + Sync + 'static) {
+        let _ = DICTATION_HANDLER.set(Box::new(handler));
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -278,6 +291,10 @@ pub mod unix {
                         if let Some(handler) = LAUNCHER_HANDLER.get() {
                             handler();
                         }
+                    } else if buffer[..read].starts_with(b"dictation") {
+                        if let Some(handler) = DICTATION_HANDLER.get() {
+                            handler();
+                        }
                     }
                 }
             });
@@ -359,6 +376,10 @@ mod tests {
         assert_eq!(
             message_for_args(&["pulse-windows", "--launcher-toggle"]),
             b"launcher\n"
+        );
+        assert_eq!(
+            message_for_args(&["pulse-windows", "--dictation-toggle"]),
+            b"dictation\n"
         );
     }
 
