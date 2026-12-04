@@ -102,9 +102,20 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 
 ## P1 — qualidade e robustez
 
-- [ ] **P1-1 · `unwrap()`/`expect()`/`panic!` em caminho de produção.**
+- [x] **P1-1 · `unwrap()`/`expect()`/`panic!` em caminho de produção.** (1fcf5df)
   Inventariar por arquivo e converter comandos Tauri para `Result<_, String>` com erro real
   (`debug::record_failure`). Excluir testes e invariantes documentadas.
+  Fechado em 2026-12-04: inventário em `docs/evolution/unwrap-audit.md`. A varredura bruta dava
+  472 ocorrências, mas 437 estão em `#[cfg(test)]`/specs e só **23** ficavam em código de
+  produção — nenhuma delas em comando Tauri (194 comandos, zero `unwrap`/`expect`/`panic!`) e
+  nenhum `.lock().unwrap()` restante. Dez foram convertidas para erro propagado ou caminho sem
+  pânico: `tray.rs` (parent da pasta de preferências), `assistant/usage_db.rs` (`with_conn`),
+  `assistant/vault/chunk.rs` (`flush`, com teste de documento vazio),
+  `custom_dock/linux_controls.rs` (`split_terse`), `custom_dock/linux_windows.rs`
+  (`with_connection`), `uninstall/footprint.rs` (`measure_one_unix`, 3x) e `splash.rs` (lock do
+  handle). As 13 restantes são invariantes documentadas: 12 regex compiladas de literais
+  constantes (`assistant/secrets.rs` 11, `subscription_usage.rs` 1) e o `expect` do
+  `Builder::run` no bootstrap. A regra para código novo ficou registrada no fim da auditoria.
 - [ ] **P1-2 · Cobertura de testes dos módulos críticos sem teste.**
   Prioridade: `disk_analyzer`, `services`, `startup_inventory`, `quota_history`, `tray`.
   Meta: um teste de comportamento por módulo/etapa, não cobertura cosmética.
@@ -135,6 +146,15 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
 
+- **2026-12-04 · Contagem de `unwrap` por `grep` superestima a dívida em ~20x.** Em
+  `src-tauri/src` a varredura bruta dava 472 ocorrências e o código de produção tinha 23: o resto
+  estava em `#[cfg(test)]` — inclusive blocos `#[cfg(all(test, target_os = ...))]`, que uma busca
+  por `#[cfg(test)]` literal não remove. Para medir dívida de pânico, apague primeiro os itens de
+  teste por contagem de chaves, não por linha, senão o número assusta e esconde o que importa.
+- **2026-12-04 · `scripts/rust-check.sh` precisa de `node` no PATH mesmo em etapa só de Rust.** O
+  script chama `node` (hook do build) antes de invocar o cargo; sem o export do nvm ele morre em
+  `node: command not found` e não chega ao espelho. Sempre
+  `export PATH="$HOME/.nvm/versions/node/v24.18.0/bin:..."` antes do gate.
 - **2026-12-03 · `clipped: []` em módulo que caiu no `CrashBoundary` é falso limpo — o fixture era a causa.**
   Serviços, Segurança e Rede e segurança recebiam `[]` do `mockIPC` e liam campos de um array
   (`.services`, `.sessions`, `.processes`), caíam no error boundary e a tela ficava sem sombras — o
