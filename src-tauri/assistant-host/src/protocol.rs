@@ -61,6 +61,10 @@ pub enum Command {
         /// Treino do nome: devolve também a impressão acústica da fala.
         #[serde(default)]
         collect_voice: bool,
+        /// Ditado manual: não encerra automaticamente no silêncio (VAD);
+        /// grava continuamente até receber `ListenFlush` ou `ListenCancel`.
+        #[serde(default)]
+        manual_stop: bool,
     },
     /// Cancela a escuta em andamento sem transcrever.
     ListenCancel,
@@ -201,7 +205,8 @@ mod tests {
                 wait_seconds: 8.0,
                 max_seconds: 20.0,
                 continue_seconds: 0.0,
-                collect_voice: false
+                collect_voice: false,
+                manual_stop: false,
             }
         );
     }

@@ -131,6 +131,7 @@ export function AssistantOverlay() {
   const [bars, setBars] = useState<number[]>(() => Array(WAVE_BARS).fill(0));
   const [dictBars, setDictBars] = useState<number[]>(() => Array(DICTATION_WAVE_BARS).fill(0));
   const [dictAudioReady, setDictAudioReady] = useState(false);
+  const [dictNoAudioHint, setDictNoAudioHint] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const lastSize = useRef("");
   const levelRef = useRef(0);
@@ -210,16 +211,29 @@ export function AssistantOverlay() {
       lastSize.current = "";
       dictLevelRef.current = 0;
       setDictAudioReady(false);
+      setDictNoAudioHint(false);
       setDictBars(Array(DICTATION_WAVE_BARS).fill(0));
     } else if (dictPhase == null) {
       lastSize.current = "";
       setDictAudioReady(false);
+      setDictNoAudioHint(false);
     }
   }, [dictPhase]);
 
+  // Se ficar 6s gravando sem nenhum sinal de microfone, exibe aviso discreto
+  // na própria pílula sem encerrar a gravação.
+  useEffect(() => {
+    if (dictPhase !== "listening" || dictAudioReady) {
+      setDictNoAudioHint(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setDictNoAudioHint(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [dictPhase, dictAudioReady]);
+
   useEffect(() => {
     if (dictPhase !== "listening") return;
-    if (dictLevel > 0.002) setDictAudioReady(true);
+    if (dictLevel > 0.004) setDictAudioReady(true);
     const next = smoothLevel(dictLevelRef.current, dictLevel);
     dictLevelRef.current = next;
     setDictBars(prev => [...prev.slice(1), next]);
@@ -255,7 +269,9 @@ export function AssistantOverlay() {
           ? 216
           : dictation.phase === "error"
             ? 272
-            : 176;
+            : dictation.phase === "listening" && dictNoAudioHint
+              ? 224
+              : 176;
       const height = DICTATION_PILL_HEIGHT;
       const key = `dict:${width}x${height}`;
       if (key === lastSize.current) return;
@@ -288,7 +304,7 @@ export function AssistantOverlay() {
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [card, compact, dictation, state.phase, appearance]);
+  }, [card, compact, dictation, dictNoAudioHint, state.phase, appearance]);
 
   if (dictation && dictation.phase !== "idle") {
     const working = dictation.phase === "transcribing" || dictation.phase === "polishing";
@@ -308,26 +324,29 @@ export function AssistantOverlay() {
             <span className="dictation-spinner" aria-hidden="true" />
           ) : (
             <span
-              className={`dictation-dot${dictation.phase === "listening" ? (dictAudioReady ? " is-ready" : " is-arming") : ""}${isDone ? " is-done" : ""}${isError ? " is-error" : ""}`}
+              className={`dictation-dot${dictation.phase === "listening" ? (dictNoAudioHint ? " is-warn" : dictAudioReady ? " is-ready" : " is-arming") : ""}${isDone ? " is-done" : ""}${isError ? " is-error" : ""}`}
               aria-hidden="true"
             />
           )}
         </div>
 
         <div className="dictation-pill-c">
-          {dictation.phase === "listening" && (
-            <span className={`dictation-wave${dictAudioReady ? " is-ready" : " is-arming"}`} aria-hidden="true">
-              {dictBars.map((b, i) => (
-                <i
-                  key={i}
-                  style={{
-                    height: `${Math.max(3, Math.min(18, 3 + Math.pow(b, 0.7) * 15)).toFixed(1)}px`,
-                    "--i": i,
-                  } as CSSProperties}
-                />
-              ))}
-            </span>
-          )}
+          {dictation.phase === "listening" &&
+            (dictNoAudioHint ? (
+              <span className="dictation-label is-warn">Sem áudio detectado</span>
+            ) : (
+              <span className={`dictation-wave${dictAudioReady ? " is-ready" : " is-arming"}`} aria-hidden="true">
+                {dictBars.map((b, i) => (
+                  <i
+                    key={i}
+                    style={{
+                      height: `${Math.max(3, Math.min(18, 3 + Math.pow(b, 0.7) * 15)).toFixed(1)}px`,
+                      "--i": i,
+                    } as CSSProperties}
+                  />
+                ))}
+              </span>
+            ))}
           {working && <span className="dictation-label">{workLabel}</span>}
           {isDone && <span className="dictation-label">Colado</span>}
           {isError && (

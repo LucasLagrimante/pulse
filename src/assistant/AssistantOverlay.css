@@ -699,6 +699,10 @@ body:has(.assistant-overlay-idle) {
   background: var(--neu-danger);
 }
 
+.dictation-dot.is-warn {
+  background: var(--neu-warning);
+}
+
 .dictation-spinner {
   width: 13px;
   height: 13px;
@@ -748,6 +752,10 @@ body:has(.assistant-overlay-idle) {
 
 .dictation-label.is-error {
   color: var(--neu-danger);
+}
+
+.dictation-label.is-warn {
+  color: var(--neu-warning);
 }
 
 .dictation-cancel {

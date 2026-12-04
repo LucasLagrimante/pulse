@@ -726,6 +726,8 @@ enum Mode {
         started: Instant,
         speech_at: Option<Instant>,
         wait: Duration,
+        /// Ditado manual: não encerra automaticamente no silêncio (só em `ListenFlush`).
+        manual_stop: bool,
     },
     Wake,
     /// Pedido já transcrito; segue ouvindo um possível complemento até
@@ -1037,6 +1039,7 @@ impl Engine {
                 max_seconds,
                 continue_seconds,
                 collect_voice,
+                manual_stop,
             } => {
                 self.collect_voice = collect_voice;
                 self.max_speech = max_seconds.clamp(3.0, 60.0);
@@ -1057,6 +1060,7 @@ impl Engine {
                             started: Instant::now(),
                             speech_at: None,
                             wait: Duration::from_secs_f32(wait_seconds.clamp(2.0, 30.0)),
+                            manual_stop,
                         };
                         self.announce_listening = true;
                     }
@@ -1282,9 +1286,14 @@ impl Engine {
             self.last_level = Instant::now();
         }
 
-        if matches!(self.mode, Mode::Command { .. }) {
+        if let Mode::Command { manual_stop, .. } = self.mode {
             self.live.extend_from_slice(&samples);
-            let max = SAMPLE_RATE as usize * LIVE_WINDOW_SECONDS;
+            let max_secs = if manual_stop {
+                300
+            } else {
+                LIVE_WINDOW_SECONDS
+            };
+            let max = SAMPLE_RATE as usize * max_secs;
             if self.live.len() > max {
                 let excess = self.live.len() - max;
                 self.live.drain(..excess);
@@ -1296,6 +1305,17 @@ impl Engine {
         {
             self.announce_listening = false;
             emit(&Event::Listening);
+        }
+        if matches!(
+            self.mode,
+            Mode::Command {
+                manual_stop: true,
+                ..
+            }
+        ) {
+            // Ditado manual: acumula continuamente em `self.live` sem encerrar
+            // pelo VAD nem por timeout de silêncio; só transcreve em `ListenFlush`.
+            return;
         }
         self.pending.extend_from_slice(&samples);
         let Some(vad) = self.vad.as_ref() else {
@@ -1333,6 +1353,7 @@ impl Engine {
                 started,
                 speech_at,
                 wait,
+                manual_stop,
             } => {
                 let mut speech_at = speech_at;
                 if detected && speech_at.is_none() {
@@ -1358,6 +1379,7 @@ impl Engine {
                         started,
                         speech_at,
                         wait,
+                        manual_stop,
                     };
                     return;
                 }
@@ -1418,6 +1440,7 @@ impl Engine {
                         started,
                         speech_at,
                         wait,
+                        manual_stop,
                     };
                 }
             }

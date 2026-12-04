@@ -165,6 +165,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         max_seconds: 60.0,
         continue_seconds: 0.0,
         collect_voice: false,
+        manual_stop: true,
     }) {
         if let Ok(mut guard) = rt().lock() {
             guard.active = false;
