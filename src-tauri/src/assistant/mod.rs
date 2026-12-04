@@ -150,7 +150,9 @@ pub fn init(app: AppHandle) {
         crate::single_instance::unix::set_dictation_handler(move || {
             if is_enabled() && config::load().dictation.enabled {
                 let app = app_for_dict.clone();
-                std::thread::spawn(move || dictation::on_hotkey(&app));
+                std::thread::spawn(move || {
+                    let _ = dictation::toggle(&app);
+                });
             }
         });
     }
@@ -207,24 +209,34 @@ pub fn reconfigure() -> Result<(), String> {
         std::thread::spawn(session::on_hotkey);
     });
     if cfg.dictation.enabled {
-        let app_for_dict = session::app_handle();
-        let dict_res =
-            hotkey::register_in(hotkey::Slot::Dictation, &cfg.dictation.hotkey, move || {
-                if let Some(app) = app_for_dict {
-                    std::thread::spawn(move || {
-                        let _ = dictation::toggle(app);
-                    });
-                }
-            });
-        crate::debug::record_result(
-            "dictation_hotkey_register",
-            0,
-            &dict_res,
-            "Falha ao registrar o atalho global de ditado",
-        );
-        *DICTATION_HOTKEY_ERROR
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = dict_res.err();
+        if cfg.dictation.hotkey == cfg.hotkey {
+            hotkey::unregister_in(hotkey::Slot::Dictation);
+            *DICTATION_HOTKEY_ERROR
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(
+                "O atalho do ditado não pode ser igual ao atalho do Assistente. Escolha outra combinação."
+                    .into(),
+            );
+        } else {
+            let app_for_dict = session::app_handle();
+            let dict_res =
+                hotkey::register_in(hotkey::Slot::Dictation, &cfg.dictation.hotkey, move || {
+                    if let Some(app) = app_for_dict {
+                        std::thread::spawn(move || {
+                            let _ = dictation::toggle(app);
+                        });
+                    }
+                });
+            crate::debug::record_result(
+                "dictation_hotkey_register",
+                0,
+                &dict_res,
+                "Falha ao registrar o atalho global de ditado",
+            );
+            *DICTATION_HOTKEY_ERROR
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = dict_res.err();
+        }
     } else {
         hotkey::unregister_in(hotkey::Slot::Dictation);
         *DICTATION_HOTKEY_ERROR

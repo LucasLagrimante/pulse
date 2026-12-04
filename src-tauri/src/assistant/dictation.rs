@@ -214,6 +214,11 @@ pub fn on_host_event(event: &host::protocol::Event) -> bool {
     }
     use host::protocol::Event;
     match event {
+        Event::Listening | Event::Wake { .. } | Event::Heard { .. } | Event::More { .. } => {
+            // Consome eventos de escuta/wake enquanto o ditado está ativo
+            // para não vazar para `session::on_host_event` e abrir o overlay do Assistente.
+            true
+        }
         Event::Level { rms } => {
             if let Ok(mut guard) = rt().lock() {
                 guard.state.level = (*rms).clamp(0.0, 1.0);

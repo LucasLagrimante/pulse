@@ -505,7 +505,21 @@ export function AssistantHub({
   const hotkey = config.hotkey;
   const patchHotkey = (patch: Partial<HotkeyConfig>) => {
     const next = { ...hotkey, ...patch };
-    if (hotkeyIsUsable(next)) void save({ hotkey: next });
+    if (!hotkeyIsUsable(next)) return;
+    const dictHk = config.dictation?.hotkey;
+    if (
+      config.dictation?.enabled &&
+      dictHk &&
+      dictHk.ctrl === next.ctrl &&
+      dictHk.alt === next.alt &&
+      dictHk.shift === next.shift &&
+      dictHk.win === next.win &&
+      dictHk.key === next.key
+    ) {
+      setError("O atalho do Assistente não pode ser igual ao atalho do Ditado.");
+      return;
+    }
+    void save({ hotkey: next });
   };
   const ready = voiceDone && brainDone && !textOnly;
 

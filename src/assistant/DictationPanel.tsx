@@ -117,9 +117,18 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
     void onSaveConfig({ dictation: { ...dictCfg, ...patch } });
   };
 
+  const hotkeysEqual = (a: HotkeyConfig, b: HotkeyConfig) =>
+    a.ctrl === b.ctrl && a.alt === b.alt && a.shift === b.shift && a.win === b.win && a.key === b.key;
+
   const patchHotkey = (patch: Partial<HotkeyConfig>) => {
     const next = { ...dictCfg.hotkey, ...patch };
-    if (hotkeyIsUsable(next)) patchDictation({ hotkey: next });
+    if (!hotkeyIsUsable(next)) return;
+    if (hotkeysEqual(next, status.config.hotkey)) {
+      setError("O atalho do ditado não pode ser igual ao atalho do Assistente.");
+      return;
+    }
+    setError(null);
+    patchDictation({ hotkey: next });
   };
 
   const handleToggle = async () => {
