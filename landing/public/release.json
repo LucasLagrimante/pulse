@@ -1,6 +1,6 @@
 {
   "product": "Pulse",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "platform": "Windows 11 x64",
   "platforms": [
     "Windows 11 x64",
@@ -10,28 +10,28 @@
   "installer": {
     "filename": "Pulse-latest-x64-setup.exe",
     "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe",
-    "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.9.0/Pulse_1.9.0_x64-setup.exe",
-    "sizeBytes": 12655958,
-    "sizeFormatted": "12,1 MB",
-    "sha256": "95a64a2f4cfe7344b8870d45556020495894f309546723da087990fe4b30cf3d"
+    "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.10.0/Pulse_1.10.0_x64-setup.exe",
+    "sizeBytes": 12805315,
+    "sizeFormatted": "12,2 MB",
+    "sha256": "cf443675f68fa6959ff8ed44f366bfb9b4be1dabb18adea138ac14a87b1b90c1"
   },
   "linux": {
     "deb": {
       "filename": "Pulse-latest-amd64.deb",
       "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb",
-      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.9.0/Pulse_1.9.0_amd64.deb",
-      "sizeBytes": 9922954,
-      "sizeFormatted": "9,5 MB",
-      "sha256": "8229ffc7ec421d5c000bc9f96c41e5f454a485882a945a2105dbbb32373d02a9"
+      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.10.0/Pulse_1.10.0_amd64.deb",
+      "sizeBytes": 10124274,
+      "sizeFormatted": "9,7 MB",
+      "sha256": "db518906dec628442aefda2eaa5dd95528f1c26099e081ab5a0297a12cc853f0"
     },
     "appimage": {
       "filename": "Pulse-latest-amd64.AppImage",
       "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage",
-      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.9.0/Pulse_1.9.0_amd64.AppImage",
-      "sizeBytes": 87538168,
-      "sizeFormatted": "83,5 MB",
-      "sha256": "dff66db7f76de5004e411902f88a06ad8dccff42deb6841e5e88734da8c0c968"
+      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.10.0/Pulse_1.10.0_amd64.AppImage",
+      "sizeBytes": 87697912,
+      "sizeFormatted": "83,6 MB",
+      "sha256": "5af94ba3ea9afdc5b7b777b2874bc395f38089bdbab72a164c52b5d8bb704215"
     }
   },
-  "updatedAt": "2026-12-03"
+  "updatedAt": "2026-12-04"
 }
