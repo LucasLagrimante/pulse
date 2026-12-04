@@ -216,12 +216,17 @@ pub fn split_terse(line: &str) -> Vec<String> {
     while let Some(c) = chars.next() {
         match c {
             '\\' => {
-                if let Some(next) = chars.next() {
-                    fields.last_mut().unwrap().push(next);
+                let next = chars.next();
+                if let (Some(field), Some(next)) = (fields.last_mut(), next) {
+                    field.push(next);
                 }
             }
             ':' => fields.push(String::new()),
-            _ => fields.last_mut().unwrap().push(c),
+            _ => {
+                if let Some(field) = fields.last_mut() {
+                    field.push(c);
+                }
+            }
         }
     }
     fields

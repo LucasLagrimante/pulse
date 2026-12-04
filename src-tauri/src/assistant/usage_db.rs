@@ -86,7 +86,10 @@ fn with_conn<T>(f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, S
         let _ = prune(&conn, now_ms());
         *guard = Some(conn);
     }
-    f(guard.as_ref().expect("conexão aberta"))
+    let conn = guard
+        .as_ref()
+        .ok_or_else(|| "Banco de uso indisponível".to_string())?;
+    f(conn)
 }
 
 pub fn now_ms() -> i64 {

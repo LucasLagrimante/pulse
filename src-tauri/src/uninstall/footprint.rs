@@ -561,10 +561,10 @@ fn measure_one_unix(ctx: &Context, app_id: &str, mode: Mode) -> AppFootprint {
     let parsed = parse_id(&app.id);
 
     // 1. Instalação do programa conforme a origem.
-    match parsed.as_ref().map(|id| id.source.as_str()) {
+    match parsed.as_ref() {
         #[cfg(target_os = "linux")]
-        Some(SOURCE_DEB) => {
-            let key = &parsed.as_ref().unwrap().key;
+        Some(id) if id.source == SOURCE_DEB => {
+            let key = &id.key;
             match measure_deb_package(key, mode) {
                 Some(Ok(measure)) => {
                     result.measured_bytes = Some(measure.bytes);
@@ -577,8 +577,8 @@ fn measure_one_unix(ctx: &Context, app_id: &str, mode: Mode) -> AppFootprint {
             }
         }
         #[cfg(target_os = "linux")]
-        Some(SOURCE_APPIMAGE) => {
-            let key = &parsed.as_ref().unwrap().key;
+        Some(id) if id.source == SOURCE_APPIMAGE => {
+            let key = &id.key;
             let path = Path::new(key);
             result.install_location = Some(key.clone());
             match fs::symlink_metadata(path) {
@@ -595,7 +595,7 @@ fn measure_one_unix(ctx: &Context, app_id: &str, mode: Mode) -> AppFootprint {
             }
         }
         #[cfg(target_os = "linux")]
-        Some(SOURCE_FLATPAK) => {
+        Some(id) if id.source == SOURCE_FLATPAK => {
             if let Some(dir) = app.install_location.as_deref() {
                 let normalized = normalize(Path::new(dir));
                 let path = Path::new(&normalized);
@@ -628,7 +628,7 @@ fn measure_one_unix(ctx: &Context, app_id: &str, mode: Mode) -> AppFootprint {
             }
         }
         #[cfg(target_os = "linux")]
-        Some(SOURCE_SNAP) => {
+        Some(id) if id.source == SOURCE_SNAP => {
             if let Some(dir) = app.install_location.as_deref() {
                 let normalized = normalize(Path::new(dir));
                 let path = Path::new(&normalized);
@@ -652,9 +652,9 @@ fn measure_one_unix(ctx: &Context, app_id: &str, mode: Mode) -> AppFootprint {
                     Some("Pasta de montagem do Snap não encontrada".to_string());
             }
         }
-        Some(SOURCE_MAC_APP) => {
+        Some(id) if id.source == SOURCE_MAC_APP => {
             // TODO(macos): validar em hardware.
-            let key = &parsed.as_ref().unwrap().key;
+            let key = &id.key;
             let path = Path::new(key);
             result.install_location = Some(key.clone());
             let roots: Vec<PathBuf> = super::apps_macos::app_roots(ctx.home.as_deref())

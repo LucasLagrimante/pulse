@@ -92,7 +92,10 @@ fn with_connection<R>(f: impl FnOnce(&Connection) -> Result<R, String>) -> Resul
     if guard.is_none() {
         *guard = Some(Session(Connection::open()?));
     }
-    let result = f(&guard.as_ref().expect("sessão aberta").0);
+    let session = guard
+        .as_ref()
+        .ok_or_else(|| "Sessão X11 indisponível".to_string())?;
+    let result = f(&session.0);
     if result.is_err() {
         // Conexão possivelmente quebrada (servidor reiniciou): reabre na próxima.
         *guard = None;

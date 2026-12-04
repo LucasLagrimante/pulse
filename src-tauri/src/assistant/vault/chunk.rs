@@ -78,8 +78,10 @@ pub fn chunk_markdown(title: &str, text: &str) -> Vec<Chunk> {
     let flush = |para: &mut String, sections: &mut Vec<(String, Vec<String>)>| {
         let p = para.trim();
         if !p.is_empty() {
-            for piece in split_long(p) {
-                sections.last_mut().expect("seção").1.push(piece);
+            if let Some(section) = sections.last_mut() {
+                for piece in split_long(p) {
+                    section.1.push(piece);
+                }
             }
         }
         para.clear();
@@ -187,6 +189,27 @@ mod tests {
         // O último parágrafo de um trecho reaparece no seguinte.
         let last_of_first = c[0].text.split("\n\n").last().unwrap();
         assert!(c[1].text.starts_with(last_of_first));
+    }
+
+    #[test]
+    fn empty_document_yields_no_chunk_and_never_panics() {
+        for md in ["", "\n\n  \n", "\n\t\n"] {
+            assert!(
+                chunk_markdown("", md).is_empty(),
+                "entrada {md:?} inventou trecho sem título"
+            );
+            assert!(
+                chunk_markdown("Manual", md).is_empty(),
+                "entrada {md:?} inventou trecho com título"
+            );
+        }
+        // Documento patológico não pode devolver trecho vazio: o texto é o que
+        // indexa a busca, e um trecho em branco só ocupa espaço.
+        for md in ["```\n", "$", "#\n", "\u{0}", "---\n---\n"] {
+            assert!(chunk_markdown("T", md)
+                .iter()
+                .all(|c| !c.text.trim().is_empty()));
+        }
     }
 
     #[test]
