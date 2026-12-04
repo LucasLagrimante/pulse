@@ -1417,6 +1417,43 @@ pub fn open_disk_item(path: String, reveal: bool) -> Result<(), String> {
 mod tests {
     use super::*;
 
+    /// Snapshot parcial precisa caber no orçamento de nós sem perder volume:
+    /// os filhos maiores ficam, o resto vira um item agregado e a soma dos
+    /// bytes continua igual à do pai.
+    #[test]
+    fn stream_snapshot_keeps_largest_children_and_sums_the_rest() {
+        let tree = build_synthetic_tree(1, 5, 10);
+        let total_size: u64 = tree.children.iter().map(|child| child.size_bytes).sum();
+        let compacted = compact_stream_snapshot(&tree, 2, 3, 0);
+        assert_eq!(compacted.children.len(), 3);
+        assert_eq!(compacted.size_bytes, total_size);
+        let aggregated = compacted.children.last().expect("item agregado");
+        assert!(
+            aggregated.name.starts_with("[Outros "),
+            "último item deveria ser o agregado: {}",
+            aggregated.name
+        );
+        let summed: u64 = compacted
+            .children
+            .iter()
+            .map(|child| child.size_bytes)
+            .sum();
+        assert_eq!(summed, total_size, "o agregado não pode perder bytes");
+    }
+
+    /// Abaixo do limite de profundidade o snapshot troca a subárvore por um item
+    /// de pendência que carrega os totais já medidos.
+    #[test]
+    fn stream_snapshot_replaces_depth_beyond_the_limit_with_a_total() {
+        let tree = build_synthetic_tree(1, 2, 5);
+        let compacted = compact_stream_snapshot(&tree, 0, 4, 0);
+        assert_eq!(compacted.children.len(), 1);
+        let pending = &compacted.children[0];
+        assert_eq!(pending.name, "[Níveis abaixo ainda em análise]");
+        assert_eq!(pending.size_bytes, tree.size_bytes);
+        assert_eq!(pending.file_count, tree.file_count);
+    }
+
     #[test]
     fn parses_drives_json_multiple() {
         let json = r#"[
