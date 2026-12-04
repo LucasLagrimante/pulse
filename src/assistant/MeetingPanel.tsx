@@ -2,18 +2,21 @@ import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useState } from "react";
 import {
   assistantApi,
+  DEFAULT_DICTATION_CONFIG,
   DEFAULT_MEETING_CONFIG,
   MEETING_STATE_EVENT,
   MEETINGS_CHANGED_EVENT,
   errorText,
   type AssistantConfig,
   type AssistantStatus,
+  type HotkeyConfig,
   type MeetingConfig,
   type MeetingInfo,
   type MeetingState,
   type MeetingStatus,
   type MeetingStopAction,
 } from "./assistantApi";
+import { HOTKEY_KEYS, hotkeyIsUsable } from "./AssistantHub";
 import { MiniMarkdown } from "./MiniMarkdown";
 import "./DictationMeeting.css";
 
@@ -59,7 +62,12 @@ function formatDate(ms: number): string {
 }
 
 export function MeetingPanel({ status, onSaveConfig }: Props) {
-  const meetCfg: MeetingConfig = status.config.meeting ?? DEFAULT_MEETING_CONFIG;
+  const meetCfg: MeetingConfig = {
+    ...DEFAULT_MEETING_CONFIG,
+    ...(status.config.meeting ?? {}),
+    hotkey: status.config.meeting?.hotkey ?? DEFAULT_MEETING_CONFIG.hotkey!,
+  };
+  const meetingHotkey: HotkeyConfig = meetCfg.hotkey ?? DEFAULT_MEETING_CONFIG.hotkey!;
   const [live, setLive] = useState<MeetingStatus>({
     phase: "idle",
     name: null,
@@ -71,6 +79,8 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
     inviteDismissed: false,
     lastError: null,
   });
+  const isRecording = live.phase === "recording" || live.phase === "stopmenu";
+  const isLiveBusy = isRecording || live.phase === "finishing" || live.phase === "summarizing";
   const [meetings, setMeetings] = useState<MeetingInfo[]>([]);
   const [participantsDraft, setParticipantsDraft] = useState("");
   const [cardParticipants, setCardParticipants] = useState<Record<string, string>>({});
@@ -142,6 +152,25 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
 
   const patchMeeting = (patch: Partial<MeetingConfig>) => {
     void onSaveConfig({ meeting: { ...meetCfg, ...patch } });
+  };
+
+  const hotkeysEqual = (a: HotkeyConfig, b: HotkeyConfig) =>
+    a.ctrl === b.ctrl && a.alt === b.alt && a.shift === b.shift && a.win === b.win && a.key === b.key;
+
+  const patchMeetingHotkey = (patch: Partial<HotkeyConfig>) => {
+    const next = { ...meetingHotkey, ...patch };
+    if (!hotkeyIsUsable(next)) return;
+    const dictCfg = status.config.dictation ?? DEFAULT_DICTATION_CONFIG;
+    if (hotkeysEqual(next, status.config.hotkey)) {
+      setError("O atalho de reunião não pode ser igual ao atalho do Assistente.");
+      return;
+    }
+    if (dictCfg.enabled && hotkeysEqual(next, dictCfg.hotkey)) {
+      setError("O atalho de reunião não pode ser igual ao atalho do Ditado.");
+      return;
+    }
+    setError(null);
+    patchMeeting({ hotkey: next });
   };
 
   const handleStart = async () => {
@@ -261,7 +290,7 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
             </p>
           </div>
           <div className="dm-actions">
-            {live.phase === "idle" && (
+            {!isLiveBusy && (
               <button
                 type="button"
                 className="dm-btn dm-btn-primary"
@@ -287,12 +316,16 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
           </p>
         )}
 
-        {live.phase !== "idle" && (
+        {isLiveBusy && (
           <div className="dm-recording-box">
             <div className="dm-row-between">
               <div className="dm-meta">
                 <span className="dm-pill dm-pill-listening">
-                  {live.phase === "finishing" ? "Finalizando gravação…" : `Gravando · ${formatDuration(live.elapsedSecs)}`}
+                  {live.phase === "finishing"
+                    ? "Finalizando gravação…"
+                    : live.phase === "summarizing"
+                      ? "Gerando resumo e ata…"
+                      : `Gravando · ${formatDuration(live.elapsedSecs)}`}
                 </span>
                 <span>{live.lines} falas transcritas</span>
               </div>
@@ -319,7 +352,7 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
               </div>
             </div>
 
-            {live.phase === "recording" && (
+            {isRecording && (
               <>
                 <label className="dm-field">
                   <span>Participantes (opcional — seu nome primeiro, separados por vírgula)</span>
@@ -369,6 +402,54 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
       </section>
 
       <section className="dm-card" aria-label="Preferências de reuniões">
+        <div className="dm-row-between">
+          <div>
+            <h4>Atalho global de reunião</h4>
+            <p className="dm-muted">
+              Inicia a transcrição da reunião ou abre o menu flutuante de encerramento com preenchimento de participantes.
+            </p>
+          </div>
+          <label className="beta-switch">
+            <input
+              type="checkbox"
+              checked={Boolean(meetCfg.hotkeyEnabled)}
+              onChange={e => patchMeeting({ hotkeyEnabled: e.target.checked })}
+            />
+            <span className="beta-switch-track" aria-hidden="true" />
+          </label>
+        </div>
+
+        <div className="dm-hotkey-row">
+          {(["ctrl", "alt", "shift", "win"] as const).map(mod => (
+            <label key={mod} className="dm-chip-check">
+              <input
+                type="checkbox"
+                checked={meetingHotkey[mod]}
+                onChange={e => patchMeetingHotkey({ [mod]: e.target.checked })}
+              />
+              <span>{mod === "win" ? "Win/Super" : mod.toUpperCase()}</span>
+            </label>
+          ))}
+          <select
+            className="dm-select"
+            aria-label="Tecla do atalho de reunião"
+            value={meetingHotkey.key}
+            onChange={e => patchMeetingHotkey({ key: Number(e.target.value) })}
+          >
+            {HOTKEY_KEYS.map(k => (
+              <option key={k.code} value={k.code}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {status.meetingHotkeyError && (
+          <p className="dm-error" role="alert">
+            {status.meetingHotkeyError}
+          </p>
+        )}
+
         <div className="dm-row-between">
           <div>
             <h4>Detecção automática de chamadas</h4>
