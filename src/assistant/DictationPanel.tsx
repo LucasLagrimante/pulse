@@ -12,6 +12,7 @@ import {
   type DictationConfig,
   type DictationEntry,
   type DictationPasteMode,
+  type DictationPasteSupport,
   type DictationPrompt,
   type DictationState,
   type HotkeyConfig,
@@ -63,6 +64,29 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
   const [showNewPrompt, setShowNewPrompt] = useState(false);
   const [modelDraft, setModelDraft] = useState(dictCfg.postProcessModel);
   const [catalogIds, setCatalogIds] = useState<string[]>([]);
+  const [pasteSupport, setPasteSupport] = useState<DictationPasteSupport | null>(null);
+  const [installCopied, setInstallCopied] = useState(false);
+
+  const checkPasteSupport = useCallback(() => {
+    void assistantApi
+      .dictationPasteSupport()
+      .then(s => setPasteSupport(s ?? null))
+      .catch(() => setPasteSupport(null));
+  }, []);
+
+  useEffect(() => {
+    checkPasteSupport();
+  }, [checkPasteSupport]);
+
+  const copyInstallCommand = async (command: string) => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setInstallCopied(true);
+      window.setTimeout(() => setInstallCopied(false), 1800);
+    } catch {
+      setError("Não foi possível copiar o comando.");
+    }
+  };
 
   useEffect(() => {
     setModelDraft(dictCfg.postProcessModel);
@@ -250,6 +274,36 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
           <p className="dm-warn" role="status">
             Baixe um modelo de reconhecimento de voz (ex.: Parakeet Ultra) na aba Assistente para usar o ditado.
           </p>
+        )}
+
+        {pasteSupport && !pasteSupport.autoPaste && pasteSupport.missing.length > 0 && (
+          <div className="dm-warn dm-paste-warn" role="status">
+            <p>
+              <strong>Colagem automática desativada.</strong>{" "}
+              {pasteSupport.clipboard
+                ? "O texto ditado vai para a área de transferência e você cola com Ctrl+V."
+                : "Sem ferramenta de área de transferência, o texto ditado fica só no histórico abaixo."}{" "}
+              Para colar sozinho no cursor, instale <code>{pasteSupport.missing.join(", ")}</code>
+              {pasteSupport.session === "wayland" ? " (sessão Wayland)." : " (sessão X11)."}
+            </p>
+            <div className="dm-actions">
+              {pasteSupport.installCommand && (
+                <>
+                  <code className="dm-cmd">{pasteSupport.installCommand}</code>
+                  <button
+                    type="button"
+                    className="dm-btn"
+                    onClick={() => void copyInstallCommand(pasteSupport.installCommand!)}
+                  >
+                    {installCopied ? "Copiado" : "Copiar comando"}
+                  </button>
+                </>
+              )}
+              <button type="button" className="dm-btn" onClick={checkPasteSupport}>
+                Verificar de novo
+              </button>
+            </div>
+          </div>
         )}
 
         <div className="dm-status-row">

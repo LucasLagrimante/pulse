@@ -331,6 +331,7 @@ pub fn run() {
             assistant::assistant_test_voice,
             assistant::assistant_unload_memory,
             assistant::dictation_get_state,
+            assistant::dictation_paste_support,
             assistant::dictation_toggle,
             assistant::dictation_cancel,
             assistant::dictation_list_history,

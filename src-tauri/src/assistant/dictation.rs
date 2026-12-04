@@ -385,6 +385,7 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
         guard.active = false;
     }
     let has_issue = paste_err.is_some() || warning.is_some();
+    let paste_failed = paste_err.is_some();
     set_state(DictationState {
         phase: if paste_err.is_some() { "error" } else { "done" }.into(),
         partial: String::new(),
@@ -393,7 +394,15 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
         last_error: paste_err.or(warning),
         post_processed,
     });
-    schedule_overlay_hide(Duration::from_millis(if has_issue { 2400 } else { 500 }));
+    // Falha de colagem pede ação do usuário (instalar ferramenta): fica mais
+    // tempo na tela; o painel de Ditado também mostra o aviso fixo.
+    schedule_overlay_hide(Duration::from_millis(if paste_failed {
+        6000
+    } else if has_issue {
+        2400
+    } else {
+        500
+    }));
 }
 
 /// Pós-processamento via OpenRouter reutilizando `llm::complete`, `PrivacyConfig` e `usage_db`.
@@ -603,6 +612,99 @@ fn edit_distance_leq_one(a: &str, b: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 static PASTE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Ferramentas de que a colagem automática depende neste sistema.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct PasteSupport {
+    /// `true` quando o ditado consegue colar sozinho no cursor.
+    pub auto_paste: bool,
+    /// `true` quando ao menos copia para a área de transferência.
+    pub clipboard: bool,
+    /// Pacotes que faltam (ex.: `xdotool`), na ordem sugerida de instalação.
+    pub missing: Vec<String>,
+    /// Comando sugerido para instalar o que falta, se o gerenciador for conhecido.
+    pub install_command: Option<String>,
+    /// `"x11"`, `"wayland"` ou `"windows"`.
+    pub session: String,
+}
+
+/// Decide o que falta a partir das ferramentas presentes (pura, para teste).
+pub fn paste_support_from(
+    wayland: bool,
+    has: &dyn Fn(&str) -> bool,
+    package_manager: Option<&str>,
+) -> PasteSupport {
+    let (typers, clips, want_typer, want_clip): (&[&str], &[&str], &str, &str) = if wayland {
+        (
+            &["wtype", "ydotool", "xdotool"],
+            &["wl-copy", "xclip", "xsel"],
+            "wtype",
+            "wl-clipboard",
+        )
+    } else {
+        (
+            &["xdotool", "ydotool"],
+            &["xclip", "xsel"],
+            "xdotool",
+            "xclip",
+        )
+    };
+    let typer = typers.iter().any(|b| has(b));
+    let clip = clips.iter().any(|b| has(b));
+    let mut missing = Vec::new();
+    if !clip {
+        missing.push(want_clip.to_owned());
+    }
+    if !typer {
+        missing.push(want_typer.to_owned());
+    }
+    let install_command = (!missing.is_empty())
+        .then(|| {
+            let pkgs = missing.join(" ");
+            match package_manager? {
+                "apt" => Some(format!("sudo apt install {pkgs}")),
+                "dnf" => Some(format!("sudo dnf install {pkgs}")),
+                "pacman" => Some(format!("sudo pacman -S {pkgs}")),
+                "zypper" => Some(format!("sudo zypper install {pkgs}")),
+                _ => None,
+            }
+        })
+        .flatten();
+    PasteSupport {
+        auto_paste: typer && clip,
+        clipboard: clip,
+        missing,
+        install_command,
+        session: if wayland { "wayland" } else { "x11" }.into(),
+    }
+}
+
+/// Situação da colagem automática nesta máquina (painel de Ditado).
+pub fn paste_support() -> PasteSupport {
+    #[cfg(target_os = "linux")]
+    {
+        fn in_path(bin: &str) -> bool {
+            std::env::var_os("PATH").is_some_and(|paths| {
+                std::env::split_paths(&paths).any(|dir| dir.join(bin).is_file())
+            })
+        }
+        let manager = ["apt", "dnf", "pacman", "zypper"]
+            .into_iter()
+            .find(|m| in_path(m));
+        paste_support_from(super::x11::wayland_session(), &in_path, manager)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        PasteSupport {
+            auto_paste: cfg!(windows),
+            clipboard: cfg!(windows),
+            missing: Vec::new(),
+            install_command: None,
+            session: if cfg!(windows) { "windows" } else { "other" }.into(),
+        }
+    }
+}
 
 /// Entrega o texto ditado conforme o método de colagem (`ctrl_v`, `ctrl_shift_v`,
 /// `shift_insert`, `direct`, `none`) e o comportamento de clipboard (`dont_modify`
@@ -1039,9 +1141,9 @@ fn platform_deliver(
     }
 
     Err(if wayland {
-        "Texto copiado para a área de transferência (instale wtype ou ydotool para colagem automática no Wayland)."
+        "Copiado (Ctrl+V). Para colar sozinho, instale wtype"
     } else {
-        "Texto copiado para a área de transferência (instale xdotool para colagem automática no X11)."
+        "Copiado (Ctrl+V). Para colar sozinho, instale xdotool"
     }
     .into())
 }
@@ -1244,6 +1346,25 @@ pub fn reprocess_entry(id: i64) -> Result<DictationEntry, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paste_support_aponta_o_que_falta() {
+        // X11 com xclip e sem xdotool (caso real): copia, não cola.
+        let s = paste_support_from(false, &|b| b == "xclip", Some("apt"));
+        assert!(s.clipboard && !s.auto_paste);
+        assert_eq!(s.missing, vec!["xdotool"]);
+        assert_eq!(
+            s.install_command.as_deref(),
+            Some("sudo apt install xdotool")
+        );
+        // Nada instalado no Wayland, gerenciador desconhecido: sem comando.
+        let s = paste_support_from(true, &|_| false, None);
+        assert_eq!(s.missing, vec!["wl-clipboard", "wtype"]);
+        assert!(s.install_command.is_none() && !s.clipboard);
+        // Tudo presente: nada a sugerir.
+        let s = paste_support_from(false, &|_| true, Some("apt"));
+        assert!(s.auto_paste && s.missing.is_empty() && s.install_command.is_none());
+    }
 
     #[test]
     fn strips_think_blocks_and_invisible_chars() {
