@@ -204,6 +204,11 @@ fn apply_window_theme<R: tauri::Runtime>(app: &AppHandle<R>, theme: &str) {
         if matches!(window.label(), "shell-dock" | "splash") {
             continue;
         }
+        // O overlay do assistente também é transparente no Linux (a curva da
+        // pílula/cartão vem do CSS); no Windows ele é opaco e segue o tema.
+        if cfg!(target_os = "linux") && window.label() == crate::assistant::overlay::LABEL {
+            continue;
+        }
         let _ = window.set_theme(Some(window_theme));
         let _ = window.set_background_color(Some(background));
     }

@@ -21,6 +21,32 @@ body:has(.assistant-overlay-idle) {
   background: var(--neu-surface);
 }
 
+/* Linux: sem DWM nem região de janela; a janela é transparente e o próprio
+   painel faz a curva (pílula com raio total, cartão com 18px). */
+html[data-os="linux"][data-window="assistant-overlay"],
+html[data-os="linux"][data-window="assistant-overlay"] body,
+html[data-os="linux"][data-window="assistant-overlay"] #root,
+html[data-os="linux"] .assistant-overlay-idle {
+  /* `theme-foundation.css` pinta `--neu-bg` com !important em html/body/#root. */
+  background: transparent !important;
+}
+
+html[data-os="linux"] .assistant-pill,
+html[data-os="linux"] .dictation-pill {
+  border-radius: 999px;
+}
+
+html[data-os="linux"] .assistant-pill,
+html[data-os="linux"] .dictation-pill,
+html[data-os="linux"] .assistant-card {
+  /* A faixa colorida da base do cartão não pode vazar pela curva. */
+  overflow: clip;
+}
+
+html[data-os="linux"] .assistant-card {
+  border-radius: 18px;
+}
+
 @property --orb-angle {
   syntax: "<angle>";
   inherits: false;
