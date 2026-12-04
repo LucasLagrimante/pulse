@@ -6,6 +6,11 @@ export const ASSISTANT_STATE_EVENT = "pulse://assistant-state";
 export const ASSISTANT_MODEL_STATE_EVENT = "pulse://assistant-model-state";
 export const ASSISTANT_DOWNLOAD_EVENT = "pulse://assistant-download";
 export const ASSISTANT_CONFIG_CHANGED_EVENT = "pulse://assistant-config-changed";
+export const DICTATION_STATE_EVENT = "pulse://dictation-state";
+export const DICTATION_CHANGED_EVENT = "pulse://dictation-changed";
+export const MEETING_STATE_EVENT = "pulse://meeting-state";
+export const MEETINGS_CHANGED_EVENT = "pulse://meetings-changed";
+export const MEETING_INVITE_EVENT = "pulse://meeting-invite";
 
 export type VoiceModelStateName = "unloaded" | "loading" | "ready" | "error";
 
@@ -25,6 +30,122 @@ export type PrivacyConfig = {
 };
 
 export type VaultConfig = { path: string; outputFolder: string; excludedFolders: string[] };
+
+export type DictationPrompt = {
+  id: string;
+  name: string;
+  prompt: string;
+};
+
+export type DictationPasteMode =
+  | "ctrl_v"
+  | "ctrl_shift_v"
+  | "shift_insert"
+  | "direct"
+  | "none";
+
+export type DictationClipboardHandling = "dont_modify" | "copy_to_clipboard";
+
+export type DictationConfig = {
+  enabled: boolean;
+  hotkey: HotkeyConfig;
+  postProcessEnabled: boolean;
+  postProcessModel: string;
+  postProcessPromptId: string;
+  postProcessPrompts: DictationPrompt[];
+  customWords: string[];
+  pasteMode: DictationPasteMode;
+  clipboardHandling?: DictationClipboardHandling;
+  autoSubmit: boolean;
+  removeFillerWords: boolean;
+};
+
+export type MeetingConfig = {
+  autoDetectCalls: boolean;
+  summaryModel: string;
+};
+
+export type DictationState = {
+  phase: "idle" | "listening" | "transcribing" | "polishing" | "done" | "error";
+  partial: string;
+  level: number;
+  lastText: string;
+  lastError: string | null;
+  postProcessed: boolean;
+};
+
+export type DictationEntry = {
+  id: number;
+  createdAtMs: number;
+  rawText: string;
+  finalText: string;
+  postProcessed: boolean;
+  promptName: string | null;
+  model: string | null;
+  audioMs: number;
+  sttMs: number;
+  pasted: boolean;
+};
+
+export type MeetingStopAction = "transcribe" | "summarize" | "nothing";
+
+export type MeetingStatus = {
+  phase: "idle" | "recording" | "finishing";
+  name: string | null;
+  elapsedSecs: number;
+  micLevel: number;
+  systemLevel: number;
+  lines: number;
+  detectedCall: string | null;
+  inviteDismissed: boolean;
+  lastError: string | null;
+};
+
+export type MeetingState =
+  | "recording"
+  | "finishing"
+  | "unfinished"
+  | "transcribed"
+  | "summarizing"
+  | "summarized";
+
+export type MeetingInfo = {
+  name: string;
+  timestampMs: number;
+  durationSecs: number;
+  speakers: string[];
+  lines: number;
+  preview: string;
+  state: MeetingState;
+  files: string[];
+  participants: string[];
+};
+
+export const DEFAULT_DICTATION_CONFIG: DictationConfig = {
+  enabled: false,
+  hotkey: { ctrl: true, alt: false, shift: true, win: false, key: 0x44 },
+  postProcessEnabled: false,
+  postProcessModel: "",
+  postProcessPromptId: "clean",
+  postProcessPrompts: [
+    {
+      id: "clean",
+      name: "Limpar e pontuar",
+      prompt:
+        "Corrija pontuação, capitalização e ortografia da transcrição ditada, removendo vícios de linguagem e repetições sem alterar o sentido nem adicionar informações. Devolva apenas o texto final pronto para colar.",
+    },
+  ],
+  customWords: [],
+  pasteMode: "ctrl_v",
+  clipboardHandling: "dont_modify",
+  autoSubmit: false,
+  removeFillerWords: true,
+};
+
+export const DEFAULT_MEETING_CONFIG: MeetingConfig = {
+  autoDetectCalls: true,
+  summaryModel: "",
+};
 
 export type AssistantConfig = {
   hotkey: HotkeyConfig;
@@ -58,6 +179,10 @@ export type AssistantConfig = {
   memoryEnabled: boolean;
   /** Curadoria automática quando a conversa fica parada. */
   memoryAutoCurate: boolean;
+  /** Preferências do Ditado (Speech-to-Text + pós-processamento OpenRouter). */
+  dictation?: DictationConfig;
+  /** Preferências do Gerenciamento de Reuniões. */
+  meeting?: MeetingConfig;
 };
 
 export type MemoryKind = "alma" | "memoria";
@@ -170,6 +295,8 @@ export type AssistantStatus = {
   hotkeyLabel: string;
   /** Limitação do atalho global nesta sessão (ex.: Wayland). */
   hotkeyNote?: string | null;
+  /** Erro ao registrar o atalho global de ditado, se houver. */
+  dictationHotkeyError?: string | null;
   config: AssistantConfig;
   models: LocalModelStatus[];
   downloads: DownloadProgress[];
@@ -488,8 +615,8 @@ export const assistantApi = {
   setBraveKey: (key: string) => invoke<void>("assistant_set_brave_key", { key }),
   clearBraveKey: () => invoke<void>("assistant_clear_brave_key"),
   setOpenRouterKey: (apiKey: string) => invoke<unknown>("set_openrouter_api_key", { apiKey }),
-  overlayResize: (width: number, height: number, pill = false) =>
-    invoke<void>("assistant_overlay_resize", { width, height, pill }),
+  overlayResize: (width: number, height: number, pill = false, center = false) =>
+    invoke<void>("assistant_overlay_resize", { width, height, pill, center }),
   overlayDismiss: () => invoke<void>("assistant_overlay_dismiss"),
   toggleListening: () => invoke<void>("assistant_toggle_listening"),
   newConversation: () => invoke<void>("assistant_new_conversation"),
@@ -509,4 +636,29 @@ export const assistantApi = {
   overlayState: async () => sanitizeOverlayState(await invoke<unknown>("assistant_overlay_state")),
   askText: (text: string) => invoke<void>("assistant_ask_text", { text }),
   testVoice: () => invoke<void>("assistant_test_voice"),
+  // Ditado (Speech-to-Text)
+  dictationState: () => invoke<DictationState>("dictation_get_state"),
+  dictationToggle: () => invoke<DictationState>("dictation_toggle"),
+  dictationCancel: () => invoke<void>("dictation_cancel"),
+  dictationHistory: (limit = 50) => invoke<DictationEntry[]>("dictation_list_history", { limit }),
+  dictationDeleteEntry: (id: number) => invoke<void>("dictation_delete_entry", { id }),
+  dictationClearHistory: () => invoke<void>("dictation_clear_history"),
+  dictationReprocessEntry: (id: number) => invoke<DictationEntry>("dictation_reprocess_entry", { id }),
+  // Reuniões
+  meetingStatus: () => invoke<MeetingStatus>("meeting_get_status"),
+  meetingStart: () => invoke<MeetingStatus>("meeting_start"),
+  meetingStop: (action: MeetingStopAction, participants?: string | null) =>
+    invoke<MeetingStatus>("meeting_stop", { action, participants: participants ?? null }),
+  meetingDismissInvite: () => invoke<void>("meeting_dismiss_invite"),
+  meetingList: () => invoke<MeetingInfo[]>("meeting_list"),
+  meetingFinalize: (name: string) => invoke<void>("meeting_finalize", { name }),
+  meetingSummarize: (name: string, participants?: string | null) =>
+    invoke<void>("meeting_summarize", { name, participants: participants ?? null }),
+  meetingTranscript: (name: string) => invoke<string>("meeting_get_transcript", { name }),
+  meetingReadFile: (name: string, file: string) => invoke<string>("meeting_read_file", { name, file }),
+  meetingOpenFile: (name: string, file: string) => invoke<void>("meeting_open_file", { name, file }),
+  meetingOpenFolder: (name: string) => invoke<void>("meeting_open_folder", { name }),
+  meetingOpenRootFolder: () => invoke<void>("meeting_open_root_folder"),
+  meetingDeleteAiFiles: (name: string) => invoke<void>("meeting_delete_ai_files", { name }),
+  meetingDelete: (name: string) => invoke<void>("meeting_delete", { name }),
 };

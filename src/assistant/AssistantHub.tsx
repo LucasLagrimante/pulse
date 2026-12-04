@@ -19,6 +19,8 @@ import {
   type OverlayState,
 } from "./assistantApi";
 import { ModelPicker, OpenRouterKeyField, PrivacySettings, WebSearchSettings } from "./ModelPrivacyPanel";
+import { DictationPanel } from "./DictationPanel";
+import { MeetingPanel } from "./MeetingPanel";
 import { MemoryPanel } from "./MemoryPanel";
 import { UsagePanel } from "./UsagePanel";
 import { VaultPanel } from "./VaultPanel";
@@ -283,6 +285,7 @@ export function AssistantHub({
   const [downloads, setDownloads] = useState<Record<string, DownloadProgress>>({});
   const [modelBusy, setModelBusy] = useState<string | null>(null);
   const [packBusy, setPackBusy] = useState(false);
+  const [activeTab, setActiveTab] = useState<"assistant" | "dictation" | "meetings">("assistant");
   const [openStep, setOpenStep] = useState<number | null>(null);
   const [callConfirmed, setCallConfirmed] = useState(readCallConfirmed);
   const [heard, setHeard] = useState("");
@@ -556,7 +559,42 @@ export function AssistantHub({
 
       {enabled && (
         <>
-          <ol className="assistant-steps" aria-label="Configuração guiada">
+          <nav className="assistant-subtabs" aria-label="Modos do Pulse Assistente">
+            <button
+              type="button"
+              className={`assistant-subtab${activeTab === "assistant" ? " is-active" : ""}`}
+              onClick={() => setActiveTab("assistant")}
+            >
+              Assistente
+            </button>
+            <button
+              type="button"
+              className={`assistant-subtab${activeTab === "dictation" ? " is-active" : ""}`}
+              onClick={() => setActiveTab("dictation")}
+            >
+              Ditado (STT)
+              {config.dictation?.enabled && <span className="assistant-subtab-dot" aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className={`assistant-subtab${activeTab === "meetings" ? " is-active" : ""}`}
+              onClick={() => setActiveTab("meetings")}
+            >
+              Reuniões
+            </button>
+          </nav>
+
+          {activeTab === "dictation" && (
+            <DictationPanel status={status} onSaveConfig={save} />
+          )}
+
+          {activeTab === "meetings" && (
+            <MeetingPanel status={status} onSaveConfig={save} />
+          )}
+
+          {activeTab === "assistant" && (
+            <>
+              <ol className="assistant-steps" aria-label="Configuração guiada">
             <Step
               index={1}
               title="Voz no seu computador"
@@ -847,6 +885,8 @@ export function AssistantHub({
               <VaultPanel status={status} busy={busy} onSave={patch => void save(patch)} onRefresh={() => void refresh()} />
             </details>
           </div>
+            </>
+          )}
         </>
       )}
     </section>
