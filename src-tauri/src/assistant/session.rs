@@ -1522,11 +1522,16 @@ fn run_question(text: &str, generation: u64) -> Result<(), String> {
 pub fn resize_overlay(width: f64, height: f64) {
     let dictation_visible =
         super::dictation::is_active() || super::dictation::current_state().phase != "idle";
+    // Cartões da reunião (menu de encerrar, resultado, convite) medem a altura
+    // no frontend: com o assistente ocioso o pedido era descartado e a janela
+    // ficava no tamanho da pílula, cortando o cartão.
+    let meeting = super::meeting::status();
+    let meeting_visible = meeting.phase != "idle" || meeting.invite_visible;
     let (voice_only, phase) = with(|s| (s.state.voice_only, s.state.phase.clone()));
-    if !dictation_visible && (voice_only || phase == "idle") {
+    if !dictation_visible && !meeting_visible && (voice_only || phase == "idle") {
         return;
     }
-    if !dictation_visible {
+    if !dictation_visible && !meeting_visible {
         with(|s| s.show_pending = None);
     }
     if let Some(app) = app() {
