@@ -726,6 +726,8 @@ enum Mode {
         started: Instant,
         speech_at: Option<Instant>,
         wait: Duration,
+        /// Ditado manual: não encerra automaticamente no silêncio (só em `ListenFlush`).
+        manual_stop: bool,
     },
     Wake,
     /// Pedido já transcrito; segue ouvindo um possível complemento até
@@ -1037,6 +1039,7 @@ impl Engine {
                 max_seconds,
                 continue_seconds,
                 collect_voice,
+                manual_stop,
             } => {
                 self.collect_voice = collect_voice;
                 self.max_speech = max_seconds.clamp(3.0, 60.0);
@@ -1057,6 +1060,7 @@ impl Engine {
                             started: Instant::now(),
                             speech_at: None,
                             wait: Duration::from_secs_f32(wait_seconds.clamp(2.0, 30.0)),
+                            manual_stop,
                         };
                         self.announce_listening = true;
                     }
@@ -1070,6 +1074,70 @@ impl Engine {
                 // O leitor da entrada já invalidou o áudio antigo e avisou a
                 // interface; aqui só voltamos ao repouso.
                 self.back_to_rest();
+            }
+            Command::ListenFlush => {
+                if matches!(self.mode, Mode::Command { .. }) {
+                    let seg = std::mem::take(&mut self.live);
+                    let audio_ms = (seg.len() as u64 * 1000) / SAMPLE_RATE as u64;
+                    if seg.len() >= SAMPLE_RATE as usize / 6 {
+                        emit(&Event::Transcribing);
+                        let t = Instant::now();
+                        match self.transcribe(&seg) {
+                            Ok(text) => emit(&Event::Transcript {
+                                text,
+                                audio_ms,
+                                stt_ms: t.elapsed().as_millis() as u64,
+                                voice: None,
+                            }),
+                            Err(e) => emit_error("stt", e, None),
+                        }
+                    } else {
+                        emit(&Event::Transcript {
+                            text: String::new(),
+                            audio_ms,
+                            stt_ms: 0,
+                            voice: None,
+                        });
+                    }
+                    self.back_to_rest();
+                }
+            }
+            Command::TranscribePcm {
+                id,
+                sample_rate,
+                path,
+            } => {
+                let bytes = match std::fs::read(&path) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        emit_error("transcribe", format!("Falha ao ler PCM: {e}"), Some(id));
+                        return true;
+                    }
+                };
+                if bytes.len() < 4 || bytes.len() % 4 != 0 {
+                    emit_error("transcribe", "Arquivo PCM inválido.", Some(id));
+                    return true;
+                }
+                let mut samples: Vec<f32> = bytes
+                    .chunks_exact(4)
+                    .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
+                if sample_rate > 0 && sample_rate as i32 != SAMPLE_RATE {
+                    if let Some(resampler) =
+                        sherpa_onnx::LinearResampler::create(sample_rate as i32, SAMPLE_RATE)
+                    {
+                        samples = resampler.resample(&samples, true);
+                    }
+                }
+                let t = Instant::now();
+                match self.transcribe(&samples) {
+                    Ok(text) => emit(&Event::Transcribed {
+                        id,
+                        text,
+                        stt_ms: t.elapsed().as_millis() as u64,
+                    }),
+                    Err(e) => emit_error("transcribe", e, Some(id)),
+                }
             }
             Command::SetWakeTemplates { path } => {
                 self.templates = path
@@ -1218,9 +1286,14 @@ impl Engine {
             self.last_level = Instant::now();
         }
 
-        if matches!(self.mode, Mode::Command { .. }) {
+        if let Mode::Command { manual_stop, .. } = self.mode {
             self.live.extend_from_slice(&samples);
-            let max = SAMPLE_RATE as usize * LIVE_WINDOW_SECONDS;
+            let max_secs = if manual_stop {
+                300
+            } else {
+                LIVE_WINDOW_SECONDS
+            };
+            let max = SAMPLE_RATE as usize * max_secs;
             if self.live.len() > max {
                 let excess = self.live.len() - max;
                 self.live.drain(..excess);
@@ -1232,6 +1305,17 @@ impl Engine {
         {
             self.announce_listening = false;
             emit(&Event::Listening);
+        }
+        if matches!(
+            self.mode,
+            Mode::Command {
+                manual_stop: true,
+                ..
+            }
+        ) {
+            // Ditado manual: acumula continuamente em `self.live` sem encerrar
+            // pelo VAD nem por timeout de silêncio; só transcreve em `ListenFlush`.
+            return;
         }
         self.pending.extend_from_slice(&samples);
         let Some(vad) = self.vad.as_ref() else {
@@ -1269,6 +1353,7 @@ impl Engine {
                 started,
                 speech_at,
                 wait,
+                manual_stop,
             } => {
                 let mut speech_at = speech_at;
                 if detected && speech_at.is_none() {
@@ -1294,6 +1379,7 @@ impl Engine {
                         started,
                         speech_at,
                         wait,
+                        manual_stop,
                     };
                     return;
                 }
@@ -1354,6 +1440,7 @@ impl Engine {
                         started,
                         speech_at,
                         wait,
+                        manual_stop,
                     };
                 }
             }

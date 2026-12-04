@@ -1,36 +1,338 @@
 //! Atalho global do assistente via `RegisterHotKey` (Windows) ou `XGrabKey`
 //! (Linux/X11).
 //!
-//! Sem hook de teclado de baixo nível: `RegisterHotKey` é o mecanismo oficial
-//! do Windows, não injeta nada em outros processos e convive com anti-cheat
-//! (BattlEye, EAC) — por isso funciona dentro de jogos sem o `game_guard`.
+//! No Windows, `RegisterHotKey` é sempre o caminho preferencial (não usa hook
+//! de baixo nível e convive com anti-cheat). Para atalhos com `Win` reservados
+//! pelo shell/IME (ex.: `Ctrl + Win + Espaço`, `ERROR_HOTKEY_ALREADY_REGISTERED`),
+//! o fallback roda no processo auxiliar isolado `--hotkey-hook` com
+//! `WH_KEYBOARD_LL` (nunca no processo principal `pulse-windows.exe`) e envia a
+//! tecla máscara unassigned `0xE8` ao consumir o acorde, impedindo que o
+//! `Win-up` seguinte abra o Menu Iniciar independentemente da ordem na cadeia
+//! LL em relação ao `--win-key-hook` do Pulse Runner.
 
 use super::config::HotkeyConfig;
 
+/// Atalhos globais independentes: ligar/desligar um nunca mexe nos outros.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Slot {
+    Assistant,
+    Runner,
+    Dictation,
+}
+
+impl Slot {
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    fn thread_name(self) -> &'static str {
+        match self {
+            Slot::Assistant => "pulse-assistant-hotkey",
+            Slot::Runner => "pulse-runner-hotkey",
+            Slot::Dictation => "pulse-dictation-hotkey",
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn toggle_arg(self) -> &'static str {
+        match self {
+            Slot::Assistant => TOGGLE_ARG,
+            Slot::Runner => RUNNER_TOGGLE_ARG,
+            Slot::Dictation => DICTATION_TOGGLE_ARG,
+        }
+    }
+}
+
+#[cfg(any(windows, test))]
+const MOD_BIT_CTRL: u32 = 1;
+#[cfg(any(windows, test))]
+const MOD_BIT_ALT: u32 = 2;
+#[cfg(any(windows, test))]
+const MOD_BIT_SHIFT: u32 = 4;
+#[cfg(any(windows, test))]
+const MOD_BIT_WIN: u32 = 8;
+
+#[cfg(any(windows, test))]
+fn mod_bits(cfg: &HotkeyConfig) -> u32 {
+    let mut bits = 0u32;
+    if cfg.ctrl {
+        bits |= MOD_BIT_CTRL;
+    }
+    if cfg.alt {
+        bits |= MOD_BIT_ALT;
+    }
+    if cfg.shift {
+        bits |= MOD_BIT_SHIFT;
+    }
+    if cfg.win {
+        bits |= MOD_BIT_WIN;
+    }
+    bits
+}
+
+/// Decisão pura do hook auxiliar `--hotkey-hook` para um evento de teclado.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HookDecision {
+    /// Dispara o atalho no processo principal do Pulse.
+    trigger: bool,
+    /// Envia a tecla máscara unassigned `0xE8` (down + up) para evitar que o
+    /// `Win-up` seguinte abra o Menu Iniciar — funciona em qualquer ordem entre
+    /// `--win-key-hook` e `--hotkey-hook` (e também com o Runner desligado).
+    mask_win_menu: bool,
+    /// Consome o evento (`LRESULT(1)`) para impedir o IME/app de receber a tecla.
+    swallow: bool,
+}
+
+#[cfg(any(windows, test))]
+impl HookDecision {
+    const PASS: Self = Self {
+        trigger: false,
+        mask_win_menu: false,
+        swallow: false,
+    };
+}
+
+#[cfg(any(windows, test))]
+fn decide_helper_key(
+    target_vk: u32,
+    target_mods: u32,
+    vk: u32,
+    is_down: bool,
+    is_up: bool,
+    current_mods: u32,
+    was_down: &mut bool,
+) -> HookDecision {
+    if !(is_down || is_up) || vk != target_vk {
+        return HookDecision::PASS;
+    }
+    if is_up {
+        *was_down = false;
+        return HookDecision::PASS;
+    }
+    if current_mods == target_mods {
+        let first_press = !*was_down;
+        *was_down = true;
+        return HookDecision {
+            trigger: first_press,
+            mask_win_menu: first_press && (target_mods & MOD_BIT_WIN) != 0,
+            swallow: true,
+        };
+    }
+    HookDecision::PASS
+}
+
 #[cfg(windows)]
 mod imp {
-    use super::HotkeyConfig;
+    use super::{
+        decide_helper_key, mod_bits, HotkeyConfig, Slot, MOD_BIT_ALT, MOD_BIT_CTRL, MOD_BIT_SHIFT,
+        MOD_BIT_WIN,
+    };
+    use std::mem::size_of;
+    use std::os::windows::process::CommandExt;
+    use std::process::Child;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::Mutex;
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::Foundation::{CloseHandle, LPARAM, LRESULT, WPARAM};
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, GetCurrentThreadId, OpenProcess, WaitForSingleObject, INFINITE,
+        PROCESS_SYNCHRONIZE,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
-        MOD_SHIFT, MOD_WIN,
+        GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey, HOT_KEY_MODIFIERS, INPUT,
+        INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+        MOD_SHIFT, MOD_WIN, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetMessageW, PostThreadMessageW, MSG, WM_APP, WM_HOTKEY,
+        CallNextHookEx, GetMessageW, PeekMessageW, PostThreadMessageW, SetWindowsHookExW,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY,
+        WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
-    const HOTKEY_ID: i32 = 0x5055; // "PU"
+    const HOTKEY_ID_BASE: i32 = 0x5055; // "PU"
     const WM_QUIT_HOTKEY: u32 = WM_APP + 0x51;
+    const WM_HOOK_TRIGGER: u32 = WM_APP + 0x52;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    /// Virtual-key unassigned na tabela Win32 (padrão `#MenuMaskKey` do AutoHotkey):
+    /// sinaliza ao shell que houve tecla entre `Win-down` e `Win-up` sem gerar
+    /// caractere, atalho nem troca de IME.
+    const VK_MENU_MASK: u16 = 0xE8;
 
-    static THREAD: Mutex<Option<u32>> = Mutex::new(None);
+    /// Processo auxiliar isolado para o fallback `WH_KEYBOARD_LL`.
+    ///
+    /// REGRA CRÍTICA (ver `launcher/win_key.rs`): nunca instalar `WH_KEYBOARD_LL`
+    /// dentro do processo principal `pulse-windows.exe` (que hospeda WebView2 e o
+    /// Pulse Runner), pois faz o Menu Iniciar do Windows abrir junto com o Runner.
+    pub const HOOK_HOST_ARG: &str = "--hotkey-hook";
+
+    struct SlotHandle {
+        tid: u32,
+        helper: Option<Child>,
+    }
+
+    static THREADS: [Mutex<Option<SlotHandle>>; 3] =
+        [Mutex::new(None), Mutex::new(None), Mutex::new(None)];
+
+    // Estado usado exclusivamente dentro do processo auxiliar `--hotkey-hook`.
+    static HELPER_DISPATCH_TID: AtomicU32 = AtomicU32::new(0);
+    static HELPER_VK: AtomicU32 = AtomicU32::new(0);
+    static HELPER_MODS: AtomicU32 = AtomicU32::new(0);
+    static HELPER_DOWN: AtomicBool = AtomicBool::new(false);
+
+    unsafe fn current_mod_bits() -> u32 {
+        let down = |vk: u16| (GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000) != 0;
+        let mut bits = 0u32;
+        if down(VK_CONTROL.0) {
+            bits |= MOD_BIT_CTRL;
+        }
+        if down(VK_MENU.0) {
+            bits |= MOD_BIT_ALT;
+        }
+        if down(VK_SHIFT.0) {
+            bits |= MOD_BIT_SHIFT;
+        }
+        if down(VK_LWIN.0) || down(VK_RWIN.0) {
+            bits |= MOD_BIT_WIN;
+        }
+        bits
+    }
+
+    unsafe fn send_win_menu_mask() {
+        let down = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(VK_MENU_MASK),
+                    ..Default::default()
+                },
+            },
+        };
+        let up = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(VK_MENU_MASK),
+                    dwFlags: KEYEVENTF_KEYUP,
+                    ..Default::default()
+                },
+            },
+        };
+        let _ = SendInput(&[down, up], size_of::<INPUT>() as i32);
+    }
+
+    unsafe extern "system" fn helper_keyboard_proc(
+        code: i32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        if code >= 0 && lparam.0 != 0 {
+            let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+            // Não filtramos `LLKHF_INJECTED`: quando o `--win-key-hook` do Pulse
+            // Runner intercepta um acorde com `Win` (ex.: `Ctrl+Win+Espaço`), ele
+            // reinjeta `Win + tecla` via `SendInput` com `LLKHF_INJECTED`.
+            let msg = wparam.0 as u32;
+            let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+            let target_vk = HELPER_VK.load(Ordering::Relaxed);
+            if (is_down || is_up) && kb.vkCode == target_vk {
+                let mut was_down = HELPER_DOWN.load(Ordering::Acquire);
+                let current_mods = if is_down { current_mod_bits() } else { 0 };
+                let decision = decide_helper_key(
+                    target_vk,
+                    HELPER_MODS.load(Ordering::Relaxed),
+                    kb.vkCode,
+                    is_down,
+                    is_up,
+                    current_mods,
+                    &mut was_down,
+                );
+                HELPER_DOWN.store(was_down, Ordering::Release);
+                if decision.trigger {
+                    let tid = HELPER_DISPATCH_TID.load(Ordering::Relaxed);
+                    if tid != 0 {
+                        let _ = PostThreadMessageW(tid, WM_HOOK_TRIGGER, WPARAM(0), LPARAM(0));
+                    }
+                }
+                if decision.mask_win_menu {
+                    send_win_menu_mask();
+                }
+                if decision.swallow {
+                    return LRESULT(1);
+                }
+            }
+        }
+        CallNextHookEx(None, code, wparam, lparam)
+    }
+
+    /// Executa o modo auxiliar `--hotkey-hook <dispatch_tid> <parent_pid> <vk> <mods>`.
+    /// Retorna `true` se o argumento foi tratado (o processo deve encerrar).
+    pub fn run_hook_host_if_requested() -> bool {
+        let args: Vec<String> = std::env::args().collect();
+        let Some(pos) = args.iter().position(|a| a == HOOK_HOST_ARG) else {
+            return false;
+        };
+        let dispatch_tid: u32 = args.get(pos + 1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let parent_pid: u32 = args.get(pos + 2).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let vk: u32 = args.get(pos + 3).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let mods: u32 = args.get(pos + 4).and_then(|s| s.parse().ok()).unwrap_or(0);
+        if dispatch_tid == 0 || parent_pid == 0 || vk == 0 {
+            return true;
+        }
+        HELPER_DISPATCH_TID.store(dispatch_tid, Ordering::Relaxed);
+        HELPER_VK.store(vk, Ordering::Relaxed);
+        HELPER_MODS.store(mods, Ordering::Relaxed);
+        HELPER_DOWN.store(false, Ordering::Relaxed);
+
+        unsafe {
+            let my_tid = GetCurrentThreadId();
+            let mut msg = MSG::default();
+            // Garante que a fila de mensagens exista antes da thread sentinela.
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+
+            // Sai automaticamente assim que o processo pai do Pulse encerrar.
+            let _ = std::thread::Builder::new()
+                .name("pulse-hotkey-parent-watch".into())
+                .spawn(move || {
+                    if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, parent_pid) {
+                        let _ = WaitForSingleObject(handle, INFINITE);
+                        let _ = CloseHandle(handle);
+                    }
+                    let _ = PostThreadMessageW(my_tid, WM_QUIT, WPARAM(0), LPARAM(0));
+                });
+
+            let hmod = GetModuleHandleW(None).ok();
+            let Ok(hook) = SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(helper_keyboard_proc),
+                hmod.map(Into::into),
+                0,
+            ) else {
+                return true;
+            };
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+            let _ = UnhookWindowsHookEx(hook);
+        }
+        true
+    }
 
     pub fn register(
         cfg: &HotkeyConfig,
         on_press: impl Fn() + Send + 'static,
     ) -> Result<(), String> {
-        unregister();
+        register_in(Slot::Assistant, cfg, on_press)
+    }
+
+    pub fn unregister() {
+        unregister_in(Slot::Assistant);
+    }
+
+    pub fn register_in(
+        slot: Slot,
+        cfg: &HotkeyConfig,
+        on_press: impl Fn() + Send + 'static,
+    ) -> Result<(), String> {
+        unregister_in(slot);
         let mut mods: HOT_KEY_MODIFIERS = MOD_NOREPEAT;
         if cfg.ctrl {
             mods |= MOD_CONTROL;
@@ -45,40 +347,77 @@ mod imp {
             mods |= MOD_WIN;
         }
         let vk = cfg.key;
-        let (tx, rx) = std::sync::mpsc::channel::<Result<u32, String>>();
+        let bits = mod_bits(cfg);
+        let allow_ll_fallback = cfg.win;
+        let slot_idx = slot.index();
+        let hotkey_id = HOTKEY_ID_BASE + slot_idx as i32;
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(u32, bool), String>>();
         std::thread::Builder::new()
-            .name("pulse-assistant-hotkey".into())
+            .name(slot.thread_name().into())
             .spawn(move || unsafe {
                 let tid = GetCurrentThreadId();
-                if RegisterHotKey(None, HOTKEY_ID, mods, vk).is_err() {
+                let mut msg = MSG::default();
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+                let registered_native = RegisterHotKey(None, hotkey_id, mods, vk).is_ok();
+                if !registered_native && !allow_ll_fallback {
                     let _ = tx.send(Err(
                         "Esse atalho já está em uso por outro programa. Escolha outro.".into(),
                     ));
                     return;
                 }
-                let _ = tx.send(Ok(tid));
-                let mut msg = MSG::default();
+                let _ = tx.send(Ok((tid, registered_native)));
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                    if msg.message == WM_HOTKEY && msg.wParam.0 as i32 == HOTKEY_ID {
+                    if (msg.message == WM_HOTKEY && msg.wParam.0 as i32 == hotkey_id)
+                        || msg.message == WM_HOOK_TRIGGER
+                    {
                         on_press();
                     } else if msg.message == WM_QUIT_HOTKEY {
                         break;
                     }
                 }
-                let _ = UnregisterHotKey(None, HOTKEY_ID);
+                if registered_native {
+                    let _ = UnregisterHotKey(None, hotkey_id);
+                }
             })
             .map_err(|e| e.to_string())?;
-        let tid = rx
+        let (tid, registered_native) = rx
             .recv()
             .map_err(|_| "Falha ao registrar o atalho.".to_owned())??;
-        *THREAD.lock().unwrap_or_else(|e| e.into_inner()) = Some(tid);
+        let helper = if registered_native {
+            None
+        } else {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let pid = unsafe { GetCurrentProcessId() };
+            let child = std::process::Command::new(exe)
+                .args([
+                    HOOK_HOST_ARG,
+                    &tid.to_string(),
+                    &pid.to_string(),
+                    &vk.to_string(),
+                    &bits.to_string(),
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("Falha ao iniciar auxiliar de atalho: {e}"))?;
+            Some(child)
+        };
+        *THREADS[slot_idx].lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(SlotHandle { tid, helper });
         Ok(())
     }
 
-    pub fn unregister() {
-        if let Some(tid) = THREAD.lock().unwrap_or_else(|e| e.into_inner()).take() {
+    pub fn unregister_in(slot: Slot) {
+        if let Some(mut handle) = THREADS[slot.index()]
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+        {
+            if let Some(mut child) = handle.helper.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
             unsafe {
-                let _ = PostThreadMessageW(tid, WM_QUIT_HOTKEY, WPARAM(0), LPARAM(0));
+                let _ = PostThreadMessageW(handle.tid, WM_QUIT_HOTKEY, WPARAM(0), LPARAM(0));
             }
         }
     }
@@ -96,8 +435,7 @@ mod imp {
 #[cfg(target_os = "linux")]
 mod imp {
     use super::super::x11::{self, Connection};
-    use super::x11keys;
-    use super::HotkeyConfig;
+    use super::{x11keys, HotkeyConfig, Slot};
     use std::os::raw::{c_int, c_ulong};
     use std::sync::Mutex;
     use std::thread::JoinHandle;
@@ -109,36 +447,8 @@ mod imp {
         handle: JoinHandle<()>,
     }
 
-    /// Atalhos independentes: cada um tem a própria conexão X, thread e pipe,
-    /// então ligar/desligar um nunca mexe no outro.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Slot {
-        Assistant,
-        Runner,
-    }
-
-    impl Slot {
-        fn index(self) -> usize {
-            self as usize
-        }
-
-        fn thread_name(self) -> &'static str {
-            match self {
-                Slot::Assistant => "pulse-assistant-hotkey",
-                Slot::Runner => "pulse-runner-hotkey",
-            }
-        }
-
-        /// Comando de linha de comando equivalente (fallback no Wayland).
-        fn toggle_arg(self) -> &'static str {
-            match self {
-                Slot::Assistant => super::TOGGLE_ARG,
-                Slot::Runner => super::RUNNER_TOGGLE_ARG,
-            }
-        }
-    }
-
-    static WORKERS: [Mutex<Option<Worker>>; 2] = [Mutex::new(None), Mutex::new(None)];
+    static WORKERS: [Mutex<Option<Worker>>; 3] =
+        [Mutex::new(None), Mutex::new(None), Mutex::new(None)];
 
     pub fn register(
         cfg: &HotkeyConfig,
@@ -485,7 +795,7 @@ mod x11keys {
 
 #[cfg(not(any(windows, target_os = "linux")))]
 mod imp {
-    use super::HotkeyConfig;
+    use super::{HotkeyConfig, Slot};
 
     pub fn register(
         _cfg: &HotkeyConfig,
@@ -495,12 +805,31 @@ mod imp {
     }
 
     pub fn unregister() {}
+
+    pub fn register_in(
+        _slot: Slot,
+        _cfg: &HotkeyConfig,
+        _on_press: impl Fn() + Send + 'static,
+    ) -> Result<(), String> {
+        Err("Atalho global disponível apenas no Windows e no Linux (X11).".into())
+    }
+
+    pub fn unregister_in(_slot: Slot) {}
 }
 
-pub use imp::{register, unregister};
-/// Linux: atalhos nomeados independentes (assistente × Pulse Runner).
-#[cfg(target_os = "linux")]
-pub use imp::{register_in, unregister_in, Slot};
+pub use imp::{register, register_in, unregister, unregister_in};
+
+/// Executa o processo auxiliar `--hotkey-hook` no Windows; no-op em outros SOs.
+pub fn run_hook_host_if_requested() -> bool {
+    #[cfg(windows)]
+    {
+        imp::run_hook_host_if_requested()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
 
 /// Argumento de linha de comando que alterna o assistente na instância já
 /// aberta (para ligar a um atalho do sistema quando o global não funciona).
@@ -508,6 +837,9 @@ pub const TOGGLE_ARG: &str = "--assistant-toggle";
 
 /// Idem para o Pulse Runner (`--launcher-toggle`).
 pub const RUNNER_TOGGLE_ARG: &str = "--launcher-toggle";
+
+/// Idem para o Ditado (`--dictation-toggle`).
+pub const DICTATION_TOGGLE_ARG: &str = "--dictation-toggle";
 
 /// Aviso para a interface quando o atalho global pode não disparar.
 pub fn platform_note() -> Option<String> {
@@ -580,6 +912,72 @@ mod tests {
                 ..HotkeyConfig::default()
             }),
             "Ctrl + Alt + F12"
+        );
+    }
+
+    #[test]
+    fn helper_triggers_and_masks_win_menu_on_first_press() {
+        let ctrl_win = MOD_BIT_CTRL | MOD_BIT_WIN;
+        let mut was_down = false;
+        let first = decide_helper_key(0x20, ctrl_win, 0x20, true, false, ctrl_win, &mut was_down);
+        assert_eq!(
+            first,
+            HookDecision {
+                trigger: true,
+                mask_win_menu: true,
+                swallow: true,
+            }
+        );
+        assert!(was_down);
+
+        // Auto-repeat engole a tecla, mas não re-dispara nem reenvia máscara.
+        let repeat = decide_helper_key(0x20, ctrl_win, 0x20, true, false, ctrl_win, &mut was_down);
+        assert_eq!(
+            repeat,
+            HookDecision {
+                trigger: false,
+                mask_win_menu: false,
+                swallow: true,
+            }
+        );
+
+        // Key-up libera para o próximo disparo sem engolir.
+        let up = decide_helper_key(0x20, ctrl_win, 0x20, false, true, ctrl_win, &mut was_down);
+        assert_eq!(up, HookDecision::PASS);
+        assert!(!was_down);
+    }
+
+    #[test]
+    fn helper_passes_unmatched_keys_and_skips_mask_without_win() {
+        let ctrl_alt = MOD_BIT_CTRL | MOD_BIT_ALT;
+        let mut was_down = false;
+
+        // Tecla diferente (inclusive a própria máscara 0xE8) passa intacta.
+        assert_eq!(
+            decide_helper_key(0x20, ctrl_alt, 0xE8, true, false, ctrl_alt, &mut was_down),
+            HookDecision::PASS
+        );
+        // Modificadores diferentes passam intactos.
+        assert_eq!(
+            decide_helper_key(
+                0x20,
+                ctrl_alt,
+                0x20,
+                true,
+                false,
+                MOD_BIT_CTRL,
+                &mut was_down
+            ),
+            HookDecision::PASS
+        );
+        // Atalho sem Win dispara e engole, sem enviar máscara 0xE8.
+        assert_eq!(
+            decide_helper_key(0x20, ctrl_alt, 0x20, true, false, ctrl_alt, &mut was_down),
+            HookDecision {
+                trigger: true,
+                mask_win_menu: false,
+                swallow: true,
+            }
         );
     }
 }

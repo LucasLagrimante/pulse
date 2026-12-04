@@ -1,0 +1,1275 @@
+//! Ditado local (Speech-to-Text) com pós-processamento opcional via OpenRouter.
+//!
+//! Reutiliza os modelos STT já instalados no `pulse-assistant-host` (Silero VAD +
+//! Parakeet Ultra / Whisper), a chave OpenRouter do chaveiro, as regras de
+//! privacidade (`PrivacyConfig`) e o overlay sem foco (`assistant-overlay`).
+
+use super::{config, host, llm, overlay, usage_db};
+use host::protocol::Command;
+use rusqlite::{params, Connection};
+use serde::Serialize;
+use serde_json::json;
+use std::path::PathBuf;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use tauri::{AppHandle, Emitter};
+
+pub const DICTATION_CHANGED_EVENT: &str = "pulse://dictation-changed";
+pub const DICTATION_STATE_EVENT: &str = "pulse://dictation-state";
+
+const MAX_HISTORY_ENTRIES: usize = 200;
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DictationEntry {
+    pub id: i64,
+    pub created_at_ms: i64,
+    pub raw_text: String,
+    pub final_text: String,
+    pub post_processed: bool,
+    pub prompt_name: Option<String>,
+    pub model: Option<String>,
+    pub audio_ms: u64,
+    pub stt_ms: u64,
+    pub pasted: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DictationState {
+    /// `"idle"` | `"listening"` | `"transcribing"` | `"polishing"` | `"done"` | `"error"`
+    pub phase: String,
+    pub partial: String,
+    pub level: f32,
+    pub last_text: String,
+    pub last_error: Option<String>,
+    pub post_processed: bool,
+}
+
+impl DictationState {
+    fn idle() -> Self {
+        Self {
+            phase: "idle".into(),
+            ..Self::default()
+        }
+    }
+}
+
+struct Runtime {
+    active: bool,
+    state: DictationState,
+    app: Option<AppHandle>,
+}
+
+static RT: OnceLock<Mutex<Runtime>> = OnceLock::new();
+static DB: OnceLock<Mutex<Option<Connection>>> = OnceLock::new();
+
+fn rt() -> &'static Mutex<Runtime> {
+    RT.get_or_init(|| {
+        Mutex::new(Runtime {
+            active: false,
+            state: DictationState::idle(),
+            app: None,
+        })
+    })
+}
+
+pub fn init(app: &AppHandle) {
+    if let Ok(mut guard) = rt().lock() {
+        guard.app = Some(app.clone());
+    }
+}
+
+pub fn is_active() -> bool {
+    rt().lock().map(|g| g.active).unwrap_or(false)
+}
+
+pub fn current_state() -> DictationState {
+    rt().lock()
+        .map(|g| g.state.clone())
+        .unwrap_or_else(|_| DictationState::idle())
+}
+
+fn emit_state(state: &DictationState) {
+    let app = rt().lock().ok().and_then(|g| g.app.clone());
+    if let Some(app) = app {
+        let _ = app.emit(DICTATION_STATE_EVENT, state);
+    }
+}
+
+fn emit_changed() {
+    let app = rt().lock().ok().and_then(|g| g.app.clone());
+    if let Some(app) = app {
+        let _ = app.emit(DICTATION_CHANGED_EVENT, ());
+    }
+}
+
+fn set_state(state: DictationState) {
+    if let Ok(mut guard) = rt().lock() {
+        guard.state = state.clone();
+    }
+    emit_state(&state);
+}
+
+/// Alterna o ditado: se ocioso, começa a ouvir; se ouvindo, encerra e transcreve.
+pub fn toggle(app: &AppHandle) -> Result<DictationState, String> {
+    init(app);
+    let phase = current_state().phase;
+    match phase.as_str() {
+        "listening" => {
+            stop_and_transcribe()?;
+            Ok(current_state())
+        }
+        "transcribing" | "polishing" => Ok(current_state()),
+        _ => {
+            start(app)?;
+            Ok(current_state())
+        }
+    }
+}
+
+/// Inicia a gravação de ditado usando o modelo STT já instalado no host.
+pub fn start(app: &AppHandle) -> Result<(), String> {
+    init(app);
+    let cfg = config::load();
+    let has_stt =
+        super::models::installed_of(super::models::ModelKind::Stt, Some(&cfg.stt_model)).is_some();
+    if !has_stt {
+        return Err(
+            "Nenhum modelo de reconhecimento de voz instalado. Baixe um modelo na aba Assistente."
+                .into(),
+        );
+    }
+    if !host::is_available() {
+        return Err("Componente de voz do assistente indisponível nesta instalação.".into());
+    }
+    // Cancela qualquer escuta anterior do assistente antes de assumir o microfone.
+    super::session::cancel_for_external();
+    if let Ok(mut guard) = rt().lock() {
+        guard.active = true;
+    }
+    let next = DictationState {
+        phase: "listening".into(),
+        partial: String::new(),
+        level: 0.0,
+        last_text: String::new(),
+        last_error: None,
+        post_processed: false,
+    };
+    set_state(next);
+    overlay::set_anchor(overlay::Anchor::BottomCenter);
+    overlay::set_pill(true);
+    let _ = overlay::show(app, 176.0, 42.0);
+    if let Err(e) = host::send(&Command::ListenStart {
+        wait_seconds: 25.0,
+        max_seconds: 60.0,
+        continue_seconds: 0.0,
+        collect_voice: false,
+        manual_stop: true,
+    }) {
+        if let Ok(mut guard) = rt().lock() {
+            guard.active = false;
+        }
+        set_state(DictationState {
+            phase: "error".into(),
+            last_error: Some(e.clone()),
+            ..DictationState::default()
+        });
+        overlay::hide(app);
+        return Err(e);
+    }
+    Ok(())
+}
+
+/// Encerra a gravação e dispara a transcrição imediata do que já foi falado.
+pub fn stop_and_transcribe() -> Result<(), String> {
+    if !is_active() {
+        return Ok(());
+    }
+    let mut st = current_state();
+    st.phase = "transcribing".into();
+    set_state(st);
+    host::send(&Command::ListenFlush)
+}
+
+/// Cancela o ditado sem transcrever nem colar.
+pub fn cancel() {
+    if !is_active() {
+        return;
+    }
+    if let Ok(mut guard) = rt().lock() {
+        guard.active = false;
+    }
+    host::send_if_running(&Command::ListenCancel);
+    set_state(DictationState::idle());
+    if let Some(app) = rt().lock().ok().and_then(|g| g.app.clone()) {
+        overlay::hide(&app);
+    }
+}
+
+/// Recebe eventos do `pulse-assistant-host` enquanto `is_active()` for verdadeiro.
+/// Retorna `true` se o evento foi consumido pelo módulo de ditado.
+pub fn on_host_event(event: &host::protocol::Event) -> bool {
+    if !is_active() {
+        return false;
+    }
+    use host::protocol::Event;
+    match event {
+        Event::Listening | Event::Wake { .. } | Event::Heard { .. } | Event::More { .. } => {
+            // Consome eventos de escuta/wake enquanto o ditado está ativo
+            // para não vazar para `session::on_host_event` e abrir o overlay do Assistente.
+            true
+        }
+        Event::Level { rms } => {
+            if let Ok(mut guard) = rt().lock() {
+                guard.state.level = (*rms).clamp(0.0, 1.0);
+                let st = guard.state.clone();
+                drop(guard);
+                emit_state(&st);
+            }
+            true
+        }
+        Event::Partial { text } => {
+            if let Ok(mut guard) = rt().lock() {
+                guard.state.partial = text.clone();
+                let st = guard.state.clone();
+                drop(guard);
+                emit_state(&st);
+            }
+            true
+        }
+        Event::Transcribing => {
+            let mut st = current_state();
+            st.phase = "transcribing".into();
+            set_state(st);
+            true
+        }
+        Event::Transcript {
+            text,
+            audio_ms,
+            stt_ms,
+            ..
+        } => {
+            let raw = text.clone();
+            let audio_ms = *audio_ms;
+            let stt_ms = *stt_ms;
+            std::thread::Builder::new()
+                .name("pulse-dictation-finish".into())
+                .spawn(move || finish_dictation(raw, audio_ms, stt_ms))
+                .ok();
+            true
+        }
+        Event::ListenStopped => {
+            if let Ok(mut guard) = rt().lock() {
+                guard.active = false;
+            }
+            set_state(DictationState::idle());
+            if let Some(app) = rt().lock().ok().and_then(|g| g.app.clone()) {
+                overlay::hide(&app);
+            }
+            true
+        }
+        Event::Error { stage, message, .. } if stage == "listen" || stage == "stt" => {
+            if let Ok(mut guard) = rt().lock() {
+                guard.active = false;
+            }
+            set_state(DictationState {
+                phase: "error".into(),
+                last_error: Some(message.clone()),
+                ..DictationState::default()
+            });
+            schedule_overlay_hide(Duration::from_secs(3));
+            true
+        }
+        _ => false,
+    }
+}
+
+fn schedule_overlay_hide(delay: Duration) {
+    std::thread::spawn(move || {
+        std::thread::sleep(delay);
+        if !is_active() {
+            if let Some(app) = rt().lock().ok().and_then(|g| g.app.clone()) {
+                overlay::hide(&app);
+            }
+            set_state(DictationState::idle());
+        }
+    });
+}
+
+fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
+    let cfg = config::load();
+    let cleaned = clean_local_text(
+        &raw_text,
+        cfg.dictation.remove_filler_words,
+        &cfg.dictation.custom_words,
+    );
+    if cleaned.is_empty() {
+        if let Ok(mut guard) = rt().lock() {
+            guard.active = false;
+        }
+        set_state(DictationState::idle());
+        if let Some(app) = rt().lock().ok().and_then(|g| g.app.clone()) {
+            overlay::hide(&app);
+        }
+        return;
+    }
+
+    let mut final_text = cleaned.clone();
+    let mut post_processed = false;
+    let mut prompt_name: Option<String> = None;
+    let mut used_model: Option<String> = None;
+    let mut warning: Option<String> = None;
+
+    if cfg.dictation.post_process_enabled {
+        let mut st = current_state();
+        st.phase = "polishing".into();
+        st.partial = cleaned.clone();
+        set_state(st);
+
+        match post_process_with_openrouter(&cfg, &cleaned) {
+            Ok((polished, pname, model)) => {
+                if !polished.trim().is_empty() {
+                    final_text = polished;
+                    post_processed = true;
+                    prompt_name = Some(pname);
+                    used_model = Some(model);
+                }
+            }
+            Err(e) => {
+                // Fallback honesto: entrega a transcrição local e informa o aviso.
+                warning = Some(format!(
+                    "Pós-processamento falhou (usando texto local): {e}"
+                ));
+            }
+        }
+    }
+
+    let paste_res = deliver_text(
+        &final_text,
+        &cfg.dictation.paste_mode,
+        &cfg.dictation.clipboard_handling,
+        cfg.dictation.auto_submit,
+    );
+    let (pasted, paste_err) = match paste_res {
+        Ok(was_pasted) => (was_pasted, None),
+        Err(e) => (false, Some(e)),
+    };
+
+    let _ = insert_history(&DictationEntry {
+        id: 0,
+        created_at_ms: chrono::Utc::now().timestamp_millis(),
+        raw_text: cleaned,
+        final_text: final_text.clone(),
+        post_processed,
+        prompt_name,
+        model: used_model,
+        audio_ms,
+        stt_ms,
+        pasted,
+    });
+    emit_changed();
+
+    if let Ok(mut guard) = rt().lock() {
+        guard.active = false;
+    }
+    let has_issue = paste_err.is_some() || warning.is_some();
+    set_state(DictationState {
+        phase: if paste_err.is_some() { "error" } else { "done" }.into(),
+        partial: String::new(),
+        level: 0.0,
+        last_text: final_text,
+        last_error: paste_err.or(warning),
+        post_processed,
+    });
+    schedule_overlay_hide(Duration::from_millis(if has_issue { 2400 } else { 500 }));
+}
+
+/// Pós-processamento via OpenRouter reutilizando `llm::complete`, `PrivacyConfig` e `usage_db`.
+pub fn post_process_with_openrouter(
+    cfg: &config::AssistantConfig,
+    text: &str,
+) -> Result<(String, String, String), String> {
+    let key = crate::subscription_usage::openrouter_key()
+        .ok_or("Chave do OpenRouter não configurada.")?;
+    let model = cfg.dictation_model_or_default().to_owned();
+    let prompt_obj = cfg
+        .dictation
+        .post_process_prompts
+        .iter()
+        .find(|p| p.id == cfg.dictation.post_process_prompt_id)
+        .or_else(|| cfg.dictation.post_process_prompts.first())
+        .cloned()
+        .unwrap_or_default();
+
+    let mut system = prompt_obj.prompt.clone();
+    if !cfg.dictation.custom_words.is_empty() {
+        system.push_str("\n\nVocabulário de referência (use a grafia exata quando aplicável): ");
+        system.push_str(&cfg.dictation.custom_words.join(", "));
+    }
+
+    let messages = vec![
+        json!({ "role": "system", "content": system }),
+        json!({ "role": "user", "content": text }),
+    ];
+    let body = llm::build_body(&llm::ChatRequest {
+        model: &model,
+        messages: &messages,
+        tools: &[],
+        privacy: &cfg.privacy,
+        stream: false,
+        max_tokens: 1200,
+        plugins: None,
+    });
+
+    let started = Instant::now();
+    let res = llm::complete(&key, &body);
+    let latency_ms = started.elapsed().as_millis() as i64;
+
+    match res {
+        Ok(acc) => {
+            let _ = usage_db::record(&usage_db::UsageRecord {
+                ts_ms: usage_db::now_ms(),
+                model: model.clone(),
+                provider: acc.provider.clone(),
+                kind: "dictation".into(),
+                prompt_tokens: acc.usage.prompt_tokens,
+                completion_tokens: acc.usage.completion_tokens,
+                images: 0,
+                web_results: 0,
+                cost_usd: acc.usage.cost_usd,
+                latency_ms,
+                tools: String::new(),
+                ok: true,
+                question_id: 0,
+            });
+            let cleaned = strip_think_blocks(&acc.content);
+            Ok((cleaned, prompt_obj.name, model))
+        }
+        Err(e) => {
+            let _ = usage_db::record(&usage_db::UsageRecord {
+                ts_ms: usage_db::now_ms(),
+                model: model.clone(),
+                provider: None,
+                kind: "dictation".into(),
+                prompt_tokens: None,
+                completion_tokens: None,
+                images: 0,
+                web_results: 0,
+                cost_usd: None,
+                latency_ms,
+                tools: String::new(),
+                ok: false,
+                question_id: 0,
+            });
+            Err(e)
+        }
+    }
+}
+
+/// Remove blocos `<think>...</think>` e caracteres invisíveis de modelos de raciocínio.
+pub fn strip_think_blocks(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(start) = rest.find("<think>") {
+        out.push_str(&rest[..start]);
+        if let Some(end) = rest[start..].find("</think>") {
+            rest = &rest[start + end + "</think>".len()..];
+        } else {
+            rest = "";
+            break;
+        }
+    }
+    out.push_str(rest);
+    out.replace(['\u{200B}', '\u{FEFF}'], "").trim().to_owned()
+}
+
+/// Limpeza local determinística (espaços, vícios de linguagem e vocabulário personalizado).
+pub fn clean_local_text(raw: &str, remove_fillers: bool, custom_words: &[String]) -> String {
+    let mut text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.is_empty() {
+        return text;
+    }
+    if remove_fillers {
+        text = remove_filler_tokens(&text);
+    }
+    if !custom_words.is_empty() {
+        text = apply_custom_words(&text, custom_words);
+    }
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn remove_filler_tokens(text: &str) -> String {
+    const FILLERS: &[&str] = &["uh", "um", "umm", "uhh", "hm", "hmm", "hã", "ãh", "aham"];
+    let mut out: Vec<&str> = Vec::new();
+    for token in text.split_whitespace() {
+        let stripped = token
+            .trim_matches(|c: char| !c.is_alphanumeric())
+            .to_lowercase();
+        if FILLERS.contains(&stripped.as_str()) {
+            continue;
+        }
+        out.push(token);
+    }
+    out.join(" ")
+}
+
+/// Substitui palavras muito próximas (case-insensitive ou distância de edição 1) pelo termo exato do vocabulário.
+pub fn apply_custom_words(text: &str, custom_words: &[String]) -> String {
+    let singles: Vec<&str> = custom_words
+        .iter()
+        .map(String::as_str)
+        .filter(|w| !w.contains(' ') && w.chars().count() >= 3)
+        .collect();
+    if singles.is_empty() {
+        return text.to_owned();
+    }
+    let mut out = Vec::new();
+    for token in text.split_whitespace() {
+        let prefix_len = token
+            .find(|c: char| c.is_alphanumeric())
+            .unwrap_or(token.len());
+        let suffix_start = token
+            .rfind(|c: char| c.is_alphanumeric())
+            .map(|i| i + token[i..].chars().next().map_or(0, char::len_utf8))
+            .unwrap_or(prefix_len);
+        if suffix_start <= prefix_len {
+            out.push(token.to_owned());
+            continue;
+        }
+        let core = &token[prefix_len..suffix_start];
+        let core_lower = core.to_lowercase();
+        let matched = singles.iter().find(|&&w| {
+            let wl = w.to_lowercase();
+            wl == core_lower
+                || (core_lower.chars().count() >= 5 && edit_distance_leq_one(&core_lower, &wl))
+        });
+        if let Some(&replacement) = matched {
+            let mut rebuilt = String::with_capacity(token.len() + replacement.len());
+            rebuilt.push_str(&token[..prefix_len]);
+            rebuilt.push_str(replacement);
+            rebuilt.push_str(&token[suffix_start..]);
+            out.push(rebuilt);
+        } else {
+            out.push(token.to_owned());
+        }
+    }
+    out.join(" ")
+}
+
+fn edit_distance_leq_one(a: &str, b: &str) -> bool {
+    let ac: Vec<char> = a.chars().collect();
+    let bc: Vec<char> = b.chars().collect();
+    let diff = ac.len().abs_diff(bc.len());
+    if diff > 1 {
+        return false;
+    }
+    let (mut i, mut j, mut edits) = (0, 0, 0);
+    while i < ac.len() && j < bc.len() {
+        if ac[i] == bc[j] {
+            i += 1;
+            j += 1;
+        } else {
+            edits += 1;
+            if edits > 1 {
+                return false;
+            }
+            if ac.len() > bc.len() {
+                i += 1;
+            } else if bc.len() > ac.len() {
+                j += 1;
+            } else {
+                i += 1;
+                j += 1;
+            }
+        }
+    }
+    edits + (ac.len() - i) + (bc.len() - j) <= 1
+}
+
+// ---------------------------------------------------------------------------
+// Entrega no cursor (Clipboard + Ctrl+V com restauração do clipboard anterior)
+// ---------------------------------------------------------------------------
+
+static PASTE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Entrega o texto ditado conforme o método de colagem (`ctrl_v`, `ctrl_shift_v`,
+/// `shift_insert`, `direct`, `none`) e o comportamento de clipboard (`dont_modify`
+/// ou `copy_to_clipboard`). Retorna `Ok(true)` se colou/digitou, `Ok(false)` se não.
+pub fn deliver_text(
+    text: &str,
+    paste_mode: &str,
+    clipboard_handling: &str,
+    auto_submit: bool,
+) -> Result<bool, String> {
+    let _guard = PASTE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let keep_in_clipboard = clipboard_handling == "copy_to_clipboard";
+    platform_deliver(text, paste_mode, keep_in_clipboard, auto_submit)
+}
+
+#[cfg(windows)]
+fn platform_deliver(
+    text: &str,
+    paste_mode: &str,
+    keep_in_clipboard: bool,
+    auto_submit: bool,
+) -> Result<bool, String> {
+    use windows::Win32::Foundation::{HANDLE, HGLOBAL};
+    use windows::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+    };
+    use windows::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
+        VIRTUAL_KEY, VK_CONTROL, VK_INSERT, VK_RETURN, VK_SHIFT, VK_V,
+    };
+
+    const CF_UNICODETEXT: u32 = 13;
+
+    fn read_clipboard_text() -> Option<String> {
+        unsafe {
+            if OpenClipboard(None).is_err() {
+                return None;
+            }
+            let result = (|| {
+                let handle = GetClipboardData(CF_UNICODETEXT).ok()?;
+                let ptr = GlobalLock(HGLOBAL(handle.0)) as *const u16;
+                if ptr.is_null() {
+                    return None;
+                }
+                let mut len = 0usize;
+                while *ptr.add(len) != 0 {
+                    len += 1;
+                    if len > 1_000_000 {
+                        break;
+                    }
+                }
+                let slice = std::slice::from_raw_parts(ptr, len);
+                let text = String::from_utf16_lossy(slice);
+                let _ = GlobalUnlock(HGLOBAL(handle.0));
+                Some(text)
+            })();
+            let _ = CloseClipboard();
+            result
+        }
+    }
+
+    fn write_clipboard_text(text: &str) -> Result<(), String> {
+        let wide: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        let bytes = wide.len() * std::mem::size_of::<u16>();
+        unsafe {
+            // Tenta algumas vezes se outro programa estiver com o clipboard aberto.
+            let mut opened = false;
+            for _ in 0..5 {
+                if OpenClipboard(None).is_ok() {
+                    opened = true;
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            if !opened {
+                return Err("Não foi possível acessar a área de transferência.".into());
+            }
+            let _ = EmptyClipboard();
+            let hmem = GlobalAlloc(GMEM_MOVEABLE, bytes).map_err(|e| {
+                let _ = CloseClipboard();
+                format!("Falha ao alocar memória para o clipboard: {e}")
+            })?;
+            let ptr = GlobalLock(hmem) as *mut u16;
+            if ptr.is_null() {
+                let _ = CloseClipboard();
+                return Err("Falha ao bloquear memória do clipboard.".into());
+            }
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), ptr, wide.len());
+            let _ = GlobalUnlock(hmem);
+            if SetClipboardData(CF_UNICODETEXT, Some(HANDLE(hmem.0))).is_err() {
+                let _ = CloseClipboard();
+                return Err("Falha ao gravar texto na área de transferência.".into());
+            }
+            let _ = CloseClipboard();
+            Ok(())
+        }
+    }
+
+    fn key_input(vk: VIRTUAL_KEY, key_up: bool) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: if key_up {
+                        KEYEVENTF_KEYUP
+                    } else {
+                        Default::default()
+                    },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+
+    fn unicode_input(code_unit: u16, key_up: bool) -> INPUT {
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(0),
+                    wScan: code_unit,
+                    dwFlags: if key_up {
+                        KEYEVENTF_UNICODE | KEYEVENTF_KEYUP
+                    } else {
+                        KEYEVENTF_UNICODE
+                    },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+
+    fn send_enter() {
+        std::thread::sleep(Duration::from_millis(60));
+        let enter_seq = [key_input(VK_RETURN, false), key_input(VK_RETURN, true)];
+        unsafe {
+            let _ = SendInput(&enter_seq, std::mem::size_of::<INPUT>() as i32);
+        }
+    }
+
+    if paste_mode == "none" {
+        if keep_in_clipboard {
+            write_clipboard_text(text)?;
+        }
+        return Ok(false);
+    }
+
+    if paste_mode == "direct" {
+        if keep_in_clipboard {
+            write_clipboard_text(text)?;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+        let mut inputs: Vec<INPUT> = Vec::with_capacity(text.len() * 2);
+        for unit in text.encode_utf16() {
+            if unit == b'\r' as u16 {
+                continue;
+            }
+            if unit == b'\n' as u16 {
+                inputs.push(key_input(VK_RETURN, false));
+                inputs.push(key_input(VK_RETURN, true));
+            } else {
+                inputs.push(unicode_input(unit, false));
+                inputs.push(unicode_input(unit, true));
+            }
+        }
+        if !inputs.is_empty() {
+            let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+            if sent == 0 {
+                return Err(
+                    "A janela ativa bloqueou a digitação direta (tente o modo Área de transferência)."
+                        .into(),
+                );
+            }
+        }
+        if auto_submit {
+            send_enter();
+        }
+        return Ok(true);
+    }
+
+    let previous = if !keep_in_clipboard {
+        read_clipboard_text()
+    } else {
+        None
+    };
+    write_clipboard_text(text)?;
+
+    std::thread::sleep(Duration::from_millis(70));
+    let paste_seq: Vec<INPUT> = match paste_mode {
+        "ctrl_shift_v" => vec![
+            key_input(VK_CONTROL, false),
+            key_input(VK_SHIFT, false),
+            key_input(VK_V, false),
+            key_input(VK_V, true),
+            key_input(VK_SHIFT, true),
+            key_input(VK_CONTROL, true),
+        ],
+        "shift_insert" => vec![
+            key_input(VK_SHIFT, false),
+            key_input(VK_INSERT, false),
+            key_input(VK_INSERT, true),
+            key_input(VK_SHIFT, true),
+        ],
+        _ => vec![
+            key_input(VK_CONTROL, false),
+            key_input(VK_V, false),
+            key_input(VK_V, true),
+            key_input(VK_CONTROL, true),
+        ],
+    };
+    let sent = unsafe { SendInput(&paste_seq, std::mem::size_of::<INPUT>() as i32) };
+    if sent == 0 {
+        return Err(
+            "Texto copiado para a área de transferência (a janela ativa bloqueou a colagem automática)."
+                .into(),
+        );
+    }
+
+    if auto_submit {
+        send_enter();
+    }
+
+    if let Some(prev) = previous {
+        std::thread::sleep(Duration::from_millis(260));
+        let _ = write_clipboard_text(&prev);
+    }
+    Ok(true)
+}
+
+#[cfg(target_os = "linux")]
+fn platform_deliver(
+    text: &str,
+    paste_mode: &str,
+    keep_in_clipboard: bool,
+    auto_submit: bool,
+) -> Result<bool, String> {
+    use std::io::Write;
+    use std::process::{Command as Proc, Stdio};
+
+    fn read_clipboard(wayland: bool) -> Option<String> {
+        let attempts: &[(&str, &[&str])] = if wayland {
+            &[
+                ("wl-paste", &["--no-newline"]),
+                ("xclip", &["-o", "-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--output"]),
+            ]
+        } else {
+            &[
+                ("xclip", &["-o", "-selection", "clipboard"]),
+                ("xsel", &["--clipboard", "--output"]),
+            ]
+        };
+        for (bin, args) in attempts {
+            if let Ok(out) = Proc::new(bin).args(*args).stderr(Stdio::null()).output() {
+                if out.status.success() {
+                    return String::from_utf8(out.stdout).ok();
+                }
+            }
+        }
+        None
+    }
+
+    fn pipe_clipboard(bin: &str, args: &[&str], text: &str) -> bool {
+        Proc::new(bin)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .and_then(|mut c| {
+                if let Some(mut s) = c.stdin.take() {
+                    s.write_all(text.as_bytes())?;
+                }
+                c.wait()
+            })
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
+    fn write_clipboard(wayland: bool, text: &str) -> Result<(), String> {
+        let ok = if wayland {
+            pipe_clipboard("wl-copy", &[], text)
+                || pipe_clipboard("xclip", &["-selection", "clipboard"], text)
+                || pipe_clipboard("xsel", &["--clipboard", "--input"], text)
+        } else {
+            pipe_clipboard("xclip", &["-selection", "clipboard"], text)
+                || pipe_clipboard("xsel", &["--clipboard", "--input"], text)
+        };
+        if ok {
+            Ok(())
+        } else {
+            Err("Instale wl-copy (Wayland) ou xclip/xsel (X11) para copiar o ditado.".into())
+        }
+    }
+
+    fn run_ok(bin: &str, args: &[&str]) -> bool {
+        Proc::new(bin)
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+
+    let wayland = super::x11::wayland_session();
+
+    if paste_mode == "none" {
+        if keep_in_clipboard {
+            write_clipboard(wayland, text)?;
+        }
+        return Ok(false);
+    }
+
+    if paste_mode == "direct" {
+        if keep_in_clipboard {
+            write_clipboard(wayland, text)?;
+        }
+        std::thread::sleep(Duration::from_millis(40));
+        let typed_via = if wayland {
+            if run_ok("wtype", &["--", text]) {
+                Some("wtype")
+            } else if run_ok("ydotool", &["type", "--", text]) {
+                Some("ydotool")
+            } else if run_ok("xdotool", &["type", "--clearmodifiers", "--", text]) {
+                Some("xdotool")
+            } else {
+                None
+            }
+        } else if run_ok("xdotool", &["type", "--clearmodifiers", "--", text]) {
+            Some("xdotool")
+        } else if run_ok("ydotool", &["type", "--", text]) {
+            Some("ydotool")
+        } else {
+            None
+        };
+        if let Some(tool) = typed_via {
+            if auto_submit {
+                std::thread::sleep(Duration::from_millis(60));
+                match tool {
+                    "wtype" => {
+                        let _ = run_ok("wtype", &["-k", "Return"]);
+                    }
+                    "ydotool" => {
+                        let _ = run_ok("ydotool", &["key", "28:1", "28:0"]);
+                    }
+                    _ => {
+                        let _ = run_ok("xdotool", &["key", "Return"]);
+                    }
+                }
+            }
+            return Ok(true);
+        }
+        return Err(if wayland {
+            "Instale wtype ou ydotool para digitação direta no Wayland."
+        } else {
+            "Instale xdotool para digitação direta no X11."
+        }
+        .into());
+    }
+
+    let previous = if !keep_in_clipboard {
+        read_clipboard(wayland)
+    } else {
+        None
+    };
+    write_clipboard(wayland, text)?;
+    std::thread::sleep(Duration::from_millis(70));
+
+    // Keycodes linux/input-event-codes.h: 29=LEFTCTRL, 42=LEFTSHIFT, 47=V, 110=INSERT, 28=ENTER
+    let (wtype_args, ydo_args, xdo_key): (&[&str], &[&str], &str) = match paste_mode {
+        "ctrl_shift_v" => (
+            &[
+                "-M", "ctrl", "-M", "shift", "-k", "v", "-m", "shift", "-m", "ctrl",
+            ],
+            &["key", "29:1", "42:1", "47:1", "47:0", "42:0", "29:0"],
+            "ctrl+shift+v",
+        ),
+        "shift_insert" => (
+            &["-M", "shift", "-k", "Insert", "-m", "shift"],
+            &["key", "42:1", "110:1", "110:0", "42:0"],
+            "shift+Insert",
+        ),
+        _ => (
+            &["-M", "ctrl", "-k", "v", "-m", "ctrl"],
+            &["key", "29:1", "47:1", "47:0", "29:0"],
+            "ctrl+v",
+        ),
+    };
+
+    let pasted_via = if wayland {
+        if run_ok("wtype", wtype_args) {
+            Some("wtype")
+        } else if run_ok("ydotool", ydo_args) {
+            Some("ydotool")
+        } else if run_ok("xdotool", &["key", "--clearmodifiers", xdo_key]) {
+            Some("xdotool")
+        } else {
+            None
+        }
+    } else if run_ok("xdotool", &["key", "--clearmodifiers", xdo_key]) {
+        Some("xdotool")
+    } else if run_ok("ydotool", ydo_args) {
+        Some("ydotool")
+    } else {
+        None
+    };
+
+    if let Some(tool) = pasted_via {
+        if auto_submit {
+            std::thread::sleep(Duration::from_millis(60));
+            match tool {
+                "wtype" => {
+                    let _ = run_ok("wtype", &["-k", "Return"]);
+                }
+                "ydotool" => {
+                    let _ = run_ok("ydotool", &["key", "28:1", "28:0"]);
+                }
+                _ => {
+                    let _ = run_ok("xdotool", &["key", "Return"]);
+                }
+            }
+        }
+        if let Some(prev) = previous {
+            std::thread::sleep(Duration::from_millis(260));
+            let _ = write_clipboard(wayland, &prev);
+        }
+        return Ok(true);
+    }
+
+    Err(if wayland {
+        "Texto copiado para a área de transferência (instale wtype ou ydotool para colagem automática no Wayland)."
+    } else {
+        "Texto copiado para a área de transferência (instale xdotool para colagem automática no X11)."
+    }
+    .into())
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn platform_deliver(
+    _text: &str,
+    _paste_mode: &str,
+    _keep_in_clipboard: bool,
+    _auto_submit: bool,
+) -> Result<bool, String> {
+    Err("Colagem automática de ditado disponível no Windows e Linux.".into())
+}
+
+// ---------------------------------------------------------------------------
+// Histórico local SQLite (`assistant/dictation.db`)
+// ---------------------------------------------------------------------------
+
+fn db_path() -> PathBuf {
+    crate::storage::paths::pulse_local_dir()
+        .join("assistant")
+        .join("dictation.db")
+}
+
+fn open_db_at(path: Option<&std::path::Path>) -> Result<Connection, String> {
+    let conn = match path {
+        Some(p) => {
+            if let Some(parent) = p.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            Connection::open(p)
+        }
+        None => Connection::open_in_memory(),
+    }
+    .map_err(|e| format!("Banco de ditado indisponível: {e}"))?;
+
+    conn.execute_batch(
+        "PRAGMA journal_mode=WAL;
+         CREATE TABLE IF NOT EXISTS dictation_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            created_at_ms INTEGER NOT NULL,
+            raw_text TEXT NOT NULL,
+            final_text TEXT NOT NULL,
+            post_processed INTEGER NOT NULL DEFAULT 0,
+            prompt_name TEXT,
+            model TEXT,
+            audio_ms INTEGER NOT NULL DEFAULT 0,
+            stt_ms INTEGER NOT NULL DEFAULT 0,
+            pasted INTEGER NOT NULL DEFAULT 0
+         );
+         CREATE INDEX IF NOT EXISTS idx_dictation_created ON dictation_history(created_at_ms DESC);",
+    )
+    .map_err(|e| format!("Falha ao preparar banco de ditado: {e}"))?;
+    Ok(conn)
+}
+
+fn with_db<T>(f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
+    let cell = DB.get_or_init(|| Mutex::new(None));
+    let mut guard = cell.lock().unwrap_or_else(|e| e.into_inner());
+    if guard.is_none() {
+        *guard = Some(open_db_at(Some(&db_path()))?);
+    }
+    f(guard.as_ref().expect("conexão aberta"))
+}
+
+fn insert_history_in(conn: &Connection, e: &DictationEntry) -> Result<i64, String> {
+    conn.execute(
+        "INSERT INTO dictation_history
+            (created_at_ms, raw_text, final_text, post_processed, prompt_name, model, audio_ms, stt_ms, pasted)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        params![
+            e.created_at_ms,
+            e.raw_text,
+            e.final_text,
+            if e.post_processed { 1 } else { 0 },
+            e.prompt_name,
+            e.model,
+            e.audio_ms as i64,
+            e.stt_ms as i64,
+            if e.pasted { 1 } else { 0 },
+        ],
+    )
+    .map_err(|err| err.to_string())?;
+    let id = conn.last_insert_rowid();
+    let _ = conn.execute(
+        "DELETE FROM dictation_history WHERE id NOT IN (
+            SELECT id FROM dictation_history ORDER BY created_at_ms DESC LIMIT ?1
+        )",
+        params![MAX_HISTORY_ENTRIES as i64],
+    );
+    Ok(id)
+}
+
+pub fn insert_history(e: &DictationEntry) -> Result<i64, String> {
+    with_db(|conn| insert_history_in(conn, e))
+}
+
+fn list_history_in(conn: &Connection, limit: usize) -> Result<Vec<DictationEntry>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, created_at_ms, raw_text, final_text, post_processed,
+                    prompt_name, model, audio_ms, stt_ms, pasted
+             FROM dictation_history
+             ORDER BY created_at_ms DESC
+             LIMIT ?1",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![limit.clamp(1, MAX_HISTORY_ENTRIES) as i64], |r| {
+            Ok(DictationEntry {
+                id: r.get(0)?,
+                created_at_ms: r.get(1)?,
+                raw_text: r.get(2)?,
+                final_text: r.get(3)?,
+                post_processed: r.get::<_, i64>(4)? != 0,
+                prompt_name: r.get(5)?,
+                model: r.get(6)?,
+                audio_ms: r.get::<_, i64>(7)?.max(0) as u64,
+                stt_ms: r.get::<_, i64>(8)?.max(0) as u64,
+                pasted: r.get::<_, i64>(9)? != 0,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    let out: Vec<DictationEntry> = rows.flatten().collect();
+    Ok(out)
+}
+
+pub fn list_history(limit: usize) -> Result<Vec<DictationEntry>, String> {
+    with_db(|conn| list_history_in(conn, limit))
+}
+
+pub fn delete_entry(id: i64) -> Result<(), String> {
+    with_db(|conn| {
+        conn.execute("DELETE FROM dictation_history WHERE id = ?1", params![id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })?;
+    emit_changed();
+    Ok(())
+}
+
+pub fn clear_history() -> Result<(), String> {
+    with_db(|conn| {
+        conn.execute("DELETE FROM dictation_history", [])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    })?;
+    emit_changed();
+    Ok(())
+}
+
+/// Reprocessa uma entrada do histórico usando o prompt/modelo OpenRouter configurado.
+pub fn reprocess_entry(id: i64) -> Result<DictationEntry, String> {
+    let entry = with_db(|conn| {
+        conn.query_row(
+            "SELECT id, created_at_ms, raw_text, final_text, post_processed,
+                    prompt_name, model, audio_ms, stt_ms, pasted
+             FROM dictation_history WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok(DictationEntry {
+                    id: r.get(0)?,
+                    created_at_ms: r.get(1)?,
+                    raw_text: r.get(2)?,
+                    final_text: r.get(3)?,
+                    post_processed: r.get::<_, i64>(4)? != 0,
+                    prompt_name: r.get(5)?,
+                    model: r.get(6)?,
+                    audio_ms: r.get::<_, i64>(7)?.max(0) as u64,
+                    stt_ms: r.get::<_, i64>(8)?.max(0) as u64,
+                    pasted: r.get::<_, i64>(9)? != 0,
+                })
+            },
+        )
+        .map_err(|_| "Entrada de ditado não encontrada.".to_owned())
+    })?;
+
+    let cfg = config::load();
+    let (polished, prompt_name, model) = post_process_with_openrouter(&cfg, &entry.raw_text)?;
+    with_db(|conn| {
+        conn.execute(
+            "UPDATE dictation_history
+             SET final_text = ?1, post_processed = 1, prompt_name = ?2, model = ?3
+             WHERE id = ?4",
+            params![polished, prompt_name, model, id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })?;
+    emit_changed();
+    Ok(DictationEntry {
+        final_text: polished,
+        post_processed: true,
+        prompt_name: Some(prompt_name),
+        model: Some(model),
+        ..entry
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn strips_think_blocks_and_invisible_chars() {
+        let raw = "<think>raciocinando aqui</think>\n\u{200B}Olá, mundo!\u{FEFF}";
+        assert_eq!(strip_think_blocks(raw), "Olá, mundo!");
+    }
+
+    #[test]
+    fn cleans_fillers_and_applies_custom_words() {
+        let custom = vec!["OpenRouter".to_owned(), "Tauri".to_owned()];
+        let cleaned = clean_local_text("uh vamos usar openroter com tauri, hmm ok.", true, &custom);
+        assert_eq!(cleaned, "vamos usar OpenRouter com Tauri, ok.");
+    }
+
+    #[test]
+    fn history_roundtrip_and_limit() {
+        let conn = open_db_at(None).unwrap();
+        let id = insert_history_in(
+            &conn,
+            &DictationEntry {
+                id: 0,
+                created_at_ms: 1_700_000_000_000,
+                raw_text: "teste bruto".into(),
+                final_text: "Teste bruto.".into(),
+                post_processed: true,
+                prompt_name: Some("Limpar e pontuar".into()),
+                model: Some("anthropic/claude-haiku-5.5".into()),
+                audio_ms: 1500,
+                stt_ms: 210,
+                pasted: true,
+            },
+        )
+        .unwrap();
+        assert!(id > 0);
+        let items = list_history_in(&conn, 10).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].final_text, "Teste bruto.");
+        assert!(items[0].post_processed);
+    }
+}

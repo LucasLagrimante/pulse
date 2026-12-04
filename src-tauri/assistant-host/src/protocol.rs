@@ -61,9 +61,21 @@ pub enum Command {
         /// Treino do nome: devolve também a impressão acústica da fala.
         #[serde(default)]
         collect_voice: bool,
+        /// Ditado manual: não encerra automaticamente no silêncio (VAD);
+        /// grava continuamente até receber `ListenFlush` ou `ListenCancel`.
+        #[serde(default)]
+        manual_stop: bool,
     },
     /// Cancela a escuta em andamento sem transcrever.
     ListenCancel,
+    /// Encerra a escuta em andamento e transcreve imediatamente o áudio acumulado (ditado).
+    ListenFlush,
+    /// Transcreve um arquivo PCM f32 little-endian arbitrário sem interferir na captura ao vivo.
+    TranscribePcm {
+        id: u64,
+        sample_rate: u32,
+        path: String,
+    },
     /// Escuta contínua da palavra de ativação (cada fala vira `Heard`).
     SetWakeListening { enabled: bool },
     /// Arquivo com as impressões acústicas do treino (`None` = sem treino).
@@ -140,6 +152,12 @@ pub enum Event {
         vectors: Vec<Vec<f32>>,
         dim: usize,
     },
+    /// Resultado de `Command::TranscribePcm`.
+    Transcribed {
+        id: u64,
+        text: String,
+        stt_ms: u64,
+    },
     /// Estado do modelo de reconhecimento de fala na memória do processo de voz.
     /// `state`: `"unloaded"` | `"loading"` | `"ready"` | `"error"`.
     AsrState {
@@ -187,7 +205,8 @@ mod tests {
                 wait_seconds: 8.0,
                 max_seconds: 20.0,
                 continue_seconds: 0.0,
-                collect_voice: false
+                collect_voice: false,
+                manual_stop: false,
             }
         );
     }

@@ -4,10 +4,12 @@ import { PulseMark } from "../Identity";
 import { usePlatform } from "../platform";
 import {
   ASSISTANT_STATE_EVENT,
+  DICTATION_STATE_EVENT,
   assistantApi,
   formatContext,
   formatCost,
   sanitizeOverlayState,
+  type DictationState,
   type OverlayState,
 } from "./assistantApi";
 import { MiniMarkdown } from "./MiniMarkdown";
@@ -17,6 +19,9 @@ import "./AssistantOverlay.css";
 export const PILL_WIDTH = 420;
 export const PILL_HEIGHT = 104;
 export const CARD_WIDTH = 400;
+/** Pílula compacta e centralizada do ditado (proporção inspirada no Handy). */
+export const DICTATION_PILL_HEIGHT = 42;
+export const DICTATION_WAVE_BARS = 9;
 /** Barras da onda de voz. */
 export const WAVE_BARS = 12;
 /** Resposta anterior resumida no topo do cartão. */
@@ -121,11 +126,16 @@ export function ContextMeter({ state }: { state: OverlayState }) {
  */
 export function AssistantOverlay() {
   const [state, setState] = useState<OverlayState>(() => sanitizeOverlayState(null));
+  const [dictation, setDictation] = useState<DictationState | null>(null);
   const [level, setLevel] = useState(0);
   const [bars, setBars] = useState<number[]>(() => Array(WAVE_BARS).fill(0));
+  const [dictBars, setDictBars] = useState<number[]>(() => Array(DICTATION_WAVE_BARS).fill(0));
+  const [dictAudioReady, setDictAudioReady] = useState(false);
+  const [dictNoAudioHint, setDictNoAudioHint] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const lastSize = useRef("");
   const levelRef = useRef(0);
+  const dictLevelRef = useRef(0);
   // Cada aparição (saindo de idle) remonta o conteúdo e repete a animação.
   const [appearance, setAppearance] = useState(0);
   const previousPhase = useRef<OverlayState["phase"]>("idle");
@@ -136,7 +146,26 @@ export function AssistantOverlay() {
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    listen<unknown>(ASSISTANT_STATE_EVENT, event => setState(sanitizeOverlayState(event.payload)))
+    let unlistenDict: (() => void) | undefined;
+    listen<DictationState>(DICTATION_STATE_EVENT, event => {
+      const d = event.payload;
+      if (!d || typeof d !== "object" || !("lastText" in d)) return;
+      if (d.phase === "idle") {
+        setDictation(null);
+        return;
+      }
+      setDictation(d);
+    })
+      .then(cleanup => {
+        if (disposed) cleanup();
+        else unlistenDict = cleanup;
+      })
+      .catch(() => undefined);
+    listen<unknown>(ASSISTANT_STATE_EVENT, event => {
+      const next = sanitizeOverlayState(event.payload);
+      if (next.phase !== "idle") setDictation(null);
+      setState(next);
+    })
       .then(cleanup => {
         if (disposed) cleanup();
         else unlisten = cleanup;
@@ -148,9 +177,18 @@ export function AssistantOverlay() {
         if (!disposed) setState(initial);
       })
       .catch(() => undefined);
+    assistantApi
+      .dictationState()
+      .then(initial => {
+        if (!disposed && initial && typeof initial === "object" && initial.phase && initial.phase !== "idle") {
+          setDictation(initial);
+        }
+      })
+      .catch(() => undefined);
     return () => {
       disposed = true;
       unlisten?.();
+      unlistenDict?.();
     };
   }, []);
 
@@ -164,6 +202,42 @@ export function AssistantOverlay() {
     }
     previousPhase.current = state.phase;
   }, [state.phase]);
+
+  // Reset da waveform do ditado ao iniciar nova gravação.
+  const dictPhase = dictation?.phase ?? null;
+  const dictLevel = dictation?.level ?? 0;
+  useEffect(() => {
+    if (dictPhase === "listening") {
+      lastSize.current = "";
+      dictLevelRef.current = 0;
+      setDictAudioReady(false);
+      setDictNoAudioHint(false);
+      setDictBars(Array(DICTATION_WAVE_BARS).fill(0));
+    } else if (dictPhase == null) {
+      lastSize.current = "";
+      setDictAudioReady(false);
+      setDictNoAudioHint(false);
+    }
+  }, [dictPhase]);
+
+  // Se ficar 6s gravando sem nenhum sinal de microfone, exibe aviso discreto
+  // na própria pílula sem encerrar a gravação.
+  useEffect(() => {
+    if (dictPhase !== "listening" || dictAudioReady) {
+      setDictNoAudioHint(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setDictNoAudioHint(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [dictPhase, dictAudioReady]);
+
+  useEffect(() => {
+    if (dictPhase !== "listening") return;
+    if (dictLevel > 0.004) setDictAudioReady(true);
+    const next = smoothLevel(dictLevelRef.current, dictLevel);
+    dictLevelRef.current = next;
+    setDictBars(prev => [...prev.slice(1), next]);
+  }, [dictLevel, dictPhase]);
 
   // Nível de voz suavizado + histórico curto para a onda (buffer em ref).
   useEffect(() => {
@@ -188,7 +262,26 @@ export function AssistantOverlay() {
 
   useLayoutEffect(() => {
     const root = rootRef.current;
-    if (!root || state.phase === "idle") return;
+    if (!root) return;
+    if (dictation && dictation.phase !== "idle") {
+      const width =
+        dictation.phase === "transcribing" || dictation.phase === "polishing"
+          ? 216
+          : dictation.phase === "error"
+            ? 272
+            : dictation.phase === "listening" && dictNoAudioHint
+              ? 224
+              : 176;
+      const height = DICTATION_PILL_HEIGHT;
+      const key = `dict:${width}x${height}`;
+      if (key === lastSize.current) return;
+      lastSize.current = key;
+      const frame = requestAnimationFrame(() => {
+        void assistantApi.overlayResize(width, height, true, true).catch(() => undefined);
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (state.phase === "idle") return;
     let frame = 0;
     const report = () => {
       const pill = !card && !compact;
@@ -197,7 +290,7 @@ export function AssistantOverlay() {
       const key = `${width}x${height}`;
       if (key === lastSize.current) return;
       lastSize.current = key;
-      void assistantApi.overlayResize(width, height, pill).catch(() => undefined);
+      void assistantApi.overlayResize(width, height, pill, false).catch(() => undefined);
     };
     // Dois quadros: garante que o WebView pintou o estado novo antes de a
     // janela aparecer ou mudar de tamanho.
@@ -211,7 +304,81 @@ export function AssistantOverlay() {
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [card, compact, state.phase, appearance]);
+  }, [card, compact, dictation, dictNoAudioHint, state.phase, appearance]);
+
+  if (dictation && dictation.phase !== "idle") {
+    const working = dictation.phase === "transcribing" || dictation.phase === "polishing";
+    const workLabel = dictation.phase === "polishing" ? "Polindo…" : "Transcrevendo…";
+    const isError = dictation.phase === "error";
+    const isDone = dictation.phase === "done";
+    return (
+      <div
+        ref={rootRef}
+        className={`dictation-pill is-${dictation.phase}`}
+        role="status"
+        aria-live="polite"
+        aria-label={`Ditado: ${dictation.phase}`}
+      >
+        <div className="dictation-pill-l">
+          {working ? (
+            <span className="dictation-spinner" aria-hidden="true" />
+          ) : (
+            <span
+              className={`dictation-dot${dictation.phase === "listening" ? (dictNoAudioHint ? " is-warn" : dictAudioReady ? " is-ready" : " is-arming") : ""}${isDone ? " is-done" : ""}${isError ? " is-error" : ""}`}
+              aria-hidden="true"
+            />
+          )}
+        </div>
+
+        <div className="dictation-pill-c">
+          {dictation.phase === "listening" &&
+            (dictNoAudioHint ? (
+              <span className="dictation-label is-warn">Sem áudio detectado</span>
+            ) : (
+              <span className={`dictation-wave${dictAudioReady ? " is-ready" : " is-arming"}`} aria-hidden="true">
+                {dictBars.map((b, i) => (
+                  <i
+                    key={i}
+                    style={{
+                      height: `${Math.max(3, Math.min(18, 3 + Math.pow(b, 0.7) * 15)).toFixed(1)}px`,
+                      "--i": i,
+                    } as CSSProperties}
+                  />
+                ))}
+              </span>
+            ))}
+          {working && <span className="dictation-label">{workLabel}</span>}
+          {isDone && <span className="dictation-label">Colado</span>}
+          {isError && (
+            <span className="dictation-label is-error" title={dictation.lastError ?? undefined}>
+              {dictation.lastError || "Falha no ditado"}
+            </span>
+          )}
+        </div>
+
+        <div className="dictation-pill-r">
+          {!isDone && (
+            <button
+              type="button"
+              className="dictation-cancel"
+              aria-label="Cancelar ditado"
+              title="Cancelar ditado"
+              onClick={() => void assistantApi.dictationCancel().catch(() => undefined)}
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path
+                  d="M4 4 L12 12 M12 4 L4 12"
+                  stroke="currentColor"
+                  strokeWidth="1.7"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   if (state.phase === "idle") {
     return <div ref={rootRef} className="assistant-overlay-idle" aria-hidden="true" />;

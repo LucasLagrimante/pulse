@@ -1275,22 +1275,37 @@ impl DockState {
             if pill_top < pt.y {
                 pt.y = pill_top;
             }
-            let _ = SetForegroundWindow(self.hwnd);
-            // O menu modal captura o mouse e dispara WM_MOUSELEAVE na Dock. Sem
-            // esta proteção, o timer de auto-hide escondia a janela enquanto o
-            // usuário escolhia "Fixar"/"Fechar" no popup.
+            // Marca `menu_open = true` ANTES de `SetForegroundWindow`:
+            // o menu modal e a troca de foco disparam WM_MOUSELEAVE/WM_TIMER na
+            // Dock; sem esta guarda antes do foco, o auto-hide escondia a Dock
+            // e derrubava o popup recém-aberto.
             self.menu_open = true;
+            // A janela da Dock usa WS_EX_NOACTIVATE; removemos temporariamente
+            // apenas durante o menu modal para o Windows aceitar o foco em
+            // `SetForegroundWindow` e manter o `TrackPopupMenu` aberto ao mover
+            // o cursor para cima das opções.
+            let prev_ex = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+            let _ = SetWindowLongPtrW(
+                self.hwnd,
+                GWL_EXSTYLE,
+                prev_ex & !(WS_EX_NOACTIVATE.0 as isize),
+            );
+            let _ = SetForegroundWindow(self.hwnd);
             let selected = TrackPopupMenu(
                 menu,
-                TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD,
+                TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
                 pt.x,
                 pt.y,
                 Some(0),
                 self.hwnd,
                 None,
             );
+            let _ = SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, prev_ex);
             self.menu_open = false;
             let _ = DestroyMenu(menu);
+            if self.cursor_over_dock() {
+                self.reveal_until = Some(Instant::now() + Duration::from_millis(350));
+            }
             // Reaplica layout e TOPMOST agora que o popup fechou (o guard em
             // reposition_window/reassert_topmost impede fazer isso durante).
             self.reposition_window();
