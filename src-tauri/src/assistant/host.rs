@@ -28,6 +28,7 @@ pub const HOST_EXE: &str = if cfg!(windows) {
 
 type Listener = Arc<dyn Fn(Event) + Send + Sync>;
 type EmbedReply = mpsc::Sender<Result<Vec<Vec<f32>>, String>>;
+type TranscribeReply = mpsc::Sender<Result<(String, u64), String>>;
 
 struct Running {
     child: Child,
@@ -50,10 +51,15 @@ static STATE: Mutex<HostState> = Mutex::new(HostState {
     last_error: None,
 });
 static PENDING_EMBEDS: OnceLock<Mutex<HashMap<u64, EmbedReply>>> = OnceLock::new();
+static PENDING_TRANSCRIPTIONS: OnceLock<Mutex<HashMap<u64, TranscribeReply>>> = OnceLock::new();
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 fn pending() -> &'static Mutex<HashMap<u64, EmbedReply>> {
     PENDING_EMBEDS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn pending_transcriptions() -> &'static Mutex<HashMap<u64, TranscribeReply>> {
+    PENDING_TRANSCRIPTIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 pub fn next_id() -> u64 {
@@ -183,14 +189,43 @@ fn spawn_locked(st: &mut HostState) -> Result<(), String> {
                         }
                         continue;
                     }
+                    Event::Transcribed { id, text, stt_ms } => {
+                        if let Some(tx) = pending_transcriptions()
+                            .lock()
+                            .ok()
+                            .and_then(|mut p| p.remove(id))
+                        {
+                            let _ = tx.send(Ok((text.clone(), *stt_ms)));
+                        }
+                        continue;
+                    }
+                    Event::Error {
+                        stage,
+                        message,
+                        id: Some(id),
+                    } if stage == "transcribe" => {
+                        if let Some(tx) = pending_transcriptions()
+                            .lock()
+                            .ok()
+                            .and_then(|mut p| p.remove(id))
+                        {
+                            let _ = tx.send(Err(message.clone()));
+                        }
+                        continue;
+                    }
                     _ => {}
                 }
                 if let Some(l) = listener.as_ref() {
                     l(event);
                 }
             }
-            // Processo saiu: libera quem espera embeddings e avisa que o modelo foi descarregado.
+            // Processo saiu: libera quem espera embeddings/transcrições e avisa que o modelo foi descarregado.
             if let Ok(mut p) = pending().lock() {
+                for (_, tx) in p.drain() {
+                    let _ = tx.send(Err("O processo de voz encerrou.".into()));
+                }
+            }
+            if let Ok(mut p) = pending_transcriptions().lock() {
                 for (_, tx) in p.drain() {
                     let _ = tx.send(Err("O processo de voz encerrou.".into()));
                 }
@@ -267,6 +302,52 @@ pub fn embed(texts: Vec<String>) -> Result<Vec<Vec<f32>>, String> {
         Err(_) => {
             let _ = pending().lock().map(|mut p| p.remove(&id));
             Err("Os embeddings demoraram demais.".into())
+        }
+    }
+}
+
+/// Transcreve um buffer PCM `f32` via processo de voz (bloqueante, até 90 s).
+pub fn transcribe_pcm(sample_rate: u32, samples: &[f32]) -> Result<(String, u64), String> {
+    if samples.is_empty() {
+        return Ok((String::new(), 0));
+    }
+    let id = next_id();
+    let dir = crate::storage::paths::pulse_local_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join(format!("tmp-stt-{id}.pcm"));
+    {
+        let mut bytes = Vec::with_capacity(samples.len() * 4);
+        for &s in samples {
+            bytes.extend_from_slice(&s.to_le_bytes());
+        }
+        std::fs::write(&path, &bytes).map_err(|e| format!("Falha ao gravar buffer PCM: {e}"))?;
+    }
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let _cleanup = Cleanup(path.clone());
+
+    let (tx, rx) = mpsc::channel();
+    pending_transcriptions()
+        .lock()
+        .map_err(|_| "fila de transcrição indisponível")?
+        .insert(id, tx);
+    if let Err(e) = send(&Command::TranscribePcm {
+        id,
+        sample_rate,
+        path: path.to_string_lossy().into_owned(),
+    }) {
+        let _ = pending_transcriptions().lock().map(|mut p| p.remove(&id));
+        return Err(e);
+    }
+    match rx.recv_timeout(Duration::from_secs(90)) {
+        Ok(r) => r,
+        Err(_) => {
+            let _ = pending_transcriptions().lock().map(|mut p| p.remove(&id));
+            Err("A transcrição demorou demais.".into())
         }
     }
 }

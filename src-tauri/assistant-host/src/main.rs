@@ -1071,6 +1071,70 @@ impl Engine {
                 // interface; aqui só voltamos ao repouso.
                 self.back_to_rest();
             }
+            Command::ListenFlush => {
+                if matches!(self.mode, Mode::Command { .. }) {
+                    let seg = std::mem::take(&mut self.live);
+                    let audio_ms = (seg.len() as u64 * 1000) / SAMPLE_RATE as u64;
+                    if seg.len() >= SAMPLE_RATE as usize / 6 {
+                        emit(&Event::Transcribing);
+                        let t = Instant::now();
+                        match self.transcribe(&seg) {
+                            Ok(text) => emit(&Event::Transcript {
+                                text,
+                                audio_ms,
+                                stt_ms: t.elapsed().as_millis() as u64,
+                                voice: None,
+                            }),
+                            Err(e) => emit_error("stt", e, None),
+                        }
+                    } else {
+                        emit(&Event::Transcript {
+                            text: String::new(),
+                            audio_ms,
+                            stt_ms: 0,
+                            voice: None,
+                        });
+                    }
+                    self.back_to_rest();
+                }
+            }
+            Command::TranscribePcm {
+                id,
+                sample_rate,
+                path,
+            } => {
+                let bytes = match std::fs::read(&path) {
+                    Ok(b) => b,
+                    Err(e) => {
+                        emit_error("transcribe", format!("Falha ao ler PCM: {e}"), Some(id));
+                        return true;
+                    }
+                };
+                if bytes.len() < 4 || bytes.len() % 4 != 0 {
+                    emit_error("transcribe", "Arquivo PCM inválido.", Some(id));
+                    return true;
+                }
+                let mut samples: Vec<f32> = bytes
+                    .chunks_exact(4)
+                    .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
+                if sample_rate > 0 && sample_rate as i32 != SAMPLE_RATE {
+                    if let Some(resampler) =
+                        sherpa_onnx::LinearResampler::create(sample_rate as i32, SAMPLE_RATE)
+                    {
+                        samples = resampler.resample(&samples, true);
+                    }
+                }
+                let t = Instant::now();
+                match self.transcribe(&samples) {
+                    Ok(text) => emit(&Event::Transcribed {
+                        id,
+                        text,
+                        stt_ms: t.elapsed().as_millis() as u64,
+                    }),
+                    Err(e) => emit_error("transcribe", e, Some(id)),
+                }
+            }
             Command::SetWakeTemplates { path } => {
                 self.templates = path
                     .map(|p| voiceprint::Templates::load(std::path::Path::new(&p)))
