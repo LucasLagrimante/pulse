@@ -4,9 +4,9 @@ Central nativa de observabilidade, diagnóstico e controle local para **Windows 
 
 - **Gratuito**, código aberto (MIT) e sem cadastro
 - **Local por padrão**: sem conta, sem telemetria e sem servidor do Pulse
-- **Windows 11 x64**: instalador NSIS de 12,1 MB · https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe
+- **Windows 11 x64**: instalador NSIS de 12,2 MB · https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe
 - Versão atual: 1.9.0
-- SHA-256 (Windows): `95a64a2f4cfe7344b8870d45556020495894f309546723da087990fe4b30cf3d`
+- SHA-256 (Windows): `9ce3260f6961fe8fed034805a6d7a43a83500e2723839187ad6959451ac8bf9a`
 - **Linux x86_64**: [.deb (9,5 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb) · SHA-256 `8229ffc7ec421d5c000bc9f96c41e5f454a485882a945a2105dbbb32373d02a9` | [AppImage (83,5 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage) · SHA-256 `dff66db7f76de5004e411902f88a06ad8dccff42deb6841e5e88734da8c0c968`
 - **macOS (em breve · experimental)**: port em desenvolvimento para macOS 11+ (Apple Silicon `.dmg`, ainda não validado em hardware e sem assinatura/notarização)
 - Assinatura de código: os instaladores ainda não são assinados, então o SmartScreen no Windows pode avisar ("Mais informações" → "Executar assim mesmo"); confira o SHA-256 publicado. Política: https://github.com/LucasLagrimante/pulse#política-de-assinatura-de-código
@@ -58,7 +58,7 @@ Flyout compacto na bandeja do sistema com **até 4 gráficos personalizáveis** 
 
 ## Como funciona
 
-1. **Baixe o pacote do seu sistema** — instalador NSIS compacto para Windows 11 x64 (instalador NSIS de 12,1 MB), ou pacote `.deb` / `AppImage` para Linux x86_64.
+1. **Baixe o pacote do seu sistema** — instalador NSIS compacto para Windows 11 x64 (instalador NSIS de 12,2 MB), ou pacote `.deb` / `AppImage` para Linux x86_64.
 2. **Instale ou execute em segundos** — no Windows, instalação no usuário atual com auto-update validado por SHA-256; no Linux, instale o `.deb` ou rode o `AppImage` direto (com auto-update atômico + SHA-256).
 3. **Abra e leia o sistema** — o painel carrega a telemetria real da máquina imediatamente e fica disponível na bandeja do sistema.
 
@@ -78,7 +78,7 @@ A privacidade do Pulse não é uma promessa de política: é uma consequência d
 - Sem dados fictícios: sensor sem suporte aparece como Indisponível.
 - Sem ações destrutivas: nada é apagado ou alterado sem confirmação explícita; a limpeza automática só roda se você a ativar.
 - Rede transparente e sob seu controle: ao iniciar, o Pulse confere novas versões no manifesto oficial e valida o SHA-256 antes de atualizar (desativável a qualquer momento); Cotas de IA consultam direto os endpoints oficiais de cada provedor; os assistentes com IA mostram o comando antes de enviar qualquer resumo ao CLI escolhido.
-- Pulse Assistente é opt-in: desligado por padrão; ligado, sua voz é transcrita no próprio computador e só o texto da pergunta (mais o print da tela ou trechos do vault, quando pedidos) vai ao OpenRouter, com a sua chave e as suas regras de retenção zero e provedores. Um filtro local sempre ativo bloqueia pastas/arquivos sensíveis no vault, impede print de cofres de senhas/bancos e redige chaves de API, tokens, senhas, chaves privadas e CPF antes de qualquer envio à nuvem. O histórico de custos fica local, sem o texto das conversas; a alma e a memória do assistente guardam só fatos curtos sobre você (até 1.375 e 2.200 caracteres), editáveis e apagáveis no Hub.
+- Pulse Assistente é opt-in: desligado por padrão; ligado, inclui assistente por voz, **Ditado (Speech-to-Text)** por atalho global com colagem no cursor e pós-processamento opcional via OpenRouter, e **Gerenciamento de Reuniões** com detecção de chamadas, captura dual (microfone + sistema) e geração de resumo/ata/revisão via OpenRouter. Sua voz é transcrita no próprio computador e só o texto da pergunta/transcrição (mais o print da tela ou trechos do vault, quando pedidos) vai ao OpenRouter, com a sua chave e as suas regras de retenção zero e provedores. Um filtro local sempre ativo bloqueia pastas/arquivos sensíveis no vault, impede print de cofres de senhas/bancos e redige chaves de API, tokens, senhas, chaves privadas e CPF antes de qualquer envio à nuvem. O histórico de custos fica local, sem o texto das conversas; a alma e a memória do assistente guardam só fatos curtos sobre você (até 1.375 e 2.200 caracteres), editáveis e apagáveis no Hub.
 - Código aberto sob licença MIT.
 
 ## Links
