@@ -5,8 +5,9 @@
 
 use super::super::{config, dictation, llm, usage_db};
 use super::writer::{self, TranscriptEntry};
+use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -143,17 +144,14 @@ pub fn summarize_meeting_dir(
         return Err("Nenhuma transcrição encontrada nesta reunião.".into());
     }
 
-    // 1. Aplica o primeiro participante como nome de "Eu" quando informado.
-    if let Some(first) = participants.first() {
-        for e in &mut entries {
-            if e.speaker == "Eu" {
-                e.speaker = first.clone();
-            }
-        }
-    }
+    // 1. Revisão linha a linha em lotes de até 6.000 chars.
+    let mut revised_entries = revise_entries(&cfg, &key, &model, &entries, &participants);
 
-    // 2. Revisão linha a linha em lotes de até 6.000 chars.
-    let revised_entries = revise_entries(&cfg, &key, &model, &entries, &participants);
+    // 2. Resolve falantes com base nos participantes informados (1º nome = "Eu";
+    // demais nomes mapeados sobre "Outros" / "Pessoa N").
+    if !participants.is_empty() {
+        resolve_speakers(&cfg, &key, &model, &mut revised_entries, &participants);
+    }
 
     // 3. Salva transcrição revisada (.md e .srt) preservando os originais intocados.
     fs::write(
@@ -167,40 +165,82 @@ pub fn summarize_meeting_dir(
     )
     .map_err(|e| e.to_string())?;
 
-    let transcript_text = build_plain_transcript(&revised_entries, &participants);
+    let title = title_from_dir(dir);
+    let duration = writer::format_mmss(revised_entries.last().map_or(0, |e| e.end_ms));
+    let identified = unique_speakers(&revised_entries);
+    let transcript_text = plain_transcript(&revised_entries);
+    let context = format!(
+        "Título: {title}\nDuração: {duration}\nParticipantes identificados: {}\n{}\nTranscrição:\n{transcript_text}",
+        identified.join(", "),
+        named_participants_line(&participants)
+    );
+    let has_named = !participants.is_empty();
+    let sum_prompt = summary_prompt(has_named);
+    let min_prompt = minutes_prompt(has_named);
 
-    // 4. Resumo executivo (`resumo.md`).
-    let summary_prompt = "Você é um assistente de documentação de reuniões. \
-Gere um resumo executivo claro em português brasileiro (Markdown), organizado por temas discutidos, \
-finalizando com uma seção '## Próxima reunião' se houver menção a próximos passos. \
-REGRAS ESTRITAS: use SOMENTE fatos explícitos na transcrição; nunca invente decisões, números ou responsáveis.";
-    let summary_md = call_openrouter(&cfg, &key, &model, summary_prompt, &transcript_text, 1800)?;
-    fs::write(dir.join("resumo.md"), summary_md).map_err(|e| e.to_string())?;
+    // 4 e 5. Gera Resumo Executivo (`resumo.md`) e Ata Formal (`ata.md`) em paralelo.
+    let (summary_res, minutes_res) = std::thread::scope(|s| {
+        let h_sum = s.spawn(|| call_openrouter(&cfg, &key, &model, &sum_prompt, &context, 2200));
+        let h_min = s.spawn(|| call_openrouter(&cfg, &key, &model, &min_prompt, &context, 2600));
+        let sr = h_sum
+            .join()
+            .unwrap_or_else(|_| Err("Falha interna ao gerar resumo.".into()));
+        let mr = h_min
+            .join()
+            .unwrap_or_else(|_| Err("Falha interna ao gerar ata.".into()));
+        (sr, mr)
+    });
 
-    // 5. Ata formal (`ata.md`).
-    let minutes_prompt = "Você é um secretário técnico de reuniões. \
-Gere uma ata formal em português brasileiro (Markdown) com exatamente estas 6 seções:\n\
-## Participantes\n\
-## Pauta\n\
-## Discussão e deliberações\n\
-## Decisões tomadas\n\
-## Encaminhamentos\n\
-(use uma tabela Markdown: | Ação | Responsável | Prazo |)\n\
-## Próxima reunião\n\n\
-REGRAS ESTRITAS: baseie-se exclusivamente na transcrição fornecida. Quando um campo não foi mencionado, escreva 'Não informado'.";
-    let minutes_md = call_openrouter(&cfg, &key, &model, minutes_prompt, &transcript_text, 2200)?;
-    fs::write(dir.join("ata.md"), minutes_md).map_err(|e| e.to_string())?;
+    let summary_md = summary_res?;
+    let minutes_md = minutes_res?;
+
+    fs::write(dir.join("resumo.md"), format!("{}\n", summary_md.trim()))
+        .map_err(|e| e.to_string())?;
+    fs::write(dir.join("ata.md"), format!("{}\n", minutes_md.trim())).map_err(|e| e.to_string())?;
 
     Ok(())
 }
 
-fn build_plain_transcript(entries: &[TranscriptEntry], participants: &[String]) -> String {
-    let mut out = String::new();
-    if !participants.is_empty() {
-        out.push_str("Participantes informados: ");
-        out.push_str(&participants.join(", "));
-        out.push_str("\n\n");
+fn title_from_dir(dir: &Path) -> String {
+    let raw = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("Reunião");
+    // Formato "YYYY-MM-DD_HH-MM-SS" -> "Reunião YYYY-MM-DD HH:MM"
+    if let Some((date, time)) = raw.split_once('_') {
+        let hm: Vec<&str> = time.split('-').take(2).collect();
+        if hm.len() == 2 {
+            return format!("Reunião {date} {}:{}", hm[0], hm[1]);
+        }
     }
+    raw.to_owned()
+}
+
+fn unique_speakers(entries: &[TranscriptEntry]) -> Vec<String> {
+    let mut seen = Vec::new();
+    for entry in entries {
+        if !seen.contains(&entry.speaker) {
+            seen.push(entry.speaker.clone());
+        }
+    }
+    seen
+}
+
+fn named_participants_line(names: &[String]) -> String {
+    match names.split_first() {
+        None => String::new(),
+        Some((me, [])) => {
+            format!("Participantes informados por quem gravou: {me} (quem gravou, \"Eu\")\n")
+        }
+        Some((me, others)) => format!(
+            "Participantes informados por quem gravou: {me} (quem gravou, \"Eu\"), {}\n",
+            others.join(", ")
+        ),
+    }
+}
+
+fn plain_transcript(entries: &[TranscriptEntry]) -> String {
+    let mut out = String::new();
     for e in entries {
         out.push_str(&format!(
             "[{}] {}: {}\n",
@@ -212,6 +252,207 @@ fn build_plain_transcript(entries: &[TranscriptEntry], participants: &[String]) 
     out
 }
 
+const UNNAMED_SPEAKERS_RULE: &str = "Os falantes aparecem como \"Eu\" (quem gravou a reunião) \
+e \"Outros\" / \"Pessoa N\". Mantenha esses rótulos; só use um nome quando a própria pessoa se apresentar ou \
+for chamada pelo nome e responder, sem ambiguidade — mencionar um nome não identifica quem está \
+falando.";
+
+const NAMED_PARTICIPANTS_RULE: &str = "Lista de participantes: quem gravou informou os nomes \
+de quem estava na reunião (\"Participantes informados\"). Use sempre os nomes reais dos \
+participantes ao longo de todo o texto, decisões e encaminhamentos (nunca use \"Eu\", e substitua \
+qualquer \"Outros\" ou \"Pessoa N\" pelo nome correspondente da lista com base nos indícios da conversa e por \
+eliminação entre os interlocutores principais). Liste todos os nomes informados como participantes.";
+
+const SUMMARY_PROMPT: &str = "Você recebe a transcrição de uma reunião em português do Brasil, \
+com marcação de tempo e falante. Escreva um resumo executivo em Markdown, em português do Brasil.\n\
+Formato:\n\
+# Resumo — <assunto principal da reunião> — <data>\n\
+Um parágrafo curto com o objetivo e o resultado geral da reunião.\n\
+## 1. <tema>\n\
+(uma seção numerada por tema discutido, na ordem em que aparecem, com os pontos principais em \
+tópicos, quem defendeu o quê quando for relevante e o que ficou decidido)\n\
+## Próxima reunião\n\
+(somente se foi mencionada)\n\
+Regras: use apenas o que está na transcrição, sem inventar nem completar. \
+Não afirme que algo foi apresentado, explicado ou decidido se isso não aparece na transcrição; \
+se ela terminar no meio de um assunto, diga isso. \
+Ignore conversa social e trechos sem conteúdo. Responda só com o Markdown.";
+
+const MINUTES_PROMPT: &str = "Você recebe a transcrição de uma reunião em português do Brasil, \
+com marcação de tempo e falante. Redija a ata da reunião em Markdown, em português do Brasil, \
+em linguagem formal e objetiva.\n\
+Formato:\n\
+# Ata de Reunião — <assunto principal>\n\
+**Data:** <data> · **Duração:** <duração>\n\
+## 1. Participantes\n\
+## 2. Pauta\n\
+## 3. Discussão e deliberações\n\
+(### 3.1, 3.2, ... um subtítulo por item da pauta)\n\
+## 4. Decisões tomadas\n\
+(lista numerada)\n\
+## 5. Encaminhamentos\n\
+(tabela | Ação | Responsável | Prazo |, com \"não definido\" quando não foi dito)\n\
+## 6. Próxima reunião\n\
+Regras: use apenas o que está na transcrição, sem inventar nem completar. \
+Não afirme que algo foi apresentado, explicado ou decidido se isso não aparece na transcrição; \
+se ela terminar no meio de um assunto, diga isso. \
+Quando uma seção não tiver conteúdo, escreva \"Não houve.\". Responda só com o Markdown.";
+
+fn summary_prompt(has_named_participants: bool) -> String {
+    let rule = if has_named_participants {
+        NAMED_PARTICIPANTS_RULE
+    } else {
+        UNNAMED_SPEAKERS_RULE
+    };
+    format!("{SUMMARY_PROMPT}\n{rule}")
+}
+
+fn minutes_prompt(has_named_participants: bool) -> String {
+    let rule = if has_named_participants {
+        NAMED_PARTICIPANTS_RULE
+    } else {
+        UNNAMED_SPEAKERS_RULE
+    };
+    format!("{MINUTES_PROMPT}\n{rule}")
+}
+
+#[derive(Deserialize)]
+struct SpeakerMapResponse {
+    mapa: Vec<SpeakerMapping>,
+}
+
+#[derive(Deserialize)]
+struct SpeakerMapping {
+    rotulo: String,
+    nome: String,
+}
+
+const SPEAKER_ID_PROMPT: &str = "\
+Você identifica quem é cada falante (\"Pessoa N\" ou \"Outros\") na transcrição de uma reunião em português do Brasil, \
+usando a lista de participantes informada por quem gravou.\n\
+Devolva SOMENTE um JSON {\"mapa\": [{\"rotulo\": \"Pessoa N\", \"nome\": \"<nome da lista>\"}]}.\n\
+Regras:\n\
+- Use apenas nomes de \"Demais participantes informados\", com a grafia exata da lista.\n\
+- Identifique cada falante pelos indícios da conversa: quando a pessoa se apresenta, \
+quando é chamada pelo nome (ex.: \"né, Fulano?\", \"ô, Fulana\") e responde logo em seguida, \
+ou pelo papel/assunto que ela trata.\n\
+- Use também eliminação entre os interlocutores principais: se foram informados K demais participantes \
+e K-1 dos falantes principais (com muitas falas) já foram identificados, o falante principal restante \
+corresponde ao nome que sobrou na lista.";
+
+fn speaker_counts(entries: &[TranscriptEntry]) -> Vec<(String, usize)> {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for entry in entries {
+        if entry.speaker.starts_with("Pessoa ") || entry.speaker == "Outros" {
+            *counts.entry(entry.speaker.clone()).or_insert(0) += 1;
+        }
+    }
+    let mut list: Vec<(String, usize)> = counts.into_iter().collect();
+    list.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    list
+}
+
+fn parse_speaker_map(text: &str, others: &[String]) -> Option<HashMap<String, String>> {
+    let parsed: SpeakerMapResponse = serde_json::from_value(extract_json_object(text)?).ok()?;
+    let mut map = HashMap::new();
+    for item in parsed.mapa {
+        let label = item.rotulo.trim();
+        if !label.starts_with("Pessoa ") && label != "Outros" {
+            continue;
+        }
+        let target = item.nome.trim();
+        if let Some(canonical) = others.iter().find(|n| n.eq_ignore_ascii_case(target)) {
+            map.insert(label.to_string(), canonical.clone());
+        }
+    }
+    Some(map)
+}
+
+fn fill_by_elimination(
+    map: &mut HashMap<String, String>,
+    counts: &[(String, usize)],
+    others: &[String],
+) {
+    let unused_names: Vec<&String> = others
+        .iter()
+        .filter(|name| !map.values().any(|v| v.eq_ignore_ascii_case(name)))
+        .collect();
+    if unused_names.len() != 1 {
+        return;
+    }
+    let unmapped: Vec<&(String, usize)> = counts
+        .iter()
+        .filter(|(speaker, _)| !map.contains_key(speaker))
+        .collect();
+    let Some((top_speaker, top_count)) = unmapped.first().copied() else {
+        return;
+    };
+    let second_count = unmapped.get(1).map_or(0, |(_, c)| *c);
+    let clear_single_main = unmapped.len() == 1
+        || (*top_count >= 3 && (second_count == 0 || *top_count >= second_count * 3));
+    if clear_single_main {
+        map.insert(top_speaker.clone(), unused_names[0].clone());
+    }
+}
+
+fn apply_speaker_map(entries: &mut [TranscriptEntry], map: &HashMap<String, String>) {
+    for entry in entries {
+        if let Some(name) = map.get(&entry.speaker) {
+            entry.speaker = name.clone();
+        }
+    }
+}
+
+fn resolve_speakers(
+    cfg: &config::AssistantConfig,
+    key: &str,
+    model: &str,
+    entries: &mut [TranscriptEntry],
+    named: &[String],
+) {
+    let Some((me, others)) = named.split_first() else {
+        return;
+    };
+    for e in entries.iter_mut() {
+        if e.speaker == "Eu" {
+            e.speaker = me.clone();
+        }
+    }
+    if others.is_empty() {
+        return;
+    }
+    let counts = speaker_counts(entries);
+    if counts.is_empty() {
+        return;
+    }
+    // Caso 1:1 (apenas um outro participante informado e um único rótulo de outro falante).
+    if others.len() == 1 && counts.len() == 1 {
+        let mut map = HashMap::new();
+        map.insert(counts[0].0.clone(), others[0].clone());
+        apply_speaker_map(entries, &map);
+        return;
+    }
+    // Múltiplos participantes: pede à IA para mapear rótulos pelos indícios da conversa.
+    let counts_line = counts
+        .iter()
+        .map(|(s, c)| format!("{s} ({c} falas)"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let user = format!(
+        "Quem gravou (já nomeado): {me}\nDemais participantes informados: {}\nFalantes a identificar: {counts_line}\n\nTranscrição:\n{}",
+        others.join(", "),
+        plain_transcript(entries)
+    );
+    let mut map = call_openrouter(cfg, key, model, SPEAKER_ID_PROMPT, &user, 600)
+        .ok()
+        .and_then(|raw| parse_speaker_map(&raw, others))
+        .unwrap_or_default();
+    fill_by_elimination(&mut map, &counts, others);
+    if !map.is_empty() {
+        apply_speaker_map(entries, &map);
+    }
+}
+
 fn revise_entries(
     cfg: &config::AssistantConfig,
     key: &str,
@@ -221,7 +462,11 @@ fn revise_entries(
 ) -> Vec<TranscriptEntry> {
     let mut out = entries.to_vec();
     let mut vocab = cfg.dictation.custom_words.clone();
-    vocab.extend(participants.iter().cloned());
+    for p in participants {
+        if !vocab.iter().any(|w| w.eq_ignore_ascii_case(p)) {
+            vocab.push(p.clone());
+        }
+    }
 
     let mut idx = 0usize;
     while idx < out.len() {
@@ -239,18 +484,26 @@ fn revise_entries(
 
         let payload: Vec<Value> = batch_indices
             .iter()
-            .map(|&i| json!({ "i": i, "s": out[i].speaker, "t": out[i].text }))
+            .map(|&i| json!({ "i": i, "falante": out[i].speaker, "t": out[i].text }))
             .collect();
         let mut system = String::from(
-            "Revise a ortografia, pontuação e termos técnicos das falas abaixo sem resumir, \
-sem mudar o sentido e sem inventar texto. Responda SOMENTE com JSON válido no formato \
-{\"linhas\":[{\"i\":0,\"t\":\"texto revisado\"}]}.",
+            "Você revisa a transcrição automática de uma reunião em português do Brasil. \
+Recebe um JSON {\"linhas\": [{\"i\", \"falante\", \"t\"}]} e devolve SOMENTE JSON válido \
+{\"linhas\": [{\"i\", \"t\"}]} com o texto de cada linha revisado.\n\
+Regras:\n\
+- Faça apenas correções pequenas: pontuação, maiúsculas, acentuação, concordância evidente e \
+palavras claramente mal reconhecidas pelo reconhecimento de fala (pelo contexto).\n\
+- Mantenha o sentido, a ordem e o estilo falado. Não resuma, não reescreva, não junte nem divida \
+linhas, não traduza e não acrescente informação.\n\
+- Termos técnicos, nomes próprios e siglas: use a grafia correta quando for evidente.\n\
+- Se não houver o que corrigir, devolva o texto igual. Devolva todas as linhas recebidas, com o mesmo \"i\".",
         );
         if !vocab.is_empty() {
-            system.push_str("\nTermos/nomes de referência: ");
+            system.push_str("\n- Vocabulário frequente nestas reuniões (grafia correta): ");
             system.push_str(&vocab.join(", "));
+            system.push('.');
         }
-        let user = serde_json::to_string(&payload).unwrap_or_default();
+        let user = json!({ "linhas": payload }).to_string();
         if let Ok(raw) = call_openrouter(cfg, key, model, &system, &user, 2200) {
             if let Some(parsed) = extract_json_object(&raw) {
                 if let Some(lines) = parsed.get("linhas").and_then(Value::as_array) {
@@ -289,4 +542,58 @@ fn extract_json_object(raw: &str) -> Option<Value> {
         return None;
     }
     serde_json::from_str::<Value>(&trimmed[start..=end]).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::assistant::meeting::writer::Channel;
+
+    fn entry(speaker: &str, text: &str) -> TranscriptEntry {
+        TranscriptEntry {
+            start_ms: 0,
+            end_ms: 1000,
+            speaker: speaker.to_owned(),
+            channel: Channel::System,
+            text: text.to_owned(),
+        }
+    }
+
+    #[test]
+    fn fills_remaining_speaker_by_elimination() {
+        let mut map = HashMap::new();
+        map.insert("Pessoa 1".to_owned(), "Ana".to_owned());
+        let counts = vec![("Pessoa 1".to_owned(), 20), ("Pessoa 2".to_owned(), 15)];
+        let others = vec!["Ana".to_owned(), "Carlos".to_owned()];
+        fill_by_elimination(&mut map, &counts, &others);
+        assert_eq!(map.get("Pessoa 2").map(String::as_str), Some("Carlos"));
+    }
+
+    #[test]
+    fn parses_speaker_map_only_from_known_participants() {
+        let raw = r#"{"mapa":[{"rotulo":"Pessoa 1","nome":"ana"},{"rotulo":"Pessoa 2","nome":"Invasor"}]}"#;
+        let others = vec!["Ana".to_owned(), "Carlos".to_owned()];
+        let map = parse_speaker_map(raw, &others).unwrap();
+        assert_eq!(map.get("Pessoa 1").map(String::as_str), Some("Ana"));
+        assert!(!map.contains_key("Pessoa 2"));
+    }
+
+    #[test]
+    fn named_participants_line_formats_recorder_and_others() {
+        assert_eq!(named_participants_line(&[]), "");
+        assert_eq!(
+            named_participants_line(&["Lucas".into(), "Ana".into(), "Carlos".into()]),
+            "Participantes informados por quem gravou: Lucas (quem gravou, \"Eu\"), Ana, Carlos\n"
+        );
+    }
+
+    #[test]
+    fn applies_speaker_map_to_entries() {
+        let mut entries = vec![entry("Outros", "Olá"), entry("Eu", "Oi")];
+        let mut map = HashMap::new();
+        map.insert("Outros".to_owned(), "Ana".to_owned());
+        apply_speaker_map(&mut entries, &map);
+        assert_eq!(entries[0].speaker, "Ana");
+        assert_eq!(entries[1].speaker, "Eu");
+    }
 }

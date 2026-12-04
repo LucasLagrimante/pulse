@@ -13,7 +13,7 @@ pub mod segmenter;
 pub mod summary;
 pub mod writer;
 
-use super::{config, host};
+use super::{config, dictation, host, overlay, session};
 use capture::run_channel_capture;
 use history::MeetingInfo;
 use segmenter::{Segmenter, Utterance, SAMPLE_RATE};
@@ -45,7 +45,7 @@ pub enum StopAction {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MeetingStatus {
-    /// `"idle"` | `"recording"` | `"finishing"`
+    /// `"idle"` | `"recording"` | `"stopmenu"` | `"finishing"` | `"done"` | `"summarizing"` | `"summarized"`
     pub phase: String,
     pub name: Option<String>,
     pub elapsed_secs: u64,
@@ -54,6 +54,10 @@ pub struct MeetingStatus {
     pub lines: usize,
     pub detected_call: Option<String>,
     pub invite_dismissed: bool,
+    pub invite_visible: bool,
+    pub overlay_card_name: Option<String>,
+    pub overlay_card_note: Option<String>,
+    pub overlay_chained: bool,
     pub last_error: Option<String>,
 }
 
@@ -68,6 +72,10 @@ impl Default for MeetingStatus {
             lines: 0,
             detected_call: None,
             invite_dismissed: false,
+            invite_visible: false,
+            overlay_card_name: None,
+            overlay_card_note: None,
+            overlay_chained: false,
             last_error: None,
         }
     }
@@ -151,10 +159,101 @@ fn emit_changed() {
     }
 }
 
+fn show_meeting_overlay(app: &AppHandle, width: f64, height: f64, pill: bool) {
+    overlay::set_anchor(overlay::Anchor::BottomCenter);
+    overlay::set_pill(pill);
+    let _ = overlay::show(app, width, height);
+}
+
+fn hide_overlay_if_free(app: &AppHandle) {
+    if !dictation::is_active() {
+        overlay::hide(app);
+    }
+}
+
+/// Atalho global de reunião: inicia se ocioso, abre/fecha menu de encerrar se gravando.
+pub fn on_hotkey(app: &AppHandle) {
+    let phase = status().phase;
+    match phase.as_str() {
+        "recording" => show_stop_menu(true),
+        "stopmenu" => show_stop_menu(false),
+        "idle" | "done" | "summarized" => {
+            let _ = start_meeting(app);
+        }
+        _ => {}
+    }
+}
+
+/// Converte um ditado em andamento em reunião (botão na pílula de ditado).
+pub fn convert_from_dictation(app: &AppHandle) -> Result<MeetingStatus, String> {
+    dictation::cancel_keep_overlay();
+    start_meeting(app)
+}
+
+/// Abre ou fecha o menu flutuante de opções de encerramento mantendo a gravação ativa.
+pub fn show_stop_menu(open: bool) {
+    let app = {
+        let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
+        if guard.active.is_none() {
+            return;
+        }
+        guard.status.phase = if open {
+            "stopmenu".into()
+        } else {
+            "recording".into()
+        };
+        guard.app.clone()
+    };
+    if !open {
+        if let Some(ref app) = app {
+            overlay::set_keyboard(app, false);
+        }
+    }
+    emit_state();
+}
+
+/// Dispensa o convite flutuante ou o cartão pós-reunião no overlay.
+pub fn dismiss_overlay() {
+    let (app, should_hide) = {
+        let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
+        if guard.status.invite_visible {
+            guard.status.invite_visible = false;
+            guard.status.invite_dismissed = true;
+        }
+        if matches!(guard.status.phase.as_str(), "done" | "summarized") {
+            guard.status.phase = "idle".into();
+            guard.status.overlay_card_name = None;
+            guard.status.overlay_card_note = None;
+            guard.status.overlay_chained = false;
+        }
+        let hide =
+            guard.active.is_none() && guard.status.phase == "idle" && !guard.status.invite_visible;
+        (guard.app.clone(), hide)
+    };
+    emit_state();
+    if should_hide {
+        if let Some(app) = app {
+            hide_overlay_if_free(&app);
+        }
+    }
+}
+
+/// Lista os participantes salvos para uma reunião (`participantes.txt`).
+pub fn get_participants(name: &str) -> Result<Vec<String>, String> {
+    let dir = history::resolve_meeting_dir(name)?;
+    Ok(writer::load_participants(&dir))
+}
+
+/// Lê o resumo executivo (`resumo.md`) de uma reunião para copiar.
+pub fn read_summary(name: &str) -> Result<String, String> {
+    history::read_meeting_file(name, "resumo.md")
+}
+
 /// Inicia a gravação de uma nova reunião (captura dual + transcrição ao vivo).
 pub fn start_meeting(app: &AppHandle) -> Result<MeetingStatus, String> {
     init(app);
     if is_active() {
+        show_meeting_overlay(app, 212.0, 42.0, true);
         return Ok(status());
     }
     let cfg = config::load();
@@ -167,6 +266,10 @@ pub fn start_meeting(app: &AppHandle) -> Result<MeetingStatus, String> {
     if !host::is_available() {
         return Err("Componente de voz do assistente indisponível nesta instalação.".into());
     }
+
+    // Garante exclusividade do microfone em relação ao Assistente e Ditado.
+    session::cancel_for_external();
+    dictation::cancel_keep_overlay();
 
     let name = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
     let dir = history::meetings_root().join(&name);
@@ -281,9 +384,14 @@ pub fn start_meeting(app: &AppHandle) -> Result<MeetingStatus, String> {
             lines: 0,
             detected_call: guard.status.detected_call.clone(),
             invite_dismissed: true,
+            invite_visible: false,
+            overlay_card_name: None,
+            overlay_card_note: None,
+            overlay_chained: false,
             last_error: None,
         };
     }
+    show_meeting_overlay(app, 212.0, 42.0, true);
     emit_state();
     emit_changed();
     Ok(status())
@@ -294,7 +402,7 @@ pub fn stop_meeting(
     action: StopAction,
     participants: Option<String>,
 ) -> Result<MeetingStatus, String> {
-    let mut session = {
+    let (mut session, app_opt) = {
         let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
         let Some(active) = guard.active.take() else {
             return Ok(guard.status.clone());
@@ -303,13 +411,20 @@ pub fn stop_meeting(
         guard.status.phase = "finishing".into();
         guard.status.mic_level = 0.0;
         guard.status.system_level = 0.0;
-        active
+        guard.status.overlay_card_name = Some(active.name.clone());
+        guard.status.overlay_card_note = None;
+        guard.status.overlay_chained = action == StopAction::Summarize;
+        (active, guard.app.clone())
     };
+    if let Some(ref app) = app_opt {
+        overlay::set_keyboard(app, false);
+    }
     emit_state();
     emit_changed();
 
     let name = session.name.clone();
     let dir = session.dir.clone();
+    let elapsed_secs = session.started.elapsed().as_secs();
 
     std::thread::Builder::new()
         .name("pulse-meeting-finish".into())
@@ -328,23 +443,95 @@ pub fn stop_meeting(
                 let _ = writer::save_participants(&dir, raw);
             }
 
-            if action != StopAction::Nothing {
-                let entries = writer::load_jsonl(&dir.join("transcript.jsonl"));
-                let _ = writer::write_final_transcript(&dir, &entries);
+            if action == StopAction::Nothing {
+                {
+                    let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
+                    guard.status.phase = "idle".into();
+                    guard.status.name = None;
+                    guard.status.elapsed_secs = 0;
+                    guard.status.overlay_card_name = None;
+                    guard.status.overlay_card_note = None;
+                    guard.status.overlay_chained = false;
+                }
+                emit_state();
+                emit_changed();
+                if let Some(ref app) = app_opt {
+                    hide_overlay_if_free(app);
+                }
+                return;
+            }
+
+            let entries = writer::load_jsonl(&dir.join("transcript.jsonl"));
+            let lines_count = entries.len();
+            let _ = writer::write_final_transcript(&dir, &entries);
+            let note = format!(
+                "{} · {} {}",
+                writer::format_mmss(elapsed_secs * 1000),
+                lines_count,
+                if lines_count == 1 { "fala" } else { "falas" }
+            );
+
+            if action == StopAction::Summarize {
+                if crate::subscription_usage::openrouter_key().is_none() {
+                    {
+                        let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
+                        guard.status.phase = "done".into();
+                        guard.status.name = None;
+                        guard.status.elapsed_secs = 0;
+                        guard.status.overlay_card_name = Some(name.clone());
+                        guard.status.overlay_card_note = Some(
+                            "Configure sua chave OpenRouter na aba Assistente para resumir.".into(),
+                        );
+                        guard.status.overlay_chained = false;
+                    }
+                    emit_state();
+                    emit_changed();
+                    return;
+                }
+                {
+                    let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
+                    guard.status.phase = "summarizing".into();
+                    guard.status.name = None;
+                    guard.status.elapsed_secs = 0;
+                    guard.status.overlay_card_name = Some(name.clone());
+                    guard.status.overlay_card_note = Some(note.clone());
+                    guard.status.overlay_chained = true;
+                }
+                emit_state();
+                emit_changed();
+                match summary::summarize_meeting_dir(&dir, None) {
+                    Ok(()) => {
+                        let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
+                        guard.status.phase = "summarized".into();
+                        guard.status.overlay_card_name = Some(name);
+                        guard.status.overlay_card_note = Some(note);
+                        guard.status.overlay_chained = false;
+                    }
+                    Err(e) => {
+                        let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
+                        guard.status.phase = "done".into();
+                        guard.status.overlay_card_name = Some(name);
+                        guard.status.overlay_card_note = Some(e.clone());
+                        guard.status.last_error = Some(e);
+                        guard.status.overlay_chained = false;
+                    }
+                }
+                emit_state();
+                emit_changed();
+                return;
             }
 
             {
                 let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
-                guard.status.phase = "idle".into();
+                guard.status.phase = "done".into();
                 guard.status.name = None;
                 guard.status.elapsed_secs = 0;
+                guard.status.overlay_card_name = Some(name);
+                guard.status.overlay_card_note = Some(note);
+                guard.status.overlay_chained = false;
             }
             emit_state();
             emit_changed();
-
-            if action == StopAction::Summarize {
-                let _ = summarize_meeting(&name, None);
-            }
         })
         .map_err(|e| e.to_string())?;
 
@@ -379,17 +566,51 @@ pub fn summarize_meeting(name: &str, participants: Option<String>) -> Result<(),
         );
     }
 
+    let meeting_name = name.to_owned();
+    let app_opt = {
+        let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
+        if guard.active.is_none() {
+            guard.status.phase = "summarizing".into();
+            guard.status.overlay_card_name = Some(meeting_name.clone());
+            guard.status.overlay_card_note = None;
+            guard.status.overlay_chained = false;
+            guard.status.invite_visible = false;
+        }
+        guard.app.clone()
+    };
+    if let Some(ref app) = app_opt {
+        overlay::set_keyboard(app, false);
+        if !is_active() && !dictation::is_active() {
+            show_meeting_overlay(app, 256.0, 42.0, true);
+        }
+    }
+    emit_state();
+
     std::thread::Builder::new()
         .name("pulse-meeting-summary".into())
         .spawn(move || {
             emit_changed();
             let res = summary::summarize_meeting_dir(&dir, participants.as_deref());
-            if let Err(e) = res {
-                if let Ok(mut g) = rt().lock() {
+            if let Ok(mut g) = rt().lock() {
+                if g.active.is_none()
+                    && g.status.overlay_card_name.as_deref() == Some(&meeting_name)
+                {
+                    match res {
+                        Ok(()) => {
+                            g.status.phase = "summarized".into();
+                            g.status.overlay_card_note = None;
+                        }
+                        Err(e) => {
+                            g.status.phase = "done".into();
+                            g.status.overlay_card_note = Some(e.clone());
+                            g.status.last_error = Some(e);
+                        }
+                    }
+                } else if let Err(e) = res {
                     g.status.last_error = Some(e);
                 }
-                emit_state();
             }
+            emit_state();
             emit_changed();
         })
         .map_err(|e| e.to_string())?;
@@ -397,10 +618,7 @@ pub fn summarize_meeting(name: &str, participants: Option<String>) -> Result<(),
 }
 
 pub fn dismiss_invite() {
-    if let Ok(mut g) = rt().lock() {
-        g.status.invite_dismissed = true;
-    }
-    emit_state();
+    dismiss_overlay();
 }
 
 pub fn list_meetings() -> Vec<MeetingInfo> {
@@ -448,13 +666,20 @@ fn spawn_call_watcher(app: AppHandle) {
                         };
                         if confirmed && active_app.as_deref() != Some(det.app.as_str()) {
                             active_app = Some(det.app.clone());
-                            let should_emit = {
+                            let show_invite_overlay = {
                                 let mut g = rt().lock().unwrap_or_else(|e| e.into_inner());
                                 g.status.detected_call = Some(det.app.clone());
-                                !g.status.invite_dismissed
+                                let can_show = !g.status.invite_dismissed
+                                    && g.status.phase == "idle"
+                                    && !dictation::is_active();
+                                if can_show {
+                                    g.status.invite_visible = true;
+                                }
+                                can_show
                             };
                             emit_state();
-                            if should_emit {
+                            if show_invite_overlay {
+                                show_meeting_overlay(&app, 340.0, 48.0, true);
                                 let _ = app.emit(MEETING_INVITE_EVENT, &det.app);
                             }
                         }
@@ -466,11 +691,18 @@ fn spawn_call_watcher(app: AppHandle) {
                             if miss_streak >= CALL_END_MISSES {
                                 active_app = None;
                                 miss_streak = 0;
-                                if let Ok(mut g) = rt().lock() {
+                                let should_hide = {
+                                    let mut g = rt().lock().unwrap_or_else(|e| e.into_inner());
+                                    let was_invite = g.status.invite_visible;
                                     g.status.detected_call = None;
                                     g.status.invite_dismissed = false;
-                                }
+                                    g.status.invite_visible = false;
+                                    was_invite && g.status.phase == "idle" && g.active.is_none()
+                                };
                                 emit_state();
+                                if should_hide {
+                                    hide_overlay_if_free(&app);
+                                }
                             }
                         }
                     }

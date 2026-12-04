@@ -185,6 +185,10 @@ pub struct MeetingConfig {
     pub auto_detect_calls: bool,
     /// Modelo OpenRouter para revisão, resumo e ata (vazio = mesmo modelo do Assistente).
     pub summary_model: String,
+    /// Ativa o atalho global de reunião (iniciar ou abrir menu de encerrar).
+    pub hotkey_enabled: bool,
+    /// Atalho global de reunião (padrão: Ctrl + Shift + M).
+    pub hotkey: HotkeyConfig,
 }
 
 impl Default for MeetingConfig {
@@ -192,6 +196,14 @@ impl Default for MeetingConfig {
         Self {
             auto_detect_calls: true,
             summary_model: String::new(),
+            hotkey_enabled: false,
+            hotkey: HotkeyConfig {
+                ctrl: true,
+                alt: false,
+                shift: true,
+                win: false,
+                key: 0x4D, // M
+            },
         }
     }
 }

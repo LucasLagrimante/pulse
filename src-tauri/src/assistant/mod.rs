@@ -39,6 +39,7 @@ use tauri::{AppHandle, Emitter, Manager};
 static ENABLED: AtomicBool = AtomicBool::new(false);
 static DOWNLOADS: Mutex<Option<HashMap<String, models::DownloadProgress>>> = Mutex::new(None);
 static DICTATION_HOTKEY_ERROR: Mutex<Option<String>> = Mutex::new(None);
+static MEETING_HOTKEY_ERROR: Mutex<Option<String>> = Mutex::new(None);
 
 pub const DOWNLOAD_EVENT: &str = "pulse://assistant-download";
 
@@ -181,6 +182,7 @@ pub fn apply(enabled: bool) -> Result<(), String> {
         ENABLED.store(false, Ordering::Relaxed);
         hotkey::unregister();
         hotkey::unregister_in(hotkey::Slot::Dictation);
+        hotkey::unregister_in(hotkey::Slot::Meeting);
         dictation::cancel();
         session::interrupt();
         session::dismiss();
@@ -243,6 +245,44 @@ pub fn reconfigure() -> Result<(), String> {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = None;
     }
+    if cfg.meeting.hotkey_enabled {
+        let conflicts_assistant = cfg.meeting.hotkey == cfg.hotkey;
+        let conflicts_dictation =
+            cfg.dictation.enabled && cfg.meeting.hotkey == cfg.dictation.hotkey;
+        if conflicts_assistant || conflicts_dictation {
+            hotkey::unregister_in(hotkey::Slot::Meeting);
+            *MEETING_HOTKEY_ERROR
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = Some(
+                "O atalho de reunião não pode ser igual ao do Assistente ou do Ditado. Escolha outra combinação."
+                    .into(),
+            );
+        } else {
+            let app_for_meeting = session::app_handle();
+            let meet_res =
+                hotkey::register_in(hotkey::Slot::Meeting, &cfg.meeting.hotkey, move || {
+                    if let Some(app) = app_for_meeting {
+                        std::thread::spawn(move || {
+                            meeting::on_hotkey(app);
+                        });
+                    }
+                });
+            crate::debug::record_result(
+                "meeting_hotkey_register",
+                0,
+                &meet_res,
+                "Falha ao registrar o atalho global de reunião",
+            );
+            *MEETING_HOTKEY_ERROR
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = meet_res.err();
+        }
+    } else {
+        hotkey::unregister_in(hotkey::Slot::Meeting);
+        *MEETING_HOTKEY_ERROR
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+    }
     if host::is_running() {
         host::send_if_running(&host_configure_command());
     }
@@ -279,6 +319,8 @@ pub struct AssistantStatus {
     pub hotkey_note: Option<String>,
     /// Erro ao registrar o atalho global de ditado, se houver.
     pub dictation_hotkey_error: Option<String>,
+    /// Erro ao registrar o atalho global de reunião, se houver.
+    pub meeting_hotkey_error: Option<String>,
     pub config: config::AssistantConfig,
     pub models: Vec<models::ModelStatus>,
     pub downloads: Vec<models::DownloadProgress>,
@@ -304,6 +346,7 @@ fn status() -> AssistantStatus {
         hotkey_label: hotkey::label(&cfg.hotkey),
         hotkey_note: hotkey::platform_note(),
         dictation_hotkey_error: DICTATION_HOTKEY_ERROR.lock().ok().and_then(|g| g.clone()),
+        meeting_hotkey_error: MEETING_HOTKEY_ERROR.lock().ok().and_then(|g| g.clone()),
         models: models::statuses(),
         downloads: DOWNLOADS
             .lock()
@@ -604,6 +647,11 @@ pub fn assistant_overlay_dismiss() {
     session::dismiss();
 }
 
+#[tauri::command]
+pub fn assistant_overlay_set_keyboard(app: AppHandle, enabled: bool) {
+    overlay::set_keyboard(&app, enabled);
+}
+
 /// Botão flutuante do app: mesmo efeito do atalho global (ouvir, cancelar
 /// ou interromper a fala).
 #[tauri::command]
@@ -880,6 +928,39 @@ pub async fn meeting_start(app: AppHandle) -> Result<meeting::MeetingStatus, Str
 }
 
 #[tauri::command]
+pub async fn meeting_convert_from_dictation(
+    app: AppHandle,
+) -> Result<meeting::MeetingStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::convert_from_dictation(&app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn meeting_show_stop_menu(open: bool) {
+    meeting::show_stop_menu(open);
+}
+
+#[tauri::command]
+pub fn meeting_dismiss_overlay() {
+    meeting::dismiss_overlay();
+}
+
+#[tauri::command]
+pub async fn meeting_get_participants(name: String) -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::get_participants(&name))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn meeting_read_summary(name: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || meeting::read_summary(&name))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn meeting_stop(
     action: meeting::StopAction,
     participants: Option<String>,
@@ -981,6 +1062,7 @@ pub async fn meeting_delete(name: String) -> Result<(), String> {
 pub fn shutdown() {
     hotkey::unregister();
     hotkey::unregister_in(hotkey::Slot::Dictation);
+    hotkey::unregister_in(hotkey::Slot::Meeting);
     dictation::cancel();
     host::stop();
 }
