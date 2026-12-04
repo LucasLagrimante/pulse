@@ -915,7 +915,7 @@ mod win {
         *SPLASH_THREAD
             .get_or_init(|| Mutex::new(None))
             .lock()
-            .unwrap() = Some(handle);
+            .unwrap_or_else(|e| e.into_inner()) = Some(handle);
         ok
     }
     #[cfg(test)]

@@ -24,7 +24,9 @@ fn load_preferences() -> TrayPreferences {
 
 fn save_preferences(preferences: &TrayPreferences) -> Result<(), String> {
     let file = preferences_file();
-    let directory = file.parent().expect("preferences file has a parent");
+    let directory = file
+        .parent()
+        .ok_or_else(|| "Pasta de preferências da bandeja indisponível".to_string())?;
     fs::create_dir_all(directory).map_err(|error| error.to_string())?;
     let content = serde_json::to_string_pretty(preferences).map_err(|error| error.to_string())?;
     fs::write(file, content).map_err(|error| error.to_string())
