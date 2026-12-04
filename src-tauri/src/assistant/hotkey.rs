@@ -53,8 +53,8 @@ mod imp {
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
-        KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN,
-        WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+        KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP,
+        WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     const HOTKEY_ID_BASE: i32 = 0x5055; // "PU"
@@ -128,39 +128,40 @@ mod imp {
     unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
         if code >= 0 && lparam.0 != 0 {
             let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
-            if (kb.flags.0 & LLKHF_INJECTED.0) == 0 {
-                let msg = wparam.0 as u32;
-                let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
-                let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
-                if is_down || is_up {
-                    for slot in &HOOK_SLOTS {
-                        if !slot.active.load(Ordering::Acquire) {
-                            continue;
-                        }
-                        if kb.vkCode != slot.vk.load(Ordering::Relaxed) {
-                            continue;
-                        }
-                        if is_up {
-                            slot.down.store(false, Ordering::Relaxed);
-                            continue;
-                        }
-                        let wanted = slot.mods.load(Ordering::Relaxed);
-                        if current_mod_bits() == wanted {
-                            if !slot.down.swap(true, Ordering::AcqRel) {
-                                let tid = slot.tid.load(Ordering::Relaxed);
-                                if tid != 0 {
-                                    let _ = PostThreadMessageW(
-                                        tid,
-                                        WM_HOOK_TRIGGER,
-                                        WPARAM(0),
-                                        LPARAM(0),
-                                    );
-                                }
+            // Não filtramos `LLKHF_INJECTED`: quando o `--win-key-hook` do Pulse
+            // Runner intercepta um acorde com `Win` (ex.: `Ctrl+Win+Espaço`), ele
+            // reinjeta `Win + tecla` via `SendInput` com `LLKHF_INJECTED`.
+            let msg = wparam.0 as u32;
+            let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
+            let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
+            if is_down || is_up {
+                for slot in &HOOK_SLOTS {
+                    if !slot.active.load(Ordering::Acquire) {
+                        continue;
+                    }
+                    if kb.vkCode != slot.vk.load(Ordering::Relaxed) {
+                        continue;
+                    }
+                    if is_up {
+                        slot.down.store(false, Ordering::Relaxed);
+                        continue;
+                    }
+                    let wanted = slot.mods.load(Ordering::Relaxed);
+                    if current_mod_bits() == wanted {
+                        if !slot.down.swap(true, Ordering::AcqRel) {
+                            let tid = slot.tid.load(Ordering::Relaxed);
+                            if tid != 0 {
+                                let _ = PostThreadMessageW(
+                                    tid,
+                                    WM_HOOK_TRIGGER,
+                                    WPARAM(0),
+                                    LPARAM(0),
+                                );
                             }
-                            // Consome a tecla principal para o Windows não abrir
-                            // o seletor de idioma/IME nem digitar espaço.
-                            return LRESULT(1);
                         }
+                        // Consome a tecla principal para o Windows não abrir
+                        // o seletor de idioma/IME nem digitar espaço.
+                        return LRESULT(1);
                     }
                 }
             }
