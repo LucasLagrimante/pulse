@@ -1,9 +1,14 @@
 //! Atalho global do assistente via `RegisterHotKey` (Windows) ou `XGrabKey`
 //! (Linux/X11).
 //!
-//! Sem hook de teclado de baixo nível: `RegisterHotKey` é o mecanismo oficial
-//! do Windows, não injeta nada em outros processos e convive com anti-cheat
-//! (BattlEye, EAC) — por isso funciona dentro de jogos sem o `game_guard`.
+//! No Windows, `RegisterHotKey` é sempre o caminho preferencial (não usa hook
+//! de baixo nível e convive com anti-cheat). Para atalhos com `Win` reservados
+//! pelo shell/IME (ex.: `Ctrl + Win + Espaço`, `ERROR_HOTKEY_ALREADY_REGISTERED`),
+//! o fallback roda no processo auxiliar isolado `--hotkey-hook` com
+//! `WH_KEYBOARD_LL` (nunca no processo principal `pulse-windows.exe`) e envia a
+//! tecla máscara unassigned `0xE8` ao consumir o acorde, impedindo que o
+//! `Win-up` seguinte abra o Menu Iniciar independentemente da ordem na cadeia
+//! LL em relação ao `--win-key-hook` do Pulse Runner.
 
 use super::config::HotkeyConfig;
 
@@ -38,9 +43,92 @@ impl Slot {
     }
 }
 
+#[cfg(any(windows, test))]
+const MOD_BIT_CTRL: u32 = 1;
+#[cfg(any(windows, test))]
+const MOD_BIT_ALT: u32 = 2;
+#[cfg(any(windows, test))]
+const MOD_BIT_SHIFT: u32 = 4;
+#[cfg(any(windows, test))]
+const MOD_BIT_WIN: u32 = 8;
+
+#[cfg(any(windows, test))]
+fn mod_bits(cfg: &HotkeyConfig) -> u32 {
+    let mut bits = 0u32;
+    if cfg.ctrl {
+        bits |= MOD_BIT_CTRL;
+    }
+    if cfg.alt {
+        bits |= MOD_BIT_ALT;
+    }
+    if cfg.shift {
+        bits |= MOD_BIT_SHIFT;
+    }
+    if cfg.win {
+        bits |= MOD_BIT_WIN;
+    }
+    bits
+}
+
+/// Decisão pura do hook auxiliar `--hotkey-hook` para um evento de teclado.
+#[cfg(any(windows, test))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct HookDecision {
+    /// Dispara o atalho no processo principal do Pulse.
+    trigger: bool,
+    /// Envia a tecla máscara unassigned `0xE8` (down + up) para evitar que o
+    /// `Win-up` seguinte abra o Menu Iniciar — funciona em qualquer ordem entre
+    /// `--win-key-hook` e `--hotkey-hook` (e também com o Runner desligado).
+    mask_win_menu: bool,
+    /// Consome o evento (`LRESULT(1)`) para impedir o IME/app de receber a tecla.
+    swallow: bool,
+}
+
+#[cfg(any(windows, test))]
+impl HookDecision {
+    const PASS: Self = Self {
+        trigger: false,
+        mask_win_menu: false,
+        swallow: false,
+    };
+}
+
+#[cfg(any(windows, test))]
+fn decide_helper_key(
+    target_vk: u32,
+    target_mods: u32,
+    vk: u32,
+    is_down: bool,
+    is_up: bool,
+    current_mods: u32,
+    was_down: &mut bool,
+) -> HookDecision {
+    if !(is_down || is_up) || vk != target_vk {
+        return HookDecision::PASS;
+    }
+    if is_up {
+        *was_down = false;
+        return HookDecision::PASS;
+    }
+    if current_mods == target_mods {
+        let first_press = !*was_down;
+        *was_down = true;
+        return HookDecision {
+            trigger: first_press,
+            mask_win_menu: first_press && (target_mods & MOD_BIT_WIN) != 0,
+            swallow: true,
+        };
+    }
+    HookDecision::PASS
+}
+
 #[cfg(windows)]
 mod imp {
-    use super::{HotkeyConfig, Slot};
+    use super::{
+        decide_helper_key, mod_bits, HotkeyConfig, Slot, MOD_BIT_ALT, MOD_BIT_CTRL, MOD_BIT_SHIFT,
+        MOD_BIT_WIN,
+    };
+    use std::mem::size_of;
     use std::os::windows::process::CommandExt;
     use std::process::Child;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -52,9 +140,9 @@ mod imp {
         PROCESS_SYNCHRONIZE,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT,
-        MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN,
-        VK_SHIFT,
+        GetAsyncKeyState, RegisterHotKey, SendInput, UnregisterHotKey, HOT_KEY_MODIFIERS, INPUT,
+        INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
+        MOD_SHIFT, MOD_WIN, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, PeekMessageW, PostThreadMessageW, SetWindowsHookExW,
@@ -66,6 +154,10 @@ mod imp {
     const WM_QUIT_HOTKEY: u32 = WM_APP + 0x51;
     const WM_HOOK_TRIGGER: u32 = WM_APP + 0x52;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    /// Virtual-key unassigned na tabela Win32 (padrão `#MenuMaskKey` do AutoHotkey):
+    /// sinaliza ao shell que houve tecla entre `Win-down` e `Win-up` sem gerar
+    /// caractere, atalho nem troca de IME.
+    const VK_MENU_MASK: u16 = 0xE8;
 
     /// Processo auxiliar isolado para o fallback `WH_KEYBOARD_LL`.
     ///
@@ -88,39 +180,45 @@ mod imp {
     static HELPER_MODS: AtomicU32 = AtomicU32::new(0);
     static HELPER_DOWN: AtomicBool = AtomicBool::new(false);
 
-    fn mod_bits(cfg: &HotkeyConfig) -> u32 {
-        let mut bits = 0u32;
-        if cfg.ctrl {
-            bits |= 1;
-        }
-        if cfg.alt {
-            bits |= 2;
-        }
-        if cfg.shift {
-            bits |= 4;
-        }
-        if cfg.win {
-            bits |= 8;
-        }
-        bits
-    }
-
     unsafe fn current_mod_bits() -> u32 {
         let down = |vk: u16| (GetAsyncKeyState(i32::from(vk)) as u16 & 0x8000) != 0;
         let mut bits = 0u32;
         if down(VK_CONTROL.0) {
-            bits |= 1;
+            bits |= MOD_BIT_CTRL;
         }
         if down(VK_MENU.0) {
-            bits |= 2;
+            bits |= MOD_BIT_ALT;
         }
         if down(VK_SHIFT.0) {
-            bits |= 4;
+            bits |= MOD_BIT_SHIFT;
         }
         if down(VK_LWIN.0) || down(VK_RWIN.0) {
-            bits |= 8;
+            bits |= MOD_BIT_WIN;
         }
         bits
+    }
+
+    unsafe fn send_win_menu_mask() {
+        let down = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(VK_MENU_MASK),
+                    ..Default::default()
+                },
+            },
+        };
+        let up = INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: VIRTUAL_KEY(VK_MENU_MASK),
+                    dwFlags: KEYEVENTF_KEYUP,
+                    ..Default::default()
+                },
+            },
+        };
+        let _ = SendInput(&[down, up], size_of::<INPUT>() as i32);
     }
 
     unsafe extern "system" fn helper_keyboard_proc(
@@ -136,18 +234,30 @@ mod imp {
             let msg = wparam.0 as u32;
             let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
-            if (is_down || is_up) && kb.vkCode == HELPER_VK.load(Ordering::Relaxed) {
-                if is_up {
-                    HELPER_DOWN.store(false, Ordering::Relaxed);
-                } else if current_mod_bits() == HELPER_MODS.load(Ordering::Relaxed) {
-                    if !HELPER_DOWN.swap(true, Ordering::AcqRel) {
-                        let tid = HELPER_DISPATCH_TID.load(Ordering::Relaxed);
-                        if tid != 0 {
-                            let _ = PostThreadMessageW(tid, WM_HOOK_TRIGGER, WPARAM(0), LPARAM(0));
-                        }
+            let target_vk = HELPER_VK.load(Ordering::Relaxed);
+            if (is_down || is_up) && kb.vkCode == target_vk {
+                let mut was_down = HELPER_DOWN.load(Ordering::Acquire);
+                let current_mods = if is_down { current_mod_bits() } else { 0 };
+                let decision = decide_helper_key(
+                    target_vk,
+                    HELPER_MODS.load(Ordering::Relaxed),
+                    kb.vkCode,
+                    is_down,
+                    is_up,
+                    current_mods,
+                    &mut was_down,
+                );
+                HELPER_DOWN.store(was_down, Ordering::Release);
+                if decision.trigger {
+                    let tid = HELPER_DISPATCH_TID.load(Ordering::Relaxed);
+                    if tid != 0 {
+                        let _ = PostThreadMessageW(tid, WM_HOOK_TRIGGER, WPARAM(0), LPARAM(0));
                     }
-                    // Consome a tecla principal para o Windows não abrir o
-                    // seletor de idioma/IME nem digitar espaço.
+                }
+                if decision.mask_win_menu {
+                    send_win_menu_mask();
+                }
+                if decision.swallow {
                     return LRESULT(1);
                 }
             }
@@ -802,6 +912,72 @@ mod tests {
                 ..HotkeyConfig::default()
             }),
             "Ctrl + Alt + F12"
+        );
+    }
+
+    #[test]
+    fn helper_triggers_and_masks_win_menu_on_first_press() {
+        let ctrl_win = MOD_BIT_CTRL | MOD_BIT_WIN;
+        let mut was_down = false;
+        let first = decide_helper_key(0x20, ctrl_win, 0x20, true, false, ctrl_win, &mut was_down);
+        assert_eq!(
+            first,
+            HookDecision {
+                trigger: true,
+                mask_win_menu: true,
+                swallow: true,
+            }
+        );
+        assert!(was_down);
+
+        // Auto-repeat engole a tecla, mas não re-dispara nem reenvia máscara.
+        let repeat = decide_helper_key(0x20, ctrl_win, 0x20, true, false, ctrl_win, &mut was_down);
+        assert_eq!(
+            repeat,
+            HookDecision {
+                trigger: false,
+                mask_win_menu: false,
+                swallow: true,
+            }
+        );
+
+        // Key-up libera para o próximo disparo sem engolir.
+        let up = decide_helper_key(0x20, ctrl_win, 0x20, false, true, ctrl_win, &mut was_down);
+        assert_eq!(up, HookDecision::PASS);
+        assert!(!was_down);
+    }
+
+    #[test]
+    fn helper_passes_unmatched_keys_and_skips_mask_without_win() {
+        let ctrl_alt = MOD_BIT_CTRL | MOD_BIT_ALT;
+        let mut was_down = false;
+
+        // Tecla diferente (inclusive a própria máscara 0xE8) passa intacta.
+        assert_eq!(
+            decide_helper_key(0x20, ctrl_alt, 0xE8, true, false, ctrl_alt, &mut was_down),
+            HookDecision::PASS
+        );
+        // Modificadores diferentes passam intactos.
+        assert_eq!(
+            decide_helper_key(
+                0x20,
+                ctrl_alt,
+                0x20,
+                true,
+                false,
+                MOD_BIT_CTRL,
+                &mut was_down
+            ),
+            HookDecision::PASS
+        );
+        // Atalho sem Win dispara e engole, sem enviar máscara 0xE8.
+        assert_eq!(
+            decide_helper_key(0x20, ctrl_alt, 0x20, true, false, ctrl_alt, &mut was_down),
+            HookDecision {
+                trigger: true,
+                mask_win_menu: false,
+                swallow: true,
+            }
         );
     }
 }
