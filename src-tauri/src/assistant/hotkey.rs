@@ -41,54 +41,52 @@ impl Slot {
 #[cfg(windows)]
 mod imp {
     use super::{HotkeyConfig, Slot};
+    use std::os::windows::process::CommandExt;
+    use std::process::Child;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::Mutex;
-    use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+    use windows::Win32::Foundation::{CloseHandle, LPARAM, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-    use windows::Win32::System::Threading::GetCurrentThreadId;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcessId, GetCurrentThreadId, OpenProcess, WaitForSingleObject, INFINITE,
+        PROCESS_SYNCHRONIZE,
+    };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, RegisterHotKey, UnregisterHotKey, HOT_KEY_MODIFIERS, MOD_ALT,
         MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN,
         VK_SHIFT,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, GetMessageW, PostThreadMessageW, SetWindowsHookExW, UnhookWindowsHookEx,
-        KBDLLHOOKSTRUCT, MSG, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY, WM_KEYDOWN, WM_KEYUP,
-        WM_SYSKEYDOWN, WM_SYSKEYUP,
+        CallNextHookEx, GetMessageW, PeekMessageW, PostThreadMessageW, SetWindowsHookExW,
+        UnhookWindowsHookEx, KBDLLHOOKSTRUCT, MSG, PM_NOREMOVE, WH_KEYBOARD_LL, WM_APP, WM_HOTKEY,
+        WM_KEYDOWN, WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP,
     };
 
     const HOTKEY_ID_BASE: i32 = 0x5055; // "PU"
     const WM_QUIT_HOTKEY: u32 = WM_APP + 0x51;
     const WM_HOOK_TRIGGER: u32 = WM_APP + 0x52;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
-    static THREADS: [Mutex<Option<u32>>; 3] =
+    /// Processo auxiliar isolado para o fallback `WH_KEYBOARD_LL`.
+    ///
+    /// REGRA CRÍTICA (ver `launcher/win_key.rs`): nunca instalar `WH_KEYBOARD_LL`
+    /// dentro do processo principal `pulse-windows.exe` (que hospeda WebView2 e o
+    /// Pulse Runner), pois faz o Menu Iniciar do Windows abrir junto com o Runner.
+    pub const HOOK_HOST_ARG: &str = "--hotkey-hook";
+
+    struct SlotHandle {
+        tid: u32,
+        helper: Option<Child>,
+    }
+
+    static THREADS: [Mutex<Option<SlotHandle>>; 3] =
         [Mutex::new(None), Mutex::new(None), Mutex::new(None)];
 
-    /// Estado compartilhado com o callback `WH_KEYBOARD_LL` (fallback usado só
-    /// quando `RegisterHotKey` falha em atalho com `Win`, ex.: `Ctrl+Win+Espaço`
-    /// reservado pelo Windows/IME). Cada slot mantém sua própria entrada.
-    struct HookSlot {
-        active: AtomicBool,
-        down: AtomicBool,
-        tid: AtomicU32,
-        vk: AtomicU32,
-        /// Bitmask: 1=Ctrl, 2=Alt, 4=Shift, 8=Win.
-        mods: AtomicU32,
-    }
-
-    impl HookSlot {
-        const fn new() -> Self {
-            Self {
-                active: AtomicBool::new(false),
-                down: AtomicBool::new(false),
-                tid: AtomicU32::new(0),
-                vk: AtomicU32::new(0),
-                mods: AtomicU32::new(0),
-            }
-        }
-    }
-
-    static HOOK_SLOTS: [HookSlot; 3] = [HookSlot::new(), HookSlot::new(), HookSlot::new()];
+    // Estado usado exclusivamente dentro do processo auxiliar `--hotkey-hook`.
+    static HELPER_DISPATCH_TID: AtomicU32 = AtomicU32::new(0);
+    static HELPER_VK: AtomicU32 = AtomicU32::new(0);
+    static HELPER_MODS: AtomicU32 = AtomicU32::new(0);
+    static HELPER_DOWN: AtomicBool = AtomicBool::new(false);
 
     fn mod_bits(cfg: &HotkeyConfig) -> u32 {
         let mut bits = 0u32;
@@ -125,7 +123,11 @@ mod imp {
         bits
     }
 
-    unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe extern "system" fn helper_keyboard_proc(
+        code: i32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
         if code >= 0 && lparam.0 != 0 {
             let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
             // Não filtramos `LLKHF_INJECTED`: quando o `--win-key-hook` do Pulse
@@ -134,39 +136,74 @@ mod imp {
             let msg = wparam.0 as u32;
             let is_down = msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN;
             let is_up = msg == WM_KEYUP || msg == WM_SYSKEYUP;
-            if is_down || is_up {
-                for slot in &HOOK_SLOTS {
-                    if !slot.active.load(Ordering::Acquire) {
-                        continue;
-                    }
-                    if kb.vkCode != slot.vk.load(Ordering::Relaxed) {
-                        continue;
-                    }
-                    if is_up {
-                        slot.down.store(false, Ordering::Relaxed);
-                        continue;
-                    }
-                    let wanted = slot.mods.load(Ordering::Relaxed);
-                    if current_mod_bits() == wanted {
-                        if !slot.down.swap(true, Ordering::AcqRel) {
-                            let tid = slot.tid.load(Ordering::Relaxed);
-                            if tid != 0 {
-                                let _ = PostThreadMessageW(
-                                    tid,
-                                    WM_HOOK_TRIGGER,
-                                    WPARAM(0),
-                                    LPARAM(0),
-                                );
-                            }
+            if (is_down || is_up) && kb.vkCode == HELPER_VK.load(Ordering::Relaxed) {
+                if is_up {
+                    HELPER_DOWN.store(false, Ordering::Relaxed);
+                } else if current_mod_bits() == HELPER_MODS.load(Ordering::Relaxed) {
+                    if !HELPER_DOWN.swap(true, Ordering::AcqRel) {
+                        let tid = HELPER_DISPATCH_TID.load(Ordering::Relaxed);
+                        if tid != 0 {
+                            let _ = PostThreadMessageW(tid, WM_HOOK_TRIGGER, WPARAM(0), LPARAM(0));
                         }
-                        // Consome a tecla principal para o Windows não abrir
-                        // o seletor de idioma/IME nem digitar espaço.
-                        return LRESULT(1);
                     }
+                    // Consome a tecla principal para o Windows não abrir o
+                    // seletor de idioma/IME nem digitar espaço.
+                    return LRESULT(1);
                 }
             }
         }
         CallNextHookEx(None, code, wparam, lparam)
+    }
+
+    /// Executa o modo auxiliar `--hotkey-hook <dispatch_tid> <parent_pid> <vk> <mods>`.
+    /// Retorna `true` se o argumento foi tratado (o processo deve encerrar).
+    pub fn run_hook_host_if_requested() -> bool {
+        let args: Vec<String> = std::env::args().collect();
+        let Some(pos) = args.iter().position(|a| a == HOOK_HOST_ARG) else {
+            return false;
+        };
+        let dispatch_tid: u32 = args.get(pos + 1).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let parent_pid: u32 = args.get(pos + 2).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let vk: u32 = args.get(pos + 3).and_then(|s| s.parse().ok()).unwrap_or(0);
+        let mods: u32 = args.get(pos + 4).and_then(|s| s.parse().ok()).unwrap_or(0);
+        if dispatch_tid == 0 || parent_pid == 0 || vk == 0 {
+            return true;
+        }
+        HELPER_DISPATCH_TID.store(dispatch_tid, Ordering::Relaxed);
+        HELPER_VK.store(vk, Ordering::Relaxed);
+        HELPER_MODS.store(mods, Ordering::Relaxed);
+        HELPER_DOWN.store(false, Ordering::Relaxed);
+
+        unsafe {
+            let my_tid = GetCurrentThreadId();
+            let mut msg = MSG::default();
+            // Garante que a fila de mensagens exista antes da thread sentinela.
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+
+            // Sai automaticamente assim que o processo pai do Pulse encerrar.
+            let _ = std::thread::Builder::new()
+                .name("pulse-hotkey-parent-watch".into())
+                .spawn(move || {
+                    if let Ok(handle) = OpenProcess(PROCESS_SYNCHRONIZE, false, parent_pid) {
+                        let _ = WaitForSingleObject(handle, INFINITE);
+                        let _ = CloseHandle(handle);
+                    }
+                    let _ = PostThreadMessageW(my_tid, WM_QUIT, WPARAM(0), LPARAM(0));
+                });
+
+            let hmod = GetModuleHandleW(None).ok();
+            let Ok(hook) = SetWindowsHookExW(
+                WH_KEYBOARD_LL,
+                Some(helper_keyboard_proc),
+                hmod.map(Into::into),
+                0,
+            ) else {
+                return true;
+            };
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
+            let _ = UnhookWindowsHookEx(hook);
+        }
+        true
     }
 
     pub fn register(
@@ -204,46 +241,21 @@ mod imp {
         let allow_ll_fallback = cfg.win;
         let slot_idx = slot.index();
         let hotkey_id = HOTKEY_ID_BASE + slot_idx as i32;
-        let (tx, rx) = std::sync::mpsc::channel::<Result<u32, String>>();
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(u32, bool), String>>();
         std::thread::Builder::new()
             .name(slot.thread_name().into())
             .spawn(move || unsafe {
                 let tid = GetCurrentThreadId();
+                let mut msg = MSG::default();
+                let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
                 let registered_native = RegisterHotKey(None, hotkey_id, mods, vk).is_ok();
-                let hook = if registered_native {
-                    None
-                } else if allow_ll_fallback {
-                    let hmod = GetModuleHandleW(None).ok();
-                    let entry = &HOOK_SLOTS[slot_idx];
-                    entry.tid.store(tid, Ordering::Relaxed);
-                    entry.vk.store(vk, Ordering::Relaxed);
-                    entry.mods.store(bits, Ordering::Relaxed);
-                    entry.down.store(false, Ordering::Relaxed);
-                    entry.active.store(true, Ordering::Release);
-                    match SetWindowsHookExW(
-                        WH_KEYBOARD_LL,
-                        Some(keyboard_proc),
-                        hmod.map(Into::into),
-                        0,
-                    ) {
-                        Ok(h) => Some(h),
-                        Err(_) => {
-                            entry.active.store(false, Ordering::Release);
-                            let _ = tx.send(Err(
-                                "Esse atalho já está em uso por outro programa. Escolha outro."
-                                    .into(),
-                            ));
-                            return;
-                        }
-                    }
-                } else {
+                if !registered_native && !allow_ll_fallback {
                     let _ = tx.send(Err(
                         "Esse atalho já está em uso por outro programa. Escolha outro.".into(),
                     ));
                     return;
-                };
-                let _ = tx.send(Ok(tid));
-                let mut msg = MSG::default();
+                }
+                let _ = tx.send(Ok((tid, registered_native)));
                 while GetMessageW(&mut msg, None, 0, 0).as_bool() {
                     if (msg.message == WM_HOTKEY && msg.wParam.0 as i32 == hotkey_id)
                         || msg.message == WM_HOOK_TRIGGER
@@ -256,28 +268,46 @@ mod imp {
                 if registered_native {
                     let _ = UnregisterHotKey(None, hotkey_id);
                 }
-                if let Some(h) = hook {
-                    HOOK_SLOTS[slot_idx].active.store(false, Ordering::Release);
-                    HOOK_SLOTS[slot_idx].down.store(false, Ordering::Relaxed);
-                    let _ = UnhookWindowsHookEx(h);
-                }
             })
             .map_err(|e| e.to_string())?;
-        let tid = rx
+        let (tid, registered_native) = rx
             .recv()
             .map_err(|_| "Falha ao registrar o atalho.".to_owned())??;
-        *THREADS[slot_idx].lock().unwrap_or_else(|e| e.into_inner()) = Some(tid);
+        let helper = if registered_native {
+            None
+        } else {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let pid = unsafe { GetCurrentProcessId() };
+            let child = std::process::Command::new(exe)
+                .args([
+                    HOOK_HOST_ARG,
+                    &tid.to_string(),
+                    &pid.to_string(),
+                    &vk.to_string(),
+                    &bits.to_string(),
+                ])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| format!("Falha ao iniciar auxiliar de atalho: {e}"))?;
+            Some(child)
+        };
+        *THREADS[slot_idx].lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(SlotHandle { tid, helper });
         Ok(())
     }
 
     pub fn unregister_in(slot: Slot) {
-        if let Some(tid) = THREADS[slot.index()]
+        if let Some(mut handle) = THREADS[slot.index()]
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take()
         {
+            if let Some(mut child) = handle.helper.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
             unsafe {
-                let _ = PostThreadMessageW(tid, WM_QUIT_HOTKEY, WPARAM(0), LPARAM(0));
+                let _ = PostThreadMessageW(handle.tid, WM_QUIT_HOTKEY, WPARAM(0), LPARAM(0));
             }
         }
     }
@@ -678,6 +708,18 @@ mod imp {
 }
 
 pub use imp::{register, register_in, unregister, unregister_in};
+
+/// Executa o processo auxiliar `--hotkey-hook` no Windows; no-op em outros SOs.
+pub fn run_hook_host_if_requested() -> bool {
+    #[cfg(windows)]
+    {
+        imp::run_hook_host_if_requested()
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
 
 /// Argumento de linha de comando que alterna o assistente na instância já
 /// aberta (para ligar a um atalho do sistema quando o global não funciona).

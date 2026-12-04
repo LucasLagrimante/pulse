@@ -73,6 +73,12 @@ fn main() {
         return;
     }
 
+    // Processo auxiliar isolado para atalhos globais com `Win` (ex.: Ctrl+Win+Espaço):
+    // nunca instala WH_KEYBOARD_LL no processo principal para não quebrar o Runner.
+    if pulse_windows_lib::assistant::hotkey::run_hook_host_if_requested() {
+        return;
+    }
+
     // Modo sentinela da Dock Beta: não adquire instância única nem abre GUI;
     // apenas aguarda o término do processo principal para restaurar a taskbar.
     if pulse_windows_lib::custom_dock::run_watchdog_if_requested() {
