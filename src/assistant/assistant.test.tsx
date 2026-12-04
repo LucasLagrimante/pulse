@@ -226,6 +226,113 @@ describe("AssistantOverlay", () => {
     fireEvent.click(screen.getByRole("button", { name: "Fechar" }));
     expect(invoke).toHaveBeenCalledWith("assistant_overlay_dismiss");
   });
+
+  it("shows the switch-to-meeting button in the dictation pill and converts on click", async () => {
+    const handlers: Record<string, (e: { payload: unknown }) => void> = {};
+    vi.mocked(listen).mockImplementation((name, cb) => {
+      handlers[name as string] = cb as (e: { payload: unknown }) => void;
+      return Promise.resolve(() => {});
+    });
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "dictation_get_state") {
+        return Promise.resolve({
+          phase: "listening",
+          partial: "",
+          level: 0.2,
+          lastText: "",
+          lastError: null,
+          postProcessed: false,
+        });
+      }
+      if (cmd === "meeting_get_status") {
+        return Promise.resolve({
+          phase: "idle",
+          name: null,
+          elapsedSecs: 0,
+          micLevel: 0,
+          systemLevel: 0,
+          lines: 0,
+          detectedCall: "Google Meet",
+          inviteDismissed: false,
+          inviteVisible: false,
+          lastError: null,
+        });
+      }
+      return Promise.resolve({ phase: "idle" });
+    });
+
+    render(<AssistantOverlay />);
+    const btn = await screen.findByRole("button", { name: "Trocar para reunião" });
+    expect(btn.className).toContain("is-suggest");
+    fireEvent.click(btn);
+    expect(invoke).toHaveBeenCalledWith("meeting_convert_from_dictation");
+  });
+
+  it("renders the meeting stopmenu with participants input and submits stop action", async () => {
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(() => {}));
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "meeting_get_status") {
+        return Promise.resolve({
+          phase: "stopmenu",
+          name: "2026-12-04_13-00-00",
+          elapsedSecs: 125,
+          micLevel: 0,
+          systemLevel: 0,
+          lines: 4,
+          detectedCall: null,
+          inviteDismissed: true,
+          inviteVisible: false,
+          lastError: null,
+        });
+      }
+      if (cmd === "dictation_get_state") return Promise.resolve({ phase: "idle", lastText: "" });
+      return Promise.resolve({ phase: "idle" });
+    });
+
+    render(<AssistantOverlay />);
+    const input = await screen.findByLabelText("Participantes da reunião");
+    fireEvent.change(input, { target: { value: "Lucas, Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Finalizar, transcrever e resumir" }));
+    expect(invoke).toHaveBeenCalledWith("meeting_stop", {
+      action: "summarize",
+      participants: "Lucas, Ana",
+    });
+  });
+
+  it("renders post-meeting done card with saved participants and triggers AI summary", async () => {
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(() => {}));
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "meeting_get_status") {
+        return Promise.resolve({
+          phase: "done",
+          name: null,
+          elapsedSecs: 0,
+          micLevel: 0,
+          systemLevel: 0,
+          lines: 0,
+          detectedCall: null,
+          inviteDismissed: true,
+          inviteVisible: false,
+          overlayCardName: "2026-12-04_13-00-00",
+          overlayCardNote: "02:05 · 4 falas",
+          overlayChained: false,
+          lastError: null,
+        });
+      }
+      if (cmd === "meeting_get_participants") return Promise.resolve(["Lucas", "Ana"]);
+      if (cmd === "dictation_get_state") return Promise.resolve({ phase: "idle", lastText: "" });
+      return Promise.resolve({ phase: "idle" });
+    });
+
+    render(<AssistantOverlay />);
+    const input = await screen.findByLabelText("Participantes da reunião");
+    await waitFor(() => expect(input).toHaveValue("Lucas, Ana"));
+    fireEvent.click(screen.getByRole("button", { name: "Resumir com IA" }));
+    expect(invoke).toHaveBeenCalledWith("meeting_summarize", {
+      name: "2026-12-04_13-00-00",
+      participants: "Lucas, Ana",
+    });
+  });
 });
 
 describe("AssistantHub", () => {

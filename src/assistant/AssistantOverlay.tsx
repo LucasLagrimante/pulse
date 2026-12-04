@@ -5,11 +5,13 @@ import { usePlatform } from "../platform";
 import {
   ASSISTANT_STATE_EVENT,
   DICTATION_STATE_EVENT,
+  MEETING_STATE_EVENT,
   assistantApi,
   formatContext,
   formatCost,
   sanitizeOverlayState,
   type DictationState,
+  type MeetingStatus,
   type OverlayState,
 } from "./assistantApi";
 import { MiniMarkdown } from "./MiniMarkdown";
@@ -22,8 +24,108 @@ export const CARD_WIDTH = 400;
 /** Pílula compacta e centralizada do ditado (proporção inspirada no Handy). */
 export const DICTATION_PILL_HEIGHT = 42;
 export const DICTATION_WAVE_BARS = 9;
+/** Tempo contínuo sem áudio acima do limiar até exibir o aviso no overlay. */
+export const SILENCE_ALERT_MS = 30_000;
+/** Largura do cartão flutuante de reunião (encerrar / pós-reunião). */
+export const MEETING_CARD_WIDTH = 340;
 /** Barras da onda de voz. */
 export const WAVE_BARS = 12;
+
+function fmtMeetingTime(secs: number): string {
+  const s = Math.max(0, Math.floor(secs));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+/** Bip discreto (Web Audio) tocado uma vez por trecho silencioso de 30s. */
+function playSilenceCue(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(520, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(380, ctx.currentTime + 0.14);
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.16);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.17);
+    window.setTimeout(() => void ctx.close().catch(() => undefined), 250);
+  } catch {
+    // Sem áudio disponível no ambiente de teste ou WebView restrito.
+  }
+}
+
+const MEETING_ICON = (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <circle cx="5.5" cy="5" r="2.2" fill="currentColor" />
+    <circle cx="11" cy="5.5" r="1.8" fill="currentColor" opacity="0.7" />
+    <path d="M1.5 13 C1.5 10.2 3.3 8.8 5.5 8.8 C7.7 8.8 9.5 10.2 9.5 13 Z" fill="currentColor" />
+    <path
+      d="M10 13 C10 11.4 9.6 10.2 8.9 9.5 C9.5 9.2 10.2 9 11 9 C12.9 9 14.5 10.3 14.5 13 Z"
+      fill="currentColor"
+      opacity="0.7"
+    />
+  </svg>
+);
+
+const CLOSE_ICON = (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M4 4 L12 12 M12 4 L4 12" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+  </svg>
+);
+
+const STOP_ICON = (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor" />
+  </svg>
+);
+
+const CHECK_ICON = (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path
+      d="M3.5 8.5 L6.5 11.5 L12.5 4.5"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill="none"
+    />
+  </svg>
+);
+
+const SPARK_ICON = (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 1.5 L9.4 6.6 L14.5 8 L9.4 9.4 L8 14.5 L6.6 9.4 L1.5 8 L6.6 6.6 Z" fill="currentColor" />
+  </svg>
+);
+
+const COPY_ICON = (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <rect x="5.5" y="5.5" width="8" height="8" rx="1.6" stroke="currentColor" strokeWidth="1.5" fill="none" />
+    <path
+      d="M10.5 3.5 V3.2 C10.5 2.5 10 2 9.3 2 H3.7 C3 2 2.5 2.5 2.5 3.2 V8.8 C2.5 9.5 3 10 3.7 10 H4"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      fill="none"
+    />
+  </svg>
+);
+
+const FOLDER_ICON = (
+  <svg viewBox="0 0 16 16" aria-hidden="true">
+    <path
+      d="M2 4.5 C2 3.7 2.6 3 3.4 3 H6.2 L7.6 4.5 H12.6 C13.4 4.5 14 5.2 14 6 V11.6 C14 12.4 13.4 13 12.6 13 H3.4 C2.6 13 2 12.4 2 11.6 Z"
+      fill="currentColor"
+    />
+  </svg>
+);
 /** Resposta anterior resumida no topo do cartão. */
 const THREAD_PREVIEW = 160;
 
@@ -127,12 +229,20 @@ export function ContextMeter({ state }: { state: OverlayState }) {
 export function AssistantOverlay() {
   const [state, setState] = useState<OverlayState>(() => sanitizeOverlayState(null));
   const [dictation, setDictation] = useState<DictationState | null>(null);
+  const [meeting, setMeeting] = useState<MeetingStatus | null>(null);
+  const [meetingElapsed, setMeetingElapsed] = useState(0);
+  const [meetingParticipants, setMeetingParticipants] = useState("");
+  const [meetingCopied, setMeetingCopied] = useState(false);
   const [level, setLevel] = useState(0);
   const [bars, setBars] = useState<number[]>(() => Array(WAVE_BARS).fill(0));
   const [dictBars, setDictBars] = useState<number[]>(() => Array(DICTATION_WAVE_BARS).fill(0));
   const [dictAudioReady, setDictAudioReady] = useState(false);
-  const [dictNoAudioHint, setDictNoAudioHint] = useState(false);
+  const [silenceAlert, setSilenceAlert] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const participantsRef = useRef<HTMLInputElement | null>(null);
+  const keyboardRef = useRef(false);
+  const loadedCardNameRef = useRef("");
+  const lastAudioAtRef = useRef(Date.now());
   const lastSize = useRef("");
   const levelRef = useRef(0);
   const dictLevelRef = useRef(0);
@@ -147,6 +257,7 @@ export function AssistantOverlay() {
     let disposed = false;
     let unlisten: (() => void) | undefined;
     let unlistenDict: (() => void) | undefined;
+    let unlistenMeet: (() => void) | undefined;
     listen<DictationState>(DICTATION_STATE_EVENT, event => {
       const d = event.payload;
       if (!d || typeof d !== "object" || !("lastText" in d)) return;
@@ -159,6 +270,16 @@ export function AssistantOverlay() {
       .then(cleanup => {
         if (disposed) cleanup();
         else unlistenDict = cleanup;
+      })
+      .catch(() => undefined);
+    listen<MeetingStatus>(MEETING_STATE_EVENT, event => {
+      const m = event.payload;
+      if (!m || typeof m !== "object" || !("phase" in m)) return;
+      setMeeting(m);
+    })
+      .then(cleanup => {
+        if (disposed) cleanup();
+        else unlistenMeet = cleanup;
       })
       .catch(() => undefined);
     listen<unknown>(ASSISTANT_STATE_EVENT, event => {
@@ -185,10 +306,19 @@ export function AssistantOverlay() {
         }
       })
       .catch(() => undefined);
+    assistantApi
+      .meetingStatus()
+      .then(initial => {
+        if (!disposed && initial && typeof initial === "object" && "phase" in initial) {
+          setMeeting(initial);
+        }
+      })
+      .catch(() => undefined);
     return () => {
       disposed = true;
       unlisten?.();
       unlistenDict?.();
+      unlistenMeet?.();
     };
   }, []);
 
@@ -203,41 +333,128 @@ export function AssistantOverlay() {
     previousPhase.current = state.phase;
   }, [state.phase]);
 
-  // Reset da waveform do ditado ao iniciar nova gravação.
+  // Reset da waveform ao iniciar nova gravação (ditado ou reunião).
   const dictPhase = dictation?.phase ?? null;
   const dictLevel = dictation?.level ?? 0;
+  const meetingPhase = meeting?.phase ?? "idle";
+  const meetingActive = meetingPhase === "recording" || meetingPhase === "stopmenu";
+  const meetingAudioLevel = Math.max(meeting?.micLevel ?? 0, meeting?.systemLevel ?? 0);
+  const meetingOverlayMode:
+    | null
+    | "invite"
+    | "recording"
+    | "stopmenu"
+    | "finishing"
+    | "done"
+    | "summarizing"
+    | "summarized" =
+    meeting && meeting.phase !== "idle"
+      ? meeting.phase
+      : meeting?.inviteVisible && meeting.detectedCall
+        ? "invite"
+        : null;
+
   useEffect(() => {
     if (dictPhase === "listening") {
       lastSize.current = "";
       dictLevelRef.current = 0;
+      lastAudioAtRef.current = Date.now();
       setDictAudioReady(false);
-      setDictNoAudioHint(false);
+      setSilenceAlert(false);
       setDictBars(Array(DICTATION_WAVE_BARS).fill(0));
     } else if (dictPhase == null) {
       lastSize.current = "";
       setDictAudioReady(false);
-      setDictNoAudioHint(false);
     }
   }, [dictPhase]);
 
-  // Se ficar 6s gravando sem nenhum sinal de microfone, exibe aviso discreto
-  // na própria pílula sem encerrar a gravação.
+  // Sincroniza cronômetro da reunião (congela no stopmenu; retoma o tempo real ao voltar).
+  const meetingElapsedSecs = meeting?.elapsedSecs ?? null;
   useEffect(() => {
-    if (dictPhase !== "listening" || dictAudioReady) {
-      setDictNoAudioHint(false);
+    if (meetingPhase === "recording" && meetingElapsedSecs != null) {
+      setMeetingElapsed(meetingElapsedSecs);
+    }
+  }, [meetingPhase, meetingElapsedSecs]);
+
+  useEffect(() => {
+    if (meetingPhase !== "recording") return;
+    const id = window.setInterval(() => setMeetingElapsed(e => e + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [meetingPhase]);
+
+  // Reseta participantes ao iniciar nova reunião e carrega nomes salvos ao abrir cartão pós-reunião.
+  useEffect(() => {
+    if (meetingPhase === "recording" && meeting?.name && loadedCardNameRef.current !== meeting.name) {
+      loadedCardNameRef.current = meeting.name;
+      setMeetingParticipants("");
+      setMeetingCopied(false);
+      lastAudioAtRef.current = Date.now();
+      setSilenceAlert(false);
+    }
+    const cardName = meeting?.overlayCardName ?? "";
+    if ((meetingPhase === "done" || meetingPhase === "summarized") && cardName && loadedCardNameRef.current !== cardName) {
+      loadedCardNameRef.current = cardName;
+      setMeetingCopied(false);
+      void assistantApi
+        .meetingGetParticipants(cardName)
+        .then(names => {
+          if (Array.isArray(names) && names.length > 0) {
+            setMeetingParticipants(names.join(", "));
+          }
+        })
+        .catch(() => undefined);
+    }
+  }, [meetingPhase, meeting?.name, meeting?.overlayCardName]);
+
+  // Devolve o foco de teclado assim que o campo de participantes sai de tela.
+  useEffect(() => {
+    if (meetingOverlayMode === "stopmenu" || meetingOverlayMode === "done") return;
+    if (keyboardRef.current) {
+      keyboardRef.current = false;
+      void assistantApi.overlaySetKeyboard(false).catch(() => undefined);
+    }
+  }, [meetingOverlayMode]);
+
+  // Aviso de silêncio ao vivo (30s contínuos sem áudio, tanto em ditado quanto em reunião).
+  const capturingAudio = dictPhase === "listening" || meetingActive;
+  useEffect(() => {
+    if (!capturingAudio) {
+      setSilenceAlert(false);
       return;
     }
-    const timer = window.setTimeout(() => setDictNoAudioHint(true), 6000);
-    return () => window.clearTimeout(timer);
-  }, [dictPhase, dictAudioReady]);
+    lastAudioAtRef.current = Date.now();
+    const id = window.setInterval(() => {
+      if (Date.now() - lastAudioAtRef.current < SILENCE_ALERT_MS) return;
+      setSilenceAlert(was => {
+        if (!was) playSilenceCue();
+        return true;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [capturingAudio]);
 
   useEffect(() => {
     if (dictPhase !== "listening") return;
-    if (dictLevel > 0.004) setDictAudioReady(true);
+    if (dictLevel > 0.004) {
+      setDictAudioReady(true);
+      lastAudioAtRef.current = Date.now();
+      setSilenceAlert(false);
+    }
     const next = smoothLevel(dictLevelRef.current, dictLevel);
     dictLevelRef.current = next;
     setDictBars(prev => [...prev.slice(1), next]);
   }, [dictLevel, dictPhase]);
+
+  useEffect(() => {
+    if (!meetingActive) return;
+    if (meetingAudioLevel > 0.008) {
+      lastAudioAtRef.current = Date.now();
+      setSilenceAlert(false);
+    }
+    const next = smoothLevel(dictLevelRef.current, meetingAudioLevel);
+    dictLevelRef.current = next;
+    setDictBars(prev => [...prev.slice(1), next]);
+  }, [meetingAudioLevel, meetingActive]);
 
   // Nível de voz suavizado + histórico curto para a onda (buffer em ref).
   useEffect(() => {
@@ -269,9 +486,9 @@ export function AssistantOverlay() {
           ? 216
           : dictation.phase === "error"
             ? 272
-            : dictation.phase === "listening" && dictNoAudioHint
-              ? 224
-              : 176;
+            : dictation.phase === "listening" && silenceAlert
+              ? 268
+              : 204;
       const height = DICTATION_PILL_HEIGHT;
       const key = `dict:${width}x${height}`;
       if (key === lastSize.current) return;
@@ -280,6 +497,51 @@ export function AssistantOverlay() {
         void assistantApi.overlayResize(width, height, true, true).catch(() => undefined);
       });
       return () => cancelAnimationFrame(frame);
+    }
+    if (meetingOverlayMode) {
+      const isPill =
+        meetingOverlayMode === "invite" ||
+        meetingOverlayMode === "recording" ||
+        meetingOverlayMode === "finishing" ||
+        meetingOverlayMode === "summarizing";
+      if (isPill) {
+        const width =
+          meetingOverlayMode === "invite"
+            ? 340
+            : meetingOverlayMode === "recording"
+              ? silenceAlert
+                ? 288
+                : 224
+              : 268;
+        const height = meetingOverlayMode === "invite" ? 48 : DICTATION_PILL_HEIGHT;
+        const key = `meet:${meetingOverlayMode}:${width}x${height}`;
+        if (key === lastSize.current) return;
+        lastSize.current = key;
+        const frame = requestAnimationFrame(() => {
+          void assistantApi.overlayResize(width, height, true, true).catch(() => undefined);
+        });
+        return () => cancelAnimationFrame(frame);
+      }
+      // Cartões de reunião (stopmenu, done, summarized): altura medida do conteúdo.
+      let frame = 0;
+      const report = () => {
+        const width = MEETING_CARD_WIDTH;
+        const height = Math.max(96, Math.ceil(root.scrollHeight));
+        const key = `meetcard:${meetingOverlayMode}:${width}x${height}`;
+        if (key === lastSize.current) return;
+        lastSize.current = key;
+        void assistantApi.overlayResize(width, height, false, true).catch(() => undefined);
+      };
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(report);
+      });
+      if (typeof ResizeObserver === "undefined") return () => cancelAnimationFrame(frame);
+      const observer = new ResizeObserver(report);
+      observer.observe(root);
+      return () => {
+        cancelAnimationFrame(frame);
+        observer.disconnect();
+      };
     }
     if (state.phase === "idle") return;
     let frame = 0;
@@ -304,13 +566,46 @@ export function AssistantOverlay() {
       cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [card, compact, dictation, dictNoAudioHint, state.phase, appearance]);
+  }, [card, compact, dictation, meetingOverlayMode, silenceAlert, state.phase, appearance]);
+
+  const participantsInput = (onSubmit: () => void) => (
+    <input
+      ref={participantsRef}
+      type="text"
+      className="meeting-ov-input"
+      value={meetingParticipants}
+      placeholder="Participantes (seu nome primeiro)"
+      title="Nomes separados por vírgula, o seu primeiro. A IA usa os nomes no resumo e na ata."
+      aria-label="Participantes da reunião"
+      spellCheck={false}
+      autoComplete="off"
+      onChange={e => setMeetingParticipants(e.target.value)}
+      onPointerDown={() => {
+        if (keyboardRef.current) return;
+        keyboardRef.current = true;
+        void assistantApi
+          .overlaySetKeyboard(true)
+          .then(() => participantsRef.current?.focus())
+          .catch(() => undefined);
+      }}
+      onBlur={() => {
+        if (!keyboardRef.current) return;
+        keyboardRef.current = false;
+        void assistantApi.overlaySetKeyboard(false).catch(() => undefined);
+      }}
+      onKeyDown={e => {
+        if (e.key === "Enter") onSubmit();
+        else if (e.key === "Escape") participantsRef.current?.blur();
+      }}
+    />
+  );
 
   if (dictation && dictation.phase !== "idle") {
     const working = dictation.phase === "transcribing" || dictation.phase === "polishing";
     const workLabel = dictation.phase === "polishing" ? "Polindo…" : "Transcrevendo…";
     const isError = dictation.phase === "error";
     const isDone = dictation.phase === "done";
+    const callSuggested = Boolean(meeting?.detectedCall);
     return (
       <div
         ref={rootRef}
@@ -324,7 +619,7 @@ export function AssistantOverlay() {
             <span className="dictation-spinner" aria-hidden="true" />
           ) : (
             <span
-              className={`dictation-dot${dictation.phase === "listening" ? (dictNoAudioHint ? " is-warn" : dictAudioReady ? " is-ready" : " is-arming") : ""}${isDone ? " is-done" : ""}${isError ? " is-error" : ""}`}
+              className={`dictation-dot${dictation.phase === "listening" ? (silenceAlert ? " is-warn" : dictAudioReady ? " is-ready" : " is-arming") : ""}${isDone ? " is-done" : ""}${isError ? " is-error" : ""}`}
               aria-hidden="true"
             />
           )}
@@ -332,8 +627,13 @@ export function AssistantOverlay() {
 
         <div className="dictation-pill-c">
           {dictation.phase === "listening" &&
-            (dictNoAudioHint ? (
-              <span className="dictation-label is-warn">Sem áudio detectado</span>
+            (silenceAlert ? (
+              <span
+                className="dictation-label is-warn"
+                title="Nenhum áudio foi captado há bastante tempo. Você está aí?"
+              >
+                Sem áudio… você está aí?
+              </span>
             ) : (
               <span className={`dictation-wave${dictAudioReady ? " is-ready" : " is-arming"}`} aria-hidden="true">
                 {dictBars.map((b, i) => (
@@ -357,6 +657,17 @@ export function AssistantOverlay() {
         </div>
 
         <div className="dictation-pill-r">
+          {dictation.phase === "listening" && (
+            <button
+              type="button"
+              className={`dictation-action-btn${callSuggested ? " is-suggest" : ""}`}
+              aria-label="Trocar para reunião"
+              title={callSuggested ? "Chamada detectada: trocar para reunião" : "Trocar para reunião"}
+              onClick={() => void assistantApi.meetingConvertFromDictation().catch(() => undefined)}
+            >
+              {MEETING_ICON}
+            </button>
+          )}
           {!isDone && (
             <button
               type="button"
@@ -365,19 +676,221 @@ export function AssistantOverlay() {
               title="Cancelar ditado"
               onClick={() => void assistantApi.dictationCancel().catch(() => undefined)}
             >
-              <svg viewBox="0 0 16 16" aria-hidden="true">
-                <path
-                  d="M4 4 L12 12 M12 4 L4 12"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                />
-              </svg>
+              {CLOSE_ICON}
             </button>
           )}
         </div>
       </div>
     );
+  }
+
+  if (meetingOverlayMode && meeting) {
+    if (meetingOverlayMode === "invite") {
+      return (
+        <div ref={rootRef} className="meeting-ov-pill is-invite" role="status" aria-live="polite">
+          <span className="meeting-ov-live-icon">{MEETING_ICON}</span>
+          <span className="meeting-ov-invite-label" title={`Chamada no ${meeting.detectedCall}: transcrever a reunião?`}>
+            Chamada no {meeting.detectedCall}: transcrever?
+          </span>
+          <button
+            type="button"
+            className="meeting-ov-btn is-primary"
+            onClick={() => void assistantApi.meetingStart().catch(() => undefined)}
+          >
+            Transcrever
+          </button>
+          <button
+            type="button"
+            className="dictation-cancel"
+            aria-label="Dispensar"
+            title="Dispensar"
+            onClick={() => void assistantApi.meetingDismissOverlay().catch(() => undefined)}
+          >
+            {CLOSE_ICON}
+          </button>
+        </div>
+      );
+    }
+
+    if (meetingOverlayMode === "recording") {
+      return (
+        <div ref={rootRef} className="dictation-pill is-meeting" role="status" aria-live="polite" aria-label="Gravando reunião">
+          <div className="dictation-pill-l">
+            <span className="meeting-ov-live-icon">{MEETING_ICON}</span>
+          </div>
+          <div className="dictation-pill-c">
+            {silenceAlert ? (
+              <span
+                className="dictation-label is-warn"
+                title="Nenhum áudio foi captado há bastante tempo. Você está aí?"
+              >
+                Sem áudio… você está aí?
+              </span>
+            ) : (
+              <span className="dictation-wave is-ready" aria-hidden="true">
+                {dictBars.map((b, i) => (
+                  <i
+                    key={i}
+                    style={{
+                      height: `${Math.max(3, Math.min(18, 3 + Math.pow(b, 0.7) * 15)).toFixed(1)}px`,
+                      "--i": i,
+                    } as CSSProperties}
+                  />
+                ))}
+              </span>
+            )}
+          </div>
+          <div className="dictation-pill-r">
+            <span className="meeting-ov-timer">{fmtMeetingTime(meetingElapsed)}</span>
+            <button
+              type="button"
+              className="dictation-cancel is-stop"
+              aria-label="Encerrar reunião"
+              title="Encerrar reunião"
+              onClick={() => void assistantApi.meetingShowStopMenu(true).catch(() => undefined)}
+            >
+              {STOP_ICON}
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (meetingOverlayMode === "stopmenu") {
+      const stopWith = (action: "summarize" | "transcribe" | "nothing") => {
+        const trimmed = meetingParticipants.trim();
+        void assistantApi.meetingStop(action, trimmed || null).catch(() => undefined);
+      };
+      return (
+        <div ref={rootRef} className="meeting-ov-card is-stopmenu" role="dialog" aria-label="Encerrar reunião">
+          <header className="meeting-ov-head">
+            <span className="meeting-ov-badge is-live">{MEETING_ICON}</span>
+            <div className="meeting-ov-title-group">
+              <strong>Encerrar reunião</strong>
+              <span>{fmtMeetingTime(meetingElapsed)} gravados</span>
+            </div>
+            <button
+              type="button"
+              className="dictation-cancel"
+              aria-label="Continuar gravando"
+              title="Continuar gravando"
+              onClick={() => void assistantApi.meetingShowStopMenu(false).catch(() => undefined)}
+            >
+              {CLOSE_ICON}
+            </button>
+          </header>
+          <div className="meeting-ov-options">
+            {participantsInput(() => stopWith("summarize"))}
+            <button type="button" className="meeting-ov-opt is-primary" onClick={() => stopWith("summarize")}>
+              {SPARK_ICON}
+              <span>Finalizar, transcrever e resumir</span>
+            </button>
+            <button type="button" className="meeting-ov-opt" onClick={() => stopWith("transcribe")}>
+              {CHECK_ICON}
+              <span>Finalizar e transcrever</span>
+            </button>
+            <button
+              type="button"
+              className="meeting-ov-opt is-plain"
+              title="Áudio e transcrição ao vivo ficam salvos; finalize depois pelo histórico"
+              onClick={() => stopWith("nothing")}
+            >
+              {STOP_ICON}
+              <span>Encerrar sem fazer nada</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    if (meetingOverlayMode === "finishing" || meetingOverlayMode === "summarizing") {
+      const baseLabel =
+        meetingOverlayMode === "finishing" ? "Finalizando a transcrição…" : "Gerando resumo e ata…";
+      const stepSuffix = meeting.overlayChained
+        ? meetingOverlayMode === "finishing"
+          ? " · 1/2"
+          : " · 2/2"
+        : "";
+      return (
+        <div ref={rootRef} className="dictation-pill is-working" role="status" aria-live="polite">
+          <div className="dictation-pill-l">
+            <span className="dictation-spinner" aria-hidden="true" />
+          </div>
+          <div className="dictation-pill-c">
+            <span className="dictation-label">
+              {baseLabel}
+              {stepSuffix}
+            </span>
+          </div>
+          <div className="dictation-pill-r" />
+        </div>
+      );
+    }
+
+    if (meetingOverlayMode === "done" || meetingOverlayMode === "summarized") {
+      const isDone = meetingOverlayMode === "done";
+      const cardName = meeting.overlayCardName ?? "";
+      const triggerSummarize = () => {
+        if (!cardName) return;
+        const trimmed = meetingParticipants.trim();
+        void assistantApi.meetingSummarize(cardName, trimmed || null).catch(() => undefined);
+      };
+      const copySummary = async () => {
+        if (!cardName) return;
+        try {
+          const text = await assistantApi.meetingReadSummary(cardName);
+          await navigator.clipboard.writeText(text);
+          setMeetingCopied(true);
+          window.setTimeout(() => setMeetingCopied(false), 1600);
+        } catch {
+          // Erro silencioso se clipboard indisponível.
+        }
+      };
+      return (
+        <div ref={rootRef} className="meeting-ov-card is-result" role="dialog" aria-label="Resultado da reunião">
+          <header className="meeting-ov-head">
+            <span className="meeting-ov-badge is-done">{CHECK_ICON}</span>
+            <div className="meeting-ov-title-group">
+              <strong>{isDone ? "Transcrição finalizada" : "Resumo e ata prontos"}</strong>
+              {meeting.overlayCardNote && (
+                <span title={meeting.overlayCardNote}>{meeting.overlayCardNote}</span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="dictation-cancel"
+              aria-label="Fechar"
+              title="Fechar"
+              onClick={() => void assistantApi.meetingDismissOverlay().catch(() => undefined)}
+            >
+              {CLOSE_ICON}
+            </button>
+          </header>
+          {isDone && <div className="meeting-ov-field">{participantsInput(triggerSummarize)}</div>}
+          <div className="meeting-ov-actions">
+            {isDone ? (
+              <button type="button" className="meeting-ov-btn is-primary" onClick={triggerSummarize}>
+                {SPARK_ICON}
+                <span>Resumir com IA</span>
+              </button>
+            ) : (
+              <button type="button" className="meeting-ov-btn is-primary" onClick={() => void copySummary()}>
+                {meetingCopied ? CHECK_ICON : COPY_ICON}
+                <span>{meetingCopied ? "Copiado" : "Copiar resumo"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="meeting-ov-btn"
+              onClick={() => cardName && void assistantApi.meetingOpenFolder(cardName).catch(() => undefined)}
+            >
+              {FOLDER_ICON}
+              <span>Abrir pasta</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
   }
 
   if (state.phase === "idle") {

@@ -184,6 +184,7 @@ fn prepare_window(w: &WebviewWindow) {
 
 #[cfg(windows)]
 mod win {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, HMONITOR, MONITORINFO,
@@ -195,11 +196,16 @@ mod win {
         QUNS_RUNNING_D3D_FULL_SCREEN,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowLongPtrW, SetWindowDisplayAffinity, SetWindowLongPtrW,
-        SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, MA_NOACTIVATE, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WDA_EXCLUDEFROMCAPTURE,
-        WM_MOUSEACTIVATE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        GetForegroundWindow, GetWindowLongPtrW, SetForegroundWindow, SetWindowDisplayAffinity,
+        SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, HWND_TOPMOST, MA_NOACTIVATE,
+        SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
+        WDA_EXCLUDEFROMCAPTURE, WM_MOUSEACTIVATE, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
     };
+
+    /// Quando `true`, o overlay aceita foco de teclado temporariamente (ex.: campo
+    /// de participantes no cartão de reunião) e devolve ao perder o foco.
+    static KEYBOARD_ENABLED: AtomicBool = AtomicBool::new(false);
 
     unsafe extern "system" fn subclass_proc(
         hwnd: HWND,
@@ -209,7 +215,7 @@ mod win {
         _id: usize,
         _data: usize,
     ) -> LRESULT {
-        if msg == WM_MOUSEACTIVATE {
+        if msg == WM_MOUSEACTIVATE && !KEYBOARD_ENABLED.load(Ordering::Relaxed) {
             return LRESULT(MA_NOACTIVATE as isize);
         }
         DefSubclassProc(hwnd, msg, wparam, lparam)
@@ -220,10 +226,27 @@ mod win {
     pub fn apply_styles(hwnd: HWND) {
         unsafe {
             let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
-            let new = (ex | WS_EX_NOACTIVATE.0 | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0)
-                & !WS_EX_APPWINDOW.0;
+            let no_activate = if KEYBOARD_ENABLED.load(Ordering::Relaxed) {
+                0
+            } else {
+                WS_EX_NOACTIVATE.0
+            };
+            let new = ((ex | WS_EX_TOOLWINDOW.0 | WS_EX_TOPMOST.0)
+                & !WS_EX_APPWINDOW.0
+                & !WS_EX_NOACTIVATE.0)
+                | no_activate;
             if new != ex {
                 SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new as isize);
+            }
+        }
+    }
+
+    pub fn set_keyboard(hwnd: HWND, enabled: bool) {
+        KEYBOARD_ENABLED.store(enabled, Ordering::Relaxed);
+        apply_styles(hwnd);
+        if enabled {
+            unsafe {
+                let _ = SetForegroundWindow(hwnd);
             }
         }
     }
@@ -377,6 +400,19 @@ mod linux {
             // Dica de tipo só vale antes de mapear; a janela nasce oculta.
             if !gtk_window.is_visible() {
                 gtk_window.set_type_hint(gtk::gdk::WindowTypeHint::Notification);
+            }
+        });
+    }
+
+    pub fn set_keyboard(w: &WebviewWindow, enabled: bool) {
+        let window = w.clone();
+        let _ = w.run_on_main_thread(move || {
+            let Ok(gtk_window) = window.gtk_window() else {
+                return;
+            };
+            gtk_window.set_accept_focus(enabled);
+            if enabled {
+                gtk_window.present();
             }
         });
     }
@@ -611,13 +647,30 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
     }
 }
 
+/// Permite ao overlay aceitar foco de teclado sob demanda (ex.: digitar nomes
+/// dos participantes) e devolve ao estado sem foco assim que o campo perde foco.
+pub fn set_keyboard(app: &AppHandle, enabled: bool) {
+    let Some(w) = window(app) else { return };
+    #[cfg(windows)]
+    if let Some(h) = hwnd_of(&w) {
+        win::set_keyboard(h, enabled);
+    }
+    #[cfg(target_os = "linux")]
+    linux::set_keyboard(&w, enabled);
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = (w, enabled);
+}
+
 pub fn hide(app: &AppHandle) {
     let Some(w) = window(app) else { return };
     #[cfg(windows)]
     if let Some(h) = hwnd_of(&w) {
+        win::set_keyboard(h, false);
         win::hide(h);
         return;
     }
+    #[cfg(target_os = "linux")]
+    linux::set_keyboard(&w, false);
     let _ = w.hide();
 }
 

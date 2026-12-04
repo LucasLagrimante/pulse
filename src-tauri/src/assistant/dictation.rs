@@ -194,6 +194,15 @@ pub fn stop_and_transcribe() -> Result<(), String> {
 
 /// Cancela o ditado sem transcrever nem colar.
 pub fn cancel() {
+    cancel_inner(true);
+}
+
+/// Cancela o ditado sem esconder o overlay (usado ao converter ditado em reunião).
+pub fn cancel_keep_overlay() {
+    cancel_inner(false);
+}
+
+fn cancel_inner(hide_overlay: bool) {
     if !is_active() {
         return;
     }
@@ -202,8 +211,10 @@ pub fn cancel() {
     }
     host::send_if_running(&Command::ListenCancel);
     set_state(DictationState::idle());
-    if let Some(app) = rt().lock().ok().and_then(|g| g.app.clone()) {
-        overlay::hide(&app);
+    if hide_overlay {
+        if let Some(app) = rt().lock().ok().and_then(|g| g.app.clone()) {
+            overlay::hide(&app);
+        }
     }
 }
 

@@ -18,6 +18,7 @@ pub enum Slot {
     Assistant,
     Runner,
     Dictation,
+    Meeting,
 }
 
 impl Slot {
@@ -30,6 +31,7 @@ impl Slot {
             Slot::Assistant => "pulse-assistant-hotkey",
             Slot::Runner => "pulse-runner-hotkey",
             Slot::Dictation => "pulse-dictation-hotkey",
+            Slot::Meeting => "pulse-meeting-hotkey",
         }
     }
 
@@ -39,6 +41,7 @@ impl Slot {
             Slot::Assistant => TOGGLE_ARG,
             Slot::Runner => RUNNER_TOGGLE_ARG,
             Slot::Dictation => DICTATION_TOGGLE_ARG,
+            Slot::Meeting => MEETING_TOGGLE_ARG,
         }
     }
 }
@@ -171,8 +174,12 @@ mod imp {
         helper: Option<Child>,
     }
 
-    static THREADS: [Mutex<Option<SlotHandle>>; 3] =
-        [Mutex::new(None), Mutex::new(None), Mutex::new(None)];
+    static THREADS: [Mutex<Option<SlotHandle>>; 4] = [
+        Mutex::new(None),
+        Mutex::new(None),
+        Mutex::new(None),
+        Mutex::new(None),
+    ];
 
     // Estado usado exclusivamente dentro do processo auxiliar `--hotkey-hook`.
     static HELPER_DISPATCH_TID: AtomicU32 = AtomicU32::new(0);
@@ -447,8 +454,12 @@ mod imp {
         handle: JoinHandle<()>,
     }
 
-    static WORKERS: [Mutex<Option<Worker>>; 3] =
-        [Mutex::new(None), Mutex::new(None), Mutex::new(None)];
+    static WORKERS: [Mutex<Option<Worker>>; 4] = [
+        Mutex::new(None),
+        Mutex::new(None),
+        Mutex::new(None),
+        Mutex::new(None),
+    ];
 
     pub fn register(
         cfg: &HotkeyConfig,
@@ -840,6 +851,7 @@ pub const RUNNER_TOGGLE_ARG: &str = "--launcher-toggle";
 
 /// Idem para o Ditado (`--dictation-toggle`).
 pub const DICTATION_TOGGLE_ARG: &str = "--dictation-toggle";
+pub const MEETING_TOGGLE_ARG: &str = "--meeting-toggle";
 
 /// Aviso para a interface quando o atalho global pode não disparar.
 pub fn platform_note() -> Option<String> {

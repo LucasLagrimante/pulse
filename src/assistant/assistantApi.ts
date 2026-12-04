@@ -63,6 +63,8 @@ export type DictationConfig = {
 export type MeetingConfig = {
   autoDetectCalls: boolean;
   summaryModel: string;
+  hotkeyEnabled?: boolean;
+  hotkey?: HotkeyConfig;
 };
 
 export type DictationState = {
@@ -89,8 +91,17 @@ export type DictationEntry = {
 
 export type MeetingStopAction = "transcribe" | "summarize" | "nothing";
 
+export type MeetingOverlayPhase =
+  | "idle"
+  | "recording"
+  | "stopmenu"
+  | "finishing"
+  | "done"
+  | "summarizing"
+  | "summarized";
+
 export type MeetingStatus = {
-  phase: "idle" | "recording" | "finishing";
+  phase: MeetingOverlayPhase;
   name: string | null;
   elapsedSecs: number;
   micLevel: number;
@@ -98,6 +109,10 @@ export type MeetingStatus = {
   lines: number;
   detectedCall: string | null;
   inviteDismissed: boolean;
+  inviteVisible?: boolean;
+  overlayCardName?: string | null;
+  overlayCardNote?: string | null;
+  overlayChained?: boolean;
   lastError: string | null;
 };
 
@@ -145,6 +160,8 @@ export const DEFAULT_DICTATION_CONFIG: DictationConfig = {
 export const DEFAULT_MEETING_CONFIG: MeetingConfig = {
   autoDetectCalls: true,
   summaryModel: "",
+  hotkeyEnabled: false,
+  hotkey: { ctrl: true, alt: false, shift: true, win: false, key: 0x4d },
 };
 
 export type AssistantConfig = {
@@ -297,6 +314,8 @@ export type AssistantStatus = {
   hotkeyNote?: string | null;
   /** Erro ao registrar o atalho global de ditado, se houver. */
   dictationHotkeyError?: string | null;
+  /** Erro ao registrar o atalho global de reunião, se houver. */
+  meetingHotkeyError?: string | null;
   config: AssistantConfig;
   models: LocalModelStatus[];
   downloads: DownloadProgress[];
@@ -618,6 +637,7 @@ export const assistantApi = {
   overlayResize: (width: number, height: number, pill = false, center = false) =>
     invoke<void>("assistant_overlay_resize", { width, height, pill, center }),
   overlayDismiss: () => invoke<void>("assistant_overlay_dismiss"),
+  overlaySetKeyboard: (enabled: boolean) => invoke<void>("assistant_overlay_set_keyboard", { enabled }),
   toggleListening: () => invoke<void>("assistant_toggle_listening"),
   newConversation: () => invoke<void>("assistant_new_conversation"),
   calibrateWake: () => invoke<WakeTake>("assistant_calibrate_wake"),
@@ -647,6 +667,11 @@ export const assistantApi = {
   // Reuniões
   meetingStatus: () => invoke<MeetingStatus>("meeting_get_status"),
   meetingStart: () => invoke<MeetingStatus>("meeting_start"),
+  meetingConvertFromDictation: () => invoke<MeetingStatus>("meeting_convert_from_dictation"),
+  meetingShowStopMenu: (open: boolean) => invoke<void>("meeting_show_stop_menu", { open }),
+  meetingDismissOverlay: () => invoke<void>("meeting_dismiss_overlay"),
+  meetingGetParticipants: (name: string) => invoke<string[]>("meeting_get_participants", { name }),
+  meetingReadSummary: (name: string) => invoke<string>("meeting_read_summary", { name }),
   meetingStop: (action: MeetingStopAction, participants?: string | null) =>
     invoke<MeetingStatus>("meeting_stop", { action, participants: participants ?? null }),
   meetingDismissInvite: () => invoke<void>("meeting_dismiss_invite"),
