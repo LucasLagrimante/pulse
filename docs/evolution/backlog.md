@@ -57,11 +57,26 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   comparação de caminho Windows/UNC/POSIX, ordenação, estados vazios/erro e lista × grade.
   Nenhum arquivo de `src/` passa de 2.000 linhas de componente; o maior do front segue
   `App.test.tsx` (3.268, spec).
-- [ ] **P0-5 · Rust: módulos > 2.500 linhas.**
+- [x] **P0-5 · Rust: módulos > 2.500 linhas.** (8c1aa80, 58c0063, 2d0e842)
   `subscription_usage.rs` (2.864), `custom_dock/dock_window.rs` (2.742),
   `peripheral_battery.rs` (2.668): extrair submódulos coesos, sem mudar comportamento.
+  Fechado em 2026-12-02: `peripheral_battery.rs` 2.670 → 823 (protocolo HID em
+  `peripheral_battery/hid_protocol.rs`, 1.403, e testes em
+  `peripheral_battery/tests.rs`, 442); `subscription_usage.rs` 2.864 → 1.209
+  (`paths.rs` 195, `codex.rs` 357, `providers.rs` 1.123) mantendo o pai com
+  relatório/cache/preferências/scan/comandos e `openrouter_key` reexportado como
+  `pub(crate)`; `dock_window.rs` 2.807 → 1.107 com a máquina de estado em
+  `custom_dock/dock_window/state.rs` (1.707: DockState e toda a impl mais
+  run_dock_thread/run_dock_loop, itens `pub(super)` para o pai). O corte é por
+  bloco contíguo, sem `include!` e sem mudar nomes; a visibilidade é o único
+  ajuste (`pub(super)` no que o pai consome, campos das structs movidas
+  incluídos). Gate Rust em cada fatia: rustfmt + clippy `-D warnings` limpos e
+  a suíte de testes verde (482 testes; os dois casos dependentes da máquina
+  ficam de fora e são reportados como aviso). df06c06 marcou o teste de áudio
+  como dependente da máquina: ele derruba o harness com STATUS_ACCESS_VIOLATION
+  nesta máquina desde antes da rodada.
 
-- [ ] **P0-6 · Profundidade cortada: sombra clipada por container com `overflow`.**
+- [x] **P0-6 · Profundidade cortada: sombra clipada por container com `overflow`.** (abda075)
   Regra em AGENTS.md §4.5. Runner já corrigido (janela opaca `680×520` recortada pelo DWM com
   bisel interno); flyout também. Falta varrer o resto: `.panel`/`.tall-panel` (App.css),
   `.fe-main`/`.fe-sidebar` (FileExplorer), `.dt-table` (DataTable), `.un-modal`,
@@ -73,9 +88,17 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   em 9 configurações — app 1440×900 nos dois temas (6 views cada), launcher 680×520 (2 temas),
   flyout 476×796 (2 temas) e as 4 larguras do Shell (áudio 360×380, periféricos 360×320, cotas
   360×350, relógio 340×420). Fundo de `html`/`body`/`#root` casa com a superfície em ambos os
-  temas (`rgb(24, 27, 32)` no escuro, `rgb(230, 237, 245)` no claro). Ponto aberto: Serviços cai
-  no error boundary sob o fixture (falta mock de IPC), então essa tela não foi medida — fechar o
-  item exige o mock primeiro.
+  temas (`rgb(24, 27, 32)` no escuro, `rgb(230, 237, 245)` no claro). O ponto aberto era Serviços
+  cair no error boundary sob o fixture, sem mock de IPC.
+  Fechado em 2026-12-03: o fixture do browser (`scripts/browser-fixture.js`) ganhou os shapes reais de
+  `list_windows_services`, `list_pending_updates`, `list_installed_apps`, `get_uninstall_capabilities`,
+  `detect_ai_cli_providers`, `run_remote_access_audit`, `get_network_connections` e
+  `get_security_posture` (abda075), e os três módulos que caíam no error boundary passaram a
+  renderizar. Re-medido no DOM depois do rebase na main: **0 sombras cortadas** em 26 configurações
+  — app 1440×900 nas 9 abas × 2 temas, launcher 680×520 (2 temas), flyout 476×796 (2 temas) e Shell
+  em 360×380, 360×320, 360×350 e 340×420 — sem erro de console e com fundo de painel igual à
+  superfície nos dois temas. O detector só registra `overflowing` (conteúdo maior que a janela do
+  flyout), fora do total por não ser sombra cortada.
 
 ## P1 — qualidade e robustez
 
@@ -111,6 +134,25 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-12-03 · `clipped: []` em módulo que caiu no `CrashBoundary` é falso limpo — o fixture era a causa.**
+  Serviços, Segurança e Rede e segurança recebiam `[]` do `mockIPC` e liam campos de um array
+  (`.services`, `.sessions`, `.processes`), caíam no error boundary e a tela ficava sem sombras — o
+  detector devolvia zero. Com os shapes reais no fixture (abda075) os três módulos renderizam e o audit
+  mede a tela de verdade. Ao fechar fatia de UI, conferir `chars`/screenshot por aba além de
+  `clipped: []`.
+- **2026-12-02 · P0-5 fechado (8c1aa80, 58c0063, 2d0e842) — limite de 2.500 ainda estourado por `topbar.rs`.**
+  Depois dos três splits o maior Rust é `custom_dock/topbar.rs` com 2.634 linhas — ele cresceu com a
+  barra superior do Linux, depois de o P0-5 ser escrito, e não estava na lista do item. Os demais
+  componentes ficam abaixo de 2.200. Candidato a item novo (decisão do Lucas), mesmo padrão que
+  funcionou aqui: separar por bloco contíguo (`topbar/{windows,linux,paint}.rs`) e promover para
+  `pub(super)` só o que o pai consome.
+- **2026-12-02 · Extração de módulo Rust: `super::` muda de significado ao descer um nível.**
+  Trecho recortado de `dock_window.rs` (filho de `custom_dock`) chamava `super::open_main_module()` —
+  em `dock_window/state.rs` esse `super::` é `dock_window`, não `custom_dock`, e as cinco funções
+  deixam de resolver. Importe-as explicitamente (`use crate::custom_dock::{...}`) e reescreva as
+  chamadas; o compilador acusa cada uma como `E0425`. Campos de struct movida usados pelo pai
+  exigem `pub(super)` no campo, não só na struct (`E0616`).
 
 - **2026-12-01 · P0-4 fechado (33fc508) — extração de componente monolítico em 3 camadas.**
   Ordem que fez o split ser barato: (1) tipos + helpers puros + ícones (sem React/IPC), (2) views
