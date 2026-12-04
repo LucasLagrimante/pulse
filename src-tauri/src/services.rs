@@ -1111,6 +1111,43 @@ mod tests {
         svc
     }
 
+    /// Caminho vem do WMI em caixa mista e com `/`; a raiz gravável é montada a
+    /// partir de variáveis de ambiente. Comparar sem normalizar dos dois lados
+    /// faz a mesma pasta parecer diferente e nada cai em revisão.
+    #[test]
+    fn normalizes_separators_case_and_trailing_separator() {
+        assert_eq!(
+            normalize_path("C:/Users/Dev/AppData/Local/"),
+            r"c:\users\dev\appdata\local"
+        );
+        assert_eq!(normalize_path("  c:\\Temp\\\\  "), r"c:\temp");
+        assert_eq!(normalize_path("/"), "\\");
+    }
+
+    /// A raiz só contém o filho quando o separador fecha o segmento: `C:\temp2`
+    /// não está em `C:\temp`, e a raiz mais específica vence a mais genérica.
+    #[test]
+    fn writable_root_requires_a_path_segment_boundary() {
+        let context = trust_context();
+        assert_eq!(
+            context.writable_root_of(r"C:\Users\Dev\AppData\Local\Programs\App\app.exe"),
+            Some(r"c:\users\dev\appdata\local")
+        );
+        assert_eq!(
+            context.writable_root_of(r"c:\temp\app.exe"),
+            Some(r"c:\temp")
+        );
+        assert_eq!(context.writable_root_of(r"c:\temp2\app.exe"), None);
+        assert_eq!(
+            context.writable_root_of("C:/USERS/DEV/Downloads"),
+            Some(r"c:\users\dev\downloads")
+        );
+        assert_eq!(
+            context.writable_root_of(r"c:\users\other\downloads\a.exe"),
+            None
+        );
+    }
+
     #[test]
     fn translates_every_wmi_state() {
         assert_eq!(describe_state("Running"), ("Em execução".to_string(), 4));

@@ -1190,7 +1190,7 @@ mod flyout_position {
 #[cfg(test)]
 mod tests {
     use super::{
-        compose_tooltip, format_celsius, format_countdown, quota_tooltip_lines,
+        compose_tooltip, format_celsius, format_countdown, quota_tooltip_lines, shorten_menu_path,
         tray_icon_for_theme, tray_tooltip_for_sensors,
     };
     use crate::performance::ThermalSensor;
@@ -1227,6 +1227,23 @@ mod tests {
             unavailable_reason: None,
             disabled: false,
         }
+    }
+
+    /// O submenu mostra o caminho inteiro quando cabe; quando não cabe,
+    /// preserva o fim (nome da pasta/arquivo), que é o que identifica o item.
+    #[test]
+    fn menu_path_keeps_the_tail_when_it_must_be_shortened() {
+        let short = r"C:\Users\dev\App";
+        assert_eq!(shorten_menu_path(short, 40), short);
+        let long = r"C:\Users\dev\Downloads\Projetos\pulse\app";
+        let shortened = shorten_menu_path(long, 12);
+        assert_eq!(shortened.chars().count(), 12);
+        assert!(shortened.starts_with('…'));
+        let tail: String = shortened.chars().skip(1).collect();
+        assert!(
+            long.ends_with(&tail),
+            "perdeu o fim do caminho: {shortened}"
+        );
     }
 
     #[test]

@@ -290,8 +290,8 @@ pub async fn get_quota_history(
 #[cfg(test)]
 mod tests {
     use super::{
-        get_quota_history_sync, points_from_providers, should_record, QuotaHistoryPoint,
-        CREDITS_WINDOW_ID, MIN_INTERVAL_MS,
+        get_quota_history_sync, points_from_providers, sanitize_credits, sanitize_percent,
+        should_record, QuotaHistoryPoint, CREDITS_WINDOW_ID, MIN_INTERVAL_MS,
     };
     use crate::subscription_usage::{ProviderUsage, QuotaWindow};
 
@@ -343,6 +343,20 @@ mod tests {
             credits_remaining: None,
             sampled_at_unix_ms: sampled,
         }
+    }
+
+    /// Leitura impossível não pode virar ponto no histórico: fora de 0–100 é
+    /// cortado no limite e NaN/infinito contam como ausência de leitura, nunca
+    /// como zero (que mentiria sobre o consumo).
+    #[test]
+    fn clamps_percent_and_rejects_non_finite_readings() {
+        assert_eq!(sanitize_percent(Some(140.0)), Some(100.0));
+        assert_eq!(sanitize_percent(Some(-3.0)), Some(0.0));
+        assert_eq!(sanitize_percent(Some(f64::NAN)), None);
+        assert_eq!(sanitize_percent(Some(f64::INFINITY)), None);
+        assert_eq!(sanitize_percent(None), None);
+        assert_eq!(sanitize_credits(Some(-0.5)), None);
+        assert_eq!(sanitize_credits(Some(0.0)), Some(0.0));
     }
 
     #[test]

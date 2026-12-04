@@ -1088,6 +1088,24 @@ pub fn set_startup_item_enabled(
 mod tests {
     use super::*;
 
+    /// O snapshot de `StartupApproved` vem com cabeçalho do reg.exe e hex de 12
+    /// bytes por item. O mapa tem que casar o nome sem depender de caixa e
+    /// ignorar linhas que não declaram um tipo `REG_*`.
+    #[test]
+    fn approved_map_lowercases_names_and_skips_header_lines() {
+        let text = concat!(
+            "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion",
+            "\\Explorer\\StartupApproved\\Run\r\n",
+            "    Discord    REG_BINARY    030000009A7B316C467BD901\r\n",
+            "    OneDrive    REG_BINARY    020000000000000000000000\r\n",
+            "    lixo sem tipo nem valor\r\n",
+        );
+        let approved = parse_approved_entries(text);
+        assert_eq!(approved.len(), 2);
+        assert_eq!(approved.get("discord"), Some(&false));
+        assert_eq!(approved.get("onedrive"), Some(&true));
+    }
+
     #[test]
     fn parses_hkcu_run_entries() {
         let v =

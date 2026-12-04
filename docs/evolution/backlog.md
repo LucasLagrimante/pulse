@@ -116,9 +116,19 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   handle). As 13 restantes são invariantes documentadas: 12 regex compiladas de literais
   constantes (`assistant/secrets.rs` 11, `subscription_usage.rs` 1) e o `expect` do
   `Builder::run` no bootstrap. A regra para código novo ficou registrada no fim da auditoria.
-- [ ] **P1-2 · Cobertura de testes dos módulos críticos sem teste.**
+- [x] **P1-2 · Cobertura de testes dos módulos críticos sem teste.** (b425010)
   Prioridade: `disk_analyzer`, `services`, `startup_inventory`, `quota_history`, `tray`.
   Meta: um teste de comportamento por módulo/etapa, não cobertura cosmética.
+  Fechado em 2026-12-04: a premissa do item estava velha — os cinco módulos já somavam 77 testes
+  de comportamento (disk 16, services 35, startup 10, quota 6, tray 10). A auditoria cruzou cada
+  `fn` de produção com o bloco `#[cfg(test)]` e fechou as 7 lacunas restantes: `normalize_path` /
+  `path_is_inside` (fronteira de segmento, caixa e separador — errar aqui rebaixa serviço suspeito
+  para "system"), `parse_approved_entries` (nome do `StartupApproved` sem depender de caixa e
+  cabeçalho do reg.exe ignorado), `sanitize_percent` / `sanitize_credits` (fora de 0–100 cortado no
+  limite, NaN/infinito = ausência de leitura, nunca zero), `shorten_menu_path` (preserva o fim do
+  caminho) e `compact_stream_snapshot` (orçamento de nós mantendo os maiores filhos, agregado sem
+  perder bytes e item de pendência carregando os totais já medidos). Suíte Rust 508 → 515 testes,
+  gate `rust-check fmt clippy test` verde.
 - [ ] **P1-3 · Payload IPC.**
   Medir bytes de `get_system_overview` / `get_performance_details` / `start_disk_scan` e cortar
   campos não usados pelo frontend; memoizar seletores caros.
@@ -145,6 +155,14 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-12-04 · P1-2: "módulo sem teste" não é "lógica sem teste".** Os cinco módulos da fila já
+  tinham testes de comportamento; faltava cobrir as funções puras que decidem classificação e
+  compactação — limite de 0–100 de cota, fronteira de segmento de caminho, orçamento de nós do
+  snapshot parcial. Auditoria barata: cruzar cada `fn` de produção com o texto do bloco
+  `#[cfg(test)]`; nome ausente ali é o mapa das lacunas. Funções de IO/registro do Windows aparecem
+  como falso positivo (não são testáveis sem a máquina) e devem ser descartadas por inspeção, não
+  por `cfg`.
 
 - **2026-12-04 · Contagem de `unwrap` por `grep` superestima a dívida em ~20x.** Em
   `src-tauri/src` a varredura bruta dava 472 ocorrências e o código de produção tinha 23: o resto
