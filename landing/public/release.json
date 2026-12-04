@@ -1,6 +1,6 @@
 {
   "product": "Pulse",
-  "version": "1.10.0",
+  "version": "1.10.1",
   "platform": "Windows 11 x64",
   "platforms": [
     "Windows 11 x64",
@@ -10,27 +10,27 @@
   "installer": {
     "filename": "Pulse-latest-x64-setup.exe",
     "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe",
-    "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.10.0/Pulse_1.10.0_x64-setup.exe",
-    "sizeBytes": 12805315,
+    "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.10.1/Pulse_1.10.1_x64-setup.exe",
+    "sizeBytes": 12804003,
     "sizeFormatted": "12,2 MB",
-    "sha256": "cf443675f68fa6959ff8ed44f366bfb9b4be1dabb18adea138ac14a87b1b90c1"
+    "sha256": "5f11561ef6b8caeb435c522ce521dbbd8243193e4a0698588bf4bae7103bb7bf"
   },
   "linux": {
     "deb": {
       "filename": "Pulse-latest-amd64.deb",
       "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb",
-      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.10.0/Pulse_1.10.0_amd64.deb",
-      "sizeBytes": 10124274,
-      "sizeFormatted": "9,7 MB",
-      "sha256": "db518906dec628442aefda2eaa5dd95528f1c26099e081ab5a0297a12cc853f0"
+      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.10.1/Pulse_1.10.1_amd64.deb",
+      "sizeBytes": 22758842,
+      "sizeFormatted": "21,7 MB",
+      "sha256": "be0c105aa1048ef0ce7fa26f5785fe2353f66b74be635f77316511d9fcbd447f"
     },
     "appimage": {
       "filename": "Pulse-latest-amd64.AppImage",
       "url": "https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage",
-      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.10.0/Pulse_1.10.0_amd64.AppImage",
-      "sizeBytes": 87697912,
-      "sizeFormatted": "83,6 MB",
-      "sha256": "5af94ba3ea9afdc5b7b777b2874bc395f38089bdbab72a164c52b5d8bb704215"
+      "assetUrl": "https://github.com/LucasLagrimante/pulse/releases/download/v1.10.1/Pulse_1.10.1_amd64.AppImage",
+      "sizeBytes": 98736632,
+      "sizeFormatted": "94,2 MB",
+      "sha256": "74327ee2b143c6fa3576126e31e3e24ef0517814d11ae7706ef256dbf8dbc800"
     }
   },
   "updatedAt": "2026-12-04"

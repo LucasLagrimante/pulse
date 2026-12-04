@@ -5,9 +5,9 @@ Central nativa de observabilidade, diagnóstico e controle local para **Windows 
 - **Gratuito**, código aberto (MIT) e sem cadastro
 - **Local por padrão**: sem conta, sem telemetria e sem servidor do Pulse
 - **Windows 11 x64**: instalador NSIS de 12,2 MB · https://pulse.lagrimante.com.br/download/Pulse-latest-x64-setup.exe
-- Versão atual: 1.10.0
-- SHA-256 (Windows): `cf443675f68fa6959ff8ed44f366bfb9b4be1dabb18adea138ac14a87b1b90c1`
-- **Linux x86_64**: [.deb (9,7 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb) · SHA-256 `db518906dec628442aefda2eaa5dd95528f1c26099e081ab5a0297a12cc853f0` | [AppImage (83,6 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage) · SHA-256 `5af94ba3ea9afdc5b7b777b2874bc395f38089bdbab72a164c52b5d8bb704215`
+- Versão atual: 1.10.1
+- SHA-256 (Windows): `5f11561ef6b8caeb435c522ce521dbbd8243193e4a0698588bf4bae7103bb7bf`
+- **Linux x86_64**: [.deb (21,7 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb) · SHA-256 `be0c105aa1048ef0ce7fa26f5785fe2353f66b74be635f77316511d9fcbd447f` | [AppImage (94,2 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage) · SHA-256 `74327ee2b143c6fa3576126e31e3e24ef0517814d11ae7706ef256dbf8dbc800`
 - **macOS (em breve · experimental)**: port em desenvolvimento para macOS 11+ (Apple Silicon `.dmg`, ainda não validado em hardware e sem assinatura/notarização)
 - Assinatura de código: os instaladores ainda não são assinados, então o SmartScreen no Windows pode avisar ("Mais informações" → "Executar assim mesmo"); confira o SHA-256 publicado. Política: https://github.com/LucasLagrimante/pulse#política-de-assinatura-de-código
 - Site: https://pulse.lagrimante.com.br/
@@ -65,7 +65,7 @@ Flyout compacto na bandeja do sistema com **até 4 gráficos personalizáveis** 
 ## Requisitos
 
 - **Windows 11 x64**: suporte principal (Windows-first), WebView2 Runtime já incluído nas versões atuais do sistema.
-- **Linux x86_64**: [.deb (9,7 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb) · SHA-256 `db518906dec628442aefda2eaa5dd95528f1c26099e081ab5a0297a12cc853f0` | [AppImage (83,6 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage) · SHA-256 `5af94ba3ea9afdc5b7b777b2874bc395f38089bdbab72a164c52b5d8bb704215`
+- **Linux x86_64**: [.deb (21,7 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.deb) · SHA-256 `be0c105aa1048ef0ce7fa26f5785fe2353f66b74be635f77316511d9fcbd447f` | [AppImage (94,2 MB)](https://pulse.lagrimante.com.br/download/Pulse-latest-amd64.AppImage) · SHA-256 `74327ee2b143c6fa3576126e31e3e24ef0517814d11ae7706ef256dbf8dbc800`
 - **macOS (em breve · experimental)**: base em preparação para macOS 11+ (Apple Silicon `.dmg`), ainda não validada em hardware.
 - Pegada real: núcleo Rust em ~12 MB de RAM; interface WebView2 suspensa automaticamente na bandeja (tipicamente 150–450 MB com a janela principal aberta; modelos de voz local descarregados em repouso) e ~0% de CPU em repouso.
 
