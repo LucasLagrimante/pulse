@@ -446,4 +446,18 @@ describe("QuotaHistoryButton", () => {
     const dialog = await screen.findByRole("dialog", { name: "Histórico de uso — Sessão" });
     expect(dialog.className).toContain("is-down-left");
   });
+
+  it("fecha o popover com Esc e mantém o foco no gatilho", async () => {
+    vi.mocked(invoke).mockResolvedValue({ points: [], retainedDays: 35 } as never);
+    render(
+      <QuotaHistoryButton providerId="claude" windowId="session" windowLabel="Sessão" mode="percent" />,
+    );
+    const trigger = screen.getByRole("button", { name: /Ver histórico de uso de Sessão/ });
+    fireEvent.click(trigger);
+    await screen.findByRole("dialog", { name: "Histórico de uso — Sessão" });
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
 });

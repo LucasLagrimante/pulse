@@ -620,9 +620,10 @@
   box-sizing: border-box;
 }
 
-.disk-ai-prompt-input:focus {
+.disk-ai-prompt-input:focus-visible {
   outline: none;
   border-color: var(--neu-accent-hover);
+  box-shadow: var(--neu-shadow-focus);
 }
 
 .disk-ai-prompt-preview {
@@ -692,5 +693,70 @@
   align-items: center;
   gap: 6px;
   font-weight: 700;
+}
+
+/* Estados de UI compartilhados (P1-4).
+   `:where()` mantém especificidade zero: a classe do módulo que hospeda o painel
+   (`.dt-empty`, `.fe-empty-state`, `.ns-empty`…) continua decidindo o layout.
+   Aqui ficam só tipografia, cor e o motivo técnico — o chamador não repete. */
+:where(.state-panel) {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  text-align: center;
+  color: var(--neu-text-muted);
+}
+
+:where(.state-panel) .state-panel-icon {
+  display: inline-flex;
+  color: var(--neu-text-muted);
+}
+
+:where(.state-panel) .state-panel-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--neu-text-secondary);
+}
+
+:where(.state-panel) .state-panel-text {
+  max-width: 46ch;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--neu-text-secondary);
+}
+
+:where(.state-panel) .state-panel-detail {
+  max-width: 54ch;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  color: var(--neu-text-caption);
+}
+
+:where(.state-panel) .state-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+:where(.state-panel[data-state="error"]) .state-panel-title,
+:where(.state-panel[data-state="denied"]) .state-panel-title {
+  color: var(--neu-danger);
+}
+
+:where(.state-skeleton) {
+  display: block;
+  background: linear-gradient(90deg, var(--neu-surface-raised) 25%, var(--neu-surface-sunken) 50%, var(--neu-surface-raised) 75%);
+  background-size: 200% 100%;
+  animation: pulse-skeleton-shimmer 1.5s ease-in-out infinite;
+  border-radius: 4px;
+}
+
+:where(.state-skeleton-rows) {
+  display: grid;
+  gap: 8px;
+  padding: 12px 4px;
 }
 

@@ -302,6 +302,21 @@
   outline: none;
 }
 
+/* Os dois campos são transparentes e sem borda: o outline de foco é
+   neutralizado de propósito, então o indicador vem do token de anel do tema. */
+.fe-path-input:focus-visible,
+.fe-search-input:focus-visible {
+  outline: none;
+  box-shadow: var(--neu-shadow-focus);
+  border-radius: 6px;
+}
+
+/* A cápsula de busca inteira reage ao foco do input, como no DataTable. */
+.fe-search-box:focus-within {
+  border-color: var(--neu-accent);
+  box-shadow: var(--neu-shadow-inset-xs), 0 0 0 2px var(--neu-accent-soft);
+}
+
 .fe-search-input::placeholder {
   color: var(--neu-text-muted);
 }

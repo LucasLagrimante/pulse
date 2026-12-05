@@ -143,21 +143,66 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   com o ranking completo e o recorte é só na cópia devolvida ao chamador. Testes: 2 em Rust
   (recorte da visão e metadados sem árvore) e 2 em Vitest (reconciliação com e sem árvore em
   memória). Suíte 515 → 517 Rust e 439 → 441 Vitest.
-- [ ] **P1-4 · Estados de UI.**
+- [x] **P1-4 · Estados de UI.** (3a054a1, 79cde09, 9ebfe64, 2780284, bc65697)
   Inventariar as telas: loading (skeleton), vazio, erro, indisponível (com motivo), permissão
   negada. Padronizar cabeçalho, tabela e empty state com os componentes existentes.
-- [ ] **P1-5 · Acessibilidade e teclado.**
+  Fechado em 2026-12-05: `src/ui/StatePanel.tsx` é o painel único (loading/empty/unavailable/error/
+  denied, role por estado, `aria-busy` no loading, `detail` para motivo técnico) e
+  `SkeletonText`/`SkeletonRows` o shimmer compartilhado. Adoção em **32 chamadas, 13 arquivos**
+  (Serviços, Inicialização, Processos, Explorador, Disco, Desinstalar, Rede, Segurança, Cotas,
+  Histórico de cotas, Periféricos, Desempenho, Debug); antes eram ~20 classes `*-empty` com três
+  contratos de anúncio diferentes. O layout continua do chamador: a classe do módulo vai em
+  `className` e as regras de `.state-panel` vivem em `:where()` (especificidade zero), então
+  nenhuma tela perdeu cascata — a padronização é de semântica e estrutura, não reset visual.
+  Inventário completo, decisões do que ficou fora (itens de `<li>`, notas de painel de 360px,
+  skeleton de tabela, card diagnóstico de ventoinhas) e a regra para código novo em
+  `docs/evolution/ui-states.md`. Testes: 9 casos novos em `StatePanel.test.tsx`, suíte 443 → 452.
+- [x] **P1-5 · Acessibilidade e teclado.** (2a29c68, 1ba1208, a0224df, e95888c, d9f9055, f5e6675)
   Foco visível, `Esc` em modais, ordem de tab, `aria-label` em ícones, contraste nos dois temas.
+  Fechado em 2026-12-05: `src/ui/dialogA11y.ts` concentra as três regras que estavam
+  reimplementadas pela metade — `Esc` fecha (respeitando o estado ocupado), o foco entra no
+  diálogo e volta ao gatilho, e `Tab` circula dentro do modal — adotado em 13 diálogos (IA do
+  disco e dos serviços, cotas, histórico de cotas, confirmação de processo, shell, limpeza de
+  disco, desinstalação, DiskFlow, explorador). Popover ancorado usa `trapFocus: false`, porque
+  não é modal. Foco visível: a regra global passou a cobrir também link, `[role="button"]`,
+  `[tabindex]` e `summary`; dos 22 `outline: none` auditados em 14 CSS, 9 ganharam indicador
+  próprio e `src/styles/focusVisible.test.ts` impede `outline: none` sem `:focus-visible` no
+  mesmo arquivo. Contraste: `--neu-text-muted` e `--neu-text-caption` estavam em 3,40/2,35
+  (claro) e 3,63/2,28 (escuro) sobre as superfícies, abaixo de 4,5:1; os novos valores medem
+  no DOM 5,83/4,93 (claro) e 6,05/5,11 (escuro) e `src/ui/themeContrast.test.ts` lê
+  `theme-tokens.css` para travar a regra. Limite conhecido: o hook aplica foco no mount, então
+  trocar de etapa dentro de um modal deixa o foco no `body` até o primeiro `Tab` (o trap o
+  devolve ao primeiro focável). QA headless nos dois temas: `clipped: []` e 0 overflow nas 6 abas.
 
 ## P2 — performance e produto
 
 - [ ] **P2-1 · Baseline de memória/CPU do app.**
   Medir WorkingSet e CPU em repouso (30 s) e com cada módulo aberto; registrar em
   `docs/evolution/metrics.jsonl`. Só medir com nenhuma instância aberta e sem elevação.
-- [ ] **P2-2 · Tempo até primeiro paint.**
+- [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
-- [ ] **P2-3 · Bundle do frontend.**
+  Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
+  (`performance.mark` + `window.__pulseBoot`) e `scripts/boot-benchmark.mjs` lê essa linha do
+  tempo no browser headless. Medido em `dist` + IPC mockado (1440x900): shell monta em 66 ms,
+  `boot_complete` em 1.313 ms, **26 → 23 invokes** e a última tarefa de boot cai de **1.065 ms
+  para 593 ms** (−44%). Os cinco `setTimeout` fixos (150/300/550/800/950 ms) viraram uma fila em
+  série, uma tarefa por janela ociosa (`requestIdleCallback` com teto de 120 ms), e a largada
+  deixou de pedir GPU, dispositivos e térmica — payloads nativos que só a aba Desempenho consome
+  e que ela carrega ao abrir (a telemetria expandida entrou no ramo da aba). `get_debug_mode`
+  saiu de um IPC por navegação para uma leitura no arranque. `boot_complete` não muda porque é
+  dominado pelo piso de splash de 1.200 ms (decisão de produto, não de performance). Detalhe e
+  tabela antes/depois em `docs/evolution/boot-timeline.md`.
+
+- [x] **P2-3 · Bundle do frontend.** (d4628ea, 16ccb7c)
   `du -sk dist` + análise de chunks; cortar imports pesados e código morto.
+  **Medido (sourcemap do entry, bytes atribuídos por módulo):** react-dom 203 kB
+  (45,1%, inevitável num único entry), `TrayFlyout` 39,3 kB (8,7%),
+  `PerformanceModule` 31,4 kB (7,0%), `App` 21,8 kB. Os dois primeiros só
+  deveriam carregar nas janelas/abas que os usam.
+  **Feito:** `TrayFlyout` lazy (era `export {…} from` estático no App, que é
+  import) e `PerformanceModule` lazy dentro da PerformanceView. Entry
+  454,4 → 348,9 kB (gzip 135,2 → 105,8 kB, −23,2%); CSS do entry
+  243,6 → 222,4 kB. Nenhum arquivo órfão em `src` (96 arquivos conferidos).
 - [ ] **P2-4 · Densidade e despoluição visual.**
   Uma tela por rodada: remover ruído, agrupar ações, hierarquia tipográfica, alinhamento à grade.
 - [ ] **P2-5 · Paridade de plataforma.**
@@ -166,6 +211,54 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-12-05 · P2-2: o teto do `requestIdleCallback` é o ritmo da fila, não uma folga.**
+  Com `{ timeout: 400 }` cada tarefa de boot caía exatamente 400 ms depois da anterior no Chrome
+  headless — a página nunca reporta idle, então o timeout vira piso. Com 120 ms o mesmo ciclo
+  fechou em 120 ms por tarefa e a cauda do arranque caiu de 1.065 para 593 ms. Em janela visível o
+  callback resolve no primeiro idle (antes que o teto), mas o teto precisa ser curto para não ser
+  ele a definir a duração.
+- **2026-12-05 · P2-2: `boot_complete` é dominado pelo piso de splash, não pelas cargas.**
+  A coleta inicial resolve em ~5 ms e o front espera `INITIAL_BOOT_MINIMUM_MS` (1.200 ms) de
+  propósito antes de pedir `boot_complete`; medir "tempo de boot" por esse número e concluir que a
+  largada está lenta engana. O que dá para cortar é o que roda em volta do piso — IPC duplicado,
+  payload nativo de aba fechada —, e foi isso que a fatia cortou (26 → 23 invokes).
+- **2026-12-05 · P2-2: o poll de 5 s busca a aba Desempenho mesmo com ela fechada.** Com a janela
+  em primeiro plano, o intervalo pede overview, dispositivos e térmica a cada 5 s; dispositivos e
+  térmica só alimentam a aba Desempenho. Candidato a item próprio: condicionar o trio ao
+  `activeArea` (o overview continua de pé, é o que o shell usa). Não entrou no P2-2 porque muda
+  semântica de poll e merece teste próprio.
+
+- **2026-12-05 · P2-3: `export { X } from "./X"` estático é import — mata qualquer lazy.**
+  O `TrayFlyout` já era candidato a chunk próprio, mas o `App.tsx` o reexportava para os
+  testes; a reexportação é um import estático e mantinha os 39,3 kB no entry de **todas** as
+  janelas. Para tirar um módulo do chunk de entrada é preciso remover a reexportação e apontar
+  os consumidores (inclusive `.test.tsx`) para o módulo.
+- **2026-12-05 · P2-3: atribua bytes por módulo decodificando o sourcemap, não pelo tamanho da
+  fonte.** `vite build --sourcemap` + decodificar `mappings` (VLQ) dá os bytes minificados de
+  cada arquivo; `sourcesContent` só mede a fonte e erra o alvo (react-dom: 625 kB de fonte →
+  203 kB gerados). O vite **não** emite sourcemap de CSS: o CSS do entry (222 kB) só se mede
+  por arquivo importado.
+- **2026-12-05 · P2-3: chunk lazy custa um round-trip local, não uma pintura.** O entry caiu
+  105 kB e o flyout ganhou um chunk próprio; em WebView2 sobre arquivo local o `lazy` resolve
+  sem rede e o `<Suspense fallback={null}>` não chega a pintar. Em janelas compactas mantenha
+  `fallback={null}`: um spinner maior que o painel pisca mais que o atraso.
+- **2026-12-05 · P2-1 exige o app fechado e sem elevação.** Com uma instância aberta (mesmo em
+  repouso) não há baseline válido, e o ciclo não pode fechar/abrir o app do Lucas: o item fica
+  para uma sessão manual ou uma rodada em que ele já esteja encerrado.
+
+- **2026-12-05 · P1-4: padronizar estado de UI sem resetar CSS é o único caminho barato.**
+  Vinte classes `*-empty` espalhadas por treze módulos não pediam um redesign: pediam um
+  componente com o mesmo contrato semântico (role por estado) e a mesma cascata. A solução foi
+  deixar o layout no chamador (`className` com a classe do módulo) e escrever as regras do painel
+  em `:where()`, especificidade zero — assim nenhuma tela perdeu `display`, `gap` ou tipografia e
+  a rodada fechou sem screenshot de regressão. O `role` é parte do contrato, não detalhe: onde o
+  texto já era anunciado como aviso local, `role="status"` é passado explícito em vez de herdar
+  `alert` do `kind`.
+- **2026-12-05 · P1-4: nem todo "vazio" é estado de painel.** Item de `<li>` ("nenhum resíduo
+  detectado"), nota de uma linha em painel de 360px e card diagnóstico com passo a passo continuam
+  no markup do módulo: transformá-los em painel muda densidade e quebra a lista. A fronteira útil é
+  "o bloco substitui a tela/tabela?" — só aí vale o componente.
 
 - **2026-12-04 · P1-3: 85% do payload do overview são ícones.** `get_system_overview` devolve
   53.920 bytes para 25 processos, dos quais 45.658 são data URIs PNG dos ícones (1.826 bytes por

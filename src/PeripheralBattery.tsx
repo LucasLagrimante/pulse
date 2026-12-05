@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { StatePanel } from "./ui/StatePanel";
 import "./PeripheralBattery.css";
 
 export type Capability<T> = {
@@ -406,19 +407,27 @@ export function PeripheralBattery({ compact = false }: { compact?: boolean }) {
       )}
 
       {loading && !snapshot ? (
-        <div className="pb-empty" role="status">
-          <strong>Lendo dispositivos Bluetooth, BLE, USB 2.4GHz (HID) e controles…</strong>
-          <span>A coleta roda em segundo plano sem travar a interface.</span>
-        </div>
+        <StatePanel
+          kind="loading"
+          className="pb-empty"
+          title={<strong>Lendo dispositivos Bluetooth, BLE, USB 2.4GHz (HID) e controles…</strong>}
+          description="A coleta roda em segundo plano sem travar a interface."
+          icon={null}
+        />
       ) : devices.length === 0 ? (
-        <div className="pb-empty" role="status">
-          <strong>Nenhum periférico sem fio com leitura de bateria foi encontrado.</strong>
-          <span>
-            Conecte um mouse, teclado, fone Bluetooth/BLE, dongle USB 2.4GHz (Logitech, HyperX,
-            Razer, SteelSeries, Corsair) ou controle (Xbox / PlayStation) e clique em{" "}
-            <em>Atualizar agora</em>.
-          </span>
-        </div>
+        <StatePanel
+          kind="empty"
+          className="pb-empty"
+          title={<strong>Nenhum periférico sem fio com leitura de bateria foi encontrado.</strong>}
+          description={
+            <>
+              Conecte um mouse, teclado, fone Bluetooth/BLE, dongle USB 2.4GHz (Logitech, HyperX,
+              Razer, SteelSeries, Corsair) ou controle (Xbox / PlayStation) e clique em{" "}
+              <em>Atualizar agora</em>.
+            </>
+          }
+          icon={null}
+        />
       ) : (
         <div className="pb-grid">
           {devices.map(device => {

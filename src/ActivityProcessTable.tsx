@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import type { ProcessSortColumn, ProcessSortDirection, TopProcess } from "./App";
 import { ProcessFallbackIcon } from "./Identity";
 import { usePlatformCopy } from "./platform";
+import { StatePanel } from "./ui/StatePanel";
 import "./DataTable.css";
 import "./ActivityProcessTable.css";
 
@@ -165,18 +166,20 @@ export function ActivityProcessTable({
         </div>
 
         {visible.length === 0 ? (
-          <div className="dt-empty" role="status">
-            {query.trim() ? (
-              <>
-                <p>Nenhum aplicativo corresponde a “{query.trim()}”.</p>
+          query.trim() ? (
+            <StatePanel
+              kind="empty"
+              className="dt-empty"
+              description={<>Nenhum aplicativo corresponde a “{query.trim()}”.</>}
+              actions={
                 <button type="button" className="dt-empty-reset" onClick={() => setQuery("")}>
                   Limpar filtro
                 </button>
-              </>
-            ) : (
-              <p>Coletando aplicativos em execução…</p>
-            )}
-          </div>
+              }
+            />
+          ) : (
+            <StatePanel kind="loading" className="dt-empty" description="Coletando aplicativos em execução…" />
+          )
         ) : (
           <ol className="dt-list">
             {visible.map((process, index) => {

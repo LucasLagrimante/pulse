@@ -49,8 +49,8 @@
   --neu-text-title: #1a2332;
   --neu-text-primary: #2d3748;
   --neu-text-secondary: #4a5568;
-  --neu-text-muted: #718096;
-  --neu-text-caption: #8d9dae;
+  --neu-text-muted: #505b6c;
+  --neu-text-caption: #566779;
 
   /* Identidade Pulse (Âmbar Solar / Cobre com excelente contraste) */
   --neu-accent: #d97706;
@@ -157,8 +157,8 @@
   --viz-label-muted: rgba(255, 255, 255, 0.82);
   --neu-text-primary: #e2e8f0;
   --neu-text-secondary: #94a3b8;
-  --neu-text-muted: #64748b;
-  --neu-text-caption: #475569;
+  --neu-text-muted: #8d9aad;
+  --neu-text-caption: #7c8da6;
 
   /* Acentos Pulse no Escuro */
   --neu-accent: #f59e0b;

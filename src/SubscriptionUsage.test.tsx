@@ -128,6 +128,21 @@ describe("SubscriptionUsage", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
+  it("prende o foco no modal de chave, fecha com Esc e devolve o foco ao gatilho", async () => {
+    vi.mocked(invoke).mockResolvedValue(report as never);
+    render(<SubscriptionUsage />);
+
+    const trigger = await screen.findByRole("button", { name: "CONFIGURAR OPENROUTER" });
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    expect(screen.getByRole("button", { name: "Fechar configuração de chave" })).toHaveFocus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+  });
+
   it("keeps OpenCode Go discoverable and reachable for key setup even without a confirmed quota", async () => {
     const reportWithOpencodeGo: SubscriptionUsageReport = {
       ...report,

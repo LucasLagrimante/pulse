@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { usePlatformCopy } from "./platform";
+import { StatePanel } from "./ui/StatePanel";
 import "./NetworkSecurity.css";
 
 /* ------------------------------------------------------------------ */
@@ -161,17 +162,21 @@ export function NetworkSecurity() {
   return (
     <section className="module-dashboard ns-hub" aria-label="Rede e segurança">
       {error ? (
-        <div className="ns-banner ns-banner-error" role="alert">
-          <AlertTriangle size={16} aria-hidden="true" />
-          <span>{error}</span>
-        </div>
+        <StatePanel
+          kind="error"
+          className="ns-banner ns-banner-error"
+          description={error}
+          icon={<AlertTriangle size={16} aria-hidden="true" />}
+        />
       ) : null}
 
       {network?.unavailableReason ? (
-        <div className="ns-banner ns-banner-warn" role="status">
-          <CircleHelp size={16} aria-hidden="true" />
-          <span>{network.unavailableReason}</span>
-        </div>
+        <StatePanel
+          kind="unavailable"
+          className="ns-banner ns-banner-warn"
+          description={network.unavailableReason}
+          icon={<CircleHelp size={16} aria-hidden="true" />}
+        />
       ) : null}
 
       {/* ---------------- Resumo ---------------- */}
@@ -276,7 +281,7 @@ export function NetworkSecurity() {
           </article>
         ))}
         {!posture && loadingPosture ? (
-          <p className="ns-empty">Coletando sinais de postura…</p>
+          <StatePanel kind="loading" className="ns-empty" description="Coletando sinais de postura…" icon={null} />
         ) : null}
       </div>
 
@@ -310,13 +315,18 @@ export function NetworkSecurity() {
       </header>
 
       {processes.length === 0 ? (
-        <p className="ns-empty">
-          {network?.unavailableReason
-            ? "Sem dados de rede para exibir."
-            : filter === "external"
-              ? "Nenhum processo com conexão externa neste instante."
-              : "Nenhum processo nesta categoria."}
-        </p>
+        <StatePanel
+          kind={network?.unavailableReason ? "unavailable" : "empty"}
+          className="ns-empty"
+          description={
+            network?.unavailableReason
+              ? "Sem dados de rede para exibir."
+              : filter === "external"
+                ? "Nenhum processo com conexão externa neste instante."
+                : "Nenhum processo nesta categoria."
+          }
+          icon={null}
+        />
       ) : (
         <div className="ns-table" aria-label="Conexões por processo">
           {/* Cabeçalho visual. Não é uma tabela ARIA: cada linha é um acordeão,

@@ -18,6 +18,7 @@ import { AI_PROVIDERS, AiDiskAdvisorModal, type SupportedAiProvider } from "./Ai
 import { AiProviderCycleButton } from "./AiProviderCycleButton";
 import { currentPlatformCopy } from "./platform";
 import { DISK_TREE_COLUMNS, useDiskTreeColumns } from "./diskTreeColumns";
+import { StatePanel } from "./ui/StatePanel";
 
 export type {
   CachedDiskScan,
@@ -632,9 +633,11 @@ export function DiskAnalyzer({
 
     if (filtered.length === 0) {
       return (
-        <div className="disk-empty-state">
-          <p className="muted">Nenhum arquivo individual encontrado com os filtros aplicados.</p>
-        </div>
+        <StatePanel
+          kind="empty"
+          className="disk-empty-state"
+          description="Nenhum arquivo individual encontrado com os filtros aplicados."
+        />
       );
     }
 
@@ -1026,14 +1029,18 @@ export function DiskAnalyzer({
                 ) : (
                   currentTreeRoot && renderTreeNodes([currentTreeRoot])
                 )
-              ) : (
-                <div className="disk-empty-state">
-                  <div className="disk-empty-icon"><ModuleIcon index={3} /></div>
-                  <h3>Nenhuma varredura realizada</h3>
-                  <p>
-                    Selecione uma unidade e clique em <strong>ESCANEAR DISCO</strong> para visualizar as pastas e os arquivos que mais ocupam espaço.
-                  </p>
-                </div>
+              ) : isScanning ? null : (
+                <StatePanel
+                  kind="empty"
+                  className="disk-empty-state"
+                  icon={<span className="disk-empty-icon"><ModuleIcon index={3} /></span>}
+                  title="Nenhuma varredura realizada"
+                  description={
+                    <>
+                      Selecione uma unidade e clique em <strong>ESCANEAR DISCO</strong> para visualizar as pastas e os arquivos que mais ocupam espaço.
+                    </>
+                  }
+                />
               )}
             </div>
           </section>

@@ -254,6 +254,11 @@
   outline: none;
 }
 
+.pb-rename-input:focus-visible {
+  outline: none;
+  box-shadow: var(--neu-shadow-inset-sm), var(--neu-shadow-focus);
+}
+
 .pb-rename-input:disabled {
   opacity: 0.6;
 }

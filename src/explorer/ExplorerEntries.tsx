@@ -1,6 +1,7 @@
-import { AlertTriangle, ArrowUpDown, Folder } from "lucide-react";
+import { ArrowUpDown, Folder } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 
+import { StatePanel } from "../ui/StatePanel";
 import { EntryGlyph } from "./icons";
 import { entryTypeLabel, formatExplorerDate, formatExplorerSize } from "./model";
 import type { ExplorerEntry, ExplorerTab, SortColumn, SortDirection, ViewMode } from "./types";
@@ -43,37 +44,41 @@ export function ExplorerEntries(props: Props) {
   return (
           <div className="fe-entries-scroll">
             {activeTab.loading ? (
-              <div className="fe-empty-state" role="status">
-                <span>Lendo diretório…</span>
-              </div>
+              <StatePanel kind="loading" className="fe-empty-state" title="Lendo diretório…" />
             ) : activeTab.error ? (
-              <div className="fe-empty-state" role="alert">
-                <AlertTriangle size={22} aria-hidden="true" />
-                <span>{activeTab.error}</span>
-                <div className="fe-action-buttons">
-                  <button type="button" className="fe-pill-btn" onClick={onReload}>
-                    Tentar novamente
-                  </button>
-                  {defaultPath && (
-                    <button
-                      type="button"
-                      className="fe-pill-btn"
-                      onClick={() => onNavigate(defaultPath)}
-                    >
-                      Voltar para Início
+              <StatePanel
+                kind="error"
+                className="fe-empty-state"
+                title="Não foi possível ler a pasta"
+                description={activeTab.error}
+                actions={
+                  <div className="fe-action-buttons">
+                    <button type="button" className="fe-pill-btn" onClick={onReload}>
+                      Tentar novamente
                     </button>
-                  )}
-                </div>
-              </div>
+                    {defaultPath && (
+                      <button
+                        type="button"
+                        className="fe-pill-btn"
+                        onClick={() => onNavigate(defaultPath)}
+                      >
+                        Voltar para Início
+                      </button>
+                    )}
+                  </div>
+                }
+              />
             ) : visibleEntries.length === 0 ? (
-              <div className="fe-empty-state">
-                <Folder size={24} aria-hidden="true" />
-                <span>
-                  {filterQuery.trim() !== "" || activeTab.searchResults !== null
+              <StatePanel
+                kind="empty"
+                className="fe-empty-state"
+                icon={<Folder size={24} aria-hidden="true" />}
+                title={
+                  filterQuery.trim() !== "" || activeTab.searchResults !== null
                     ? "Nenhum item corresponde ao filtro informado."
-                    : "Esta pasta está vazia."}
-                </span>
-              </div>
+                    : "Esta pasta está vazia."
+                }
+              />
             ) : viewMode === "list" ? (
               <table className="fe-table">
                 <thead>
