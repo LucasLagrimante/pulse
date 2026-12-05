@@ -88,6 +88,27 @@ describe("DiskCleanup grouped layout", () => {
     expect(within(dialog).getByText("Cache de shaders NVIDIA")).toBeInTheDocument();
   });
 
+  it("focuses cancel, traps Tab inside the dialog and closes on Escape", async () => {
+    render(<DiskCleanup />);
+    await screen.findByRole("region", { name: "Jogos e GPU" });
+
+    fireEvent.click(screen.getByRole("button", { name: "REVISAR E LIMPAR" }));
+    const dialog = screen.getByRole("dialog");
+    const cancel = within(dialog).getByRole("button", { name: "CANCELAR" });
+    const confirm = within(dialog).getByRole("button", { name: "CONFIRMAR LIMPEZA" });
+
+    // A ação destrutiva nunca recebe o foco inicial.
+    expect(document.activeElement).toBe(cancel);
+
+    // Tab no último focável volta para o primeiro, sem escapar do diálogo.
+    fireEvent.keyDown(document, { key: "Tab" });
+    expect(document.activeElement).toBe(confirm);
+    expect(dialog.contains(document.activeElement)).toBe(true);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("shows guided recovery with honest unavailable sizes and never runs commands", async () => {
     render(<DiskCleanup />);
 

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 
 import { ensureUninstallScan, loadInstalledApps, measureAppFully, useUninstallScan } from "./uninstallScan";
 import {
@@ -18,6 +18,7 @@ import "./DataTable.css";
 import "./UninstallHub.css";
 import { currentPlatformCopy, usePlatformCopy } from "./platform";
 import { StatePanel } from "./ui/StatePanel";
+import { useDialogA11y } from "./ui/dialogA11y";
 
 export type InstalledApp = {
   id: string;
@@ -377,6 +378,23 @@ export function canCleanRegistry(keys: RegistryKeyRef[], selected: Set<string>):
   return existingRegistryKeys(keys).some(key => selected.has(key.id));
 }
 
+/**
+ * Liga `Esc`/foco/`Tab` ao modal de desinstalação sem reescrever o JSX dele: o
+ * hook age no momento em que monta, e o modal só existe quando há sessão, então
+ * este adaptador sem DOM é montado dentro do diálogo e recebe a `ref` do root.
+ * O wrapper do componente é sempre montado — chamar o hook ali o ligaria a um
+ * container ainda nulo e o modal abriria sem teclado.
+ */
+function UninstallDialogA11y({ dialogRef, onClose, busy, initialFocus }: {
+  dialogRef: RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+  busy: boolean;
+  initialFocus: RefObject<HTMLButtonElement | null>;
+}) {
+  useDialogA11y(dialogRef, { onClose, busy, initialFocus });
+  return null;
+}
+
 export function UninstallHub() {
   const pc = usePlatformCopy();
   // Inventário e medição vivem fora do componente: seguem ao trocar de módulo e vêm do cache na reabertura.
@@ -401,6 +419,11 @@ export function UninstallHub() {
   const [cleaning, setCleaning] = useState(false);
   const [report, setReport] = useState<CleanupReport>();
   const [stageError, setStageError] = useState("");
+
+  // Refs do modal de desinstalação: o hook de acessibilidade precisa do root e,
+  // por padrão, do foco inicial — aqui sempre a saída não destrutiva (Cancelar).
+  const uninstallDialogRef = useRef<HTMLDivElement | null>(null);
+  const uninstallCancelRef = useRef<HTMLButtonElement | null>(null);
 
   const loadApps = loadInstalledApps;
 
@@ -808,7 +831,13 @@ export function UninstallHub() {
 
       {app && session && (
         <div className="un-modal-backdrop">
-          <div className="un-modal" role="dialog" aria-modal="true" aria-labelledby="un-modal-title">
+          <div className="un-modal" role="dialog" aria-modal="true" aria-labelledby="un-modal-title" ref={uninstallDialogRef}>
+            <UninstallDialogA11y
+              dialogRef={uninstallDialogRef}
+              onClose={() => void closeModal()}
+              busy={stage === "running" || cleaning}
+              initialFocus={uninstallCancelRef}
+            />
             <header className="un-modal-header">
               <div className="un-modal-header-info">
                 {app.icon && (
@@ -859,7 +888,7 @@ export function UninstallHub() {
                   <button type="button" className="un-btn-primary" onClick={() => void runUninstaller()}>
                     SEGUIR PARA O DESINSTALADOR
                   </button>
-                  <button type="button" className="un-btn" onClick={() => void closeModal()}>
+                  <button type="button" className="un-btn" onClick={() => void closeModal()} ref={uninstallCancelRef}>
                     Cancelar
                   </button>
                 </div>
