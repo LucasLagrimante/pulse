@@ -17,6 +17,7 @@ import {
 import "./DataTable.css";
 import "./UninstallHub.css";
 import { currentPlatformCopy, usePlatformCopy } from "./platform";
+import { StatePanel } from "./ui/StatePanel";
 
 export type InstalledApp = {
   id: string;
@@ -699,22 +700,24 @@ export function UninstallHub() {
           </div>
 
           {loadState === "loading" && !snapshot ? (
-            <div className="dt-empty" role="status">
-              <p>{pc.uninstallReading}</p>
-            </div>
+            <StatePanel kind="loading" className="dt-empty" title={pc.uninstallReading} />
           ) : apps.length === 0 ? (
-            <div className="dt-empty" role="status">
-              {query.trim() ? (
-                <>
-                  <p>Nenhum programa corresponde a “{query.trim()}”.</p>
+            <StatePanel
+              kind="empty"
+              className="dt-empty"
+              title={
+                query.trim()
+                  ? `Nenhum programa corresponde a “${query.trim()}”.`
+                  : "Nenhum programa instalado foi encontrado neste computador."
+              }
+              actions={
+                query.trim() ? (
                   <button type="button" className="dt-empty-reset" onClick={() => setQuery("")}>
                     Limpar filtro
                   </button>
-                </>
-              ) : (
-                <p>Nenhum programa instalado foi encontrado neste computador.</p>
-              )}
-            </div>
+                ) : undefined
+              }
+            />
           ) : (
             <ul className="dt-list" role="list">
               {apps.map(item => {
