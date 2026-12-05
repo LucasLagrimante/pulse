@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useMemo, useState } from "react";
+import { usePlatformCopy } from "./platform";
 
 const WEEKDAY_HEADERS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
@@ -25,6 +26,7 @@ function buildMonthGrid(year: number, month: number): { day: number; inMonth: bo
 }
 
 export function ShellClockPopup() {
+  const pc = usePlatformCopy();
   const [now, setNow] = useState(() => new Date());
   const [viewOffset, setViewOffset] = useState(0);
   const [settingsError, setSettingsError] = useState("");
@@ -132,13 +134,15 @@ export function ShellClockPopup() {
       </div>
 
       <div className="shell-clock-footer">
-        <button
-          type="button"
-          className="shell-clock-settings-btn"
-          onClick={() => void openSystemDateTime()}
-        >
-          Configurações de data e hora do Windows
-        </button>
+        {pc.canOpenSystemDateTime && (
+          <button
+            type="button"
+            className="shell-clock-settings-btn"
+            onClick={() => void openSystemDateTime()}
+          >
+            {pc.clockSettingsLabel}
+          </button>
+        )}
         {settingsError && (
           <p className="flyout-audio-error" role="alert">
             {settingsError}

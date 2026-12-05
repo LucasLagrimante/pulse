@@ -17,6 +17,7 @@ import {
   Thermometer,
 } from "lucide-react";
 import { DetailedResourceChart, HardwareGaugeBar, MiniCapacityBar, SparklineChart } from "./Charts";
+import { currentPlatformCopy } from "./platform";
 import {
   DEFAULT_CARD_ORDER,
   MAX_TRAY_METRICS,
@@ -966,7 +967,7 @@ export function PerformanceModule({
                   <div className="perf-fan-empty-title">
                     <strong>Nenhuma ventoinha detectada no momento</strong>
                     <small>
-                      O Windows não expõe sensores RPM da placa-mãe nativamente em user-mode.
+                      {currentPlatformCopy().fanSensorHint}
                     </small>
                   </div>
                   <span className="perf-fan-mode-badge">100% USER-MODE</span>
