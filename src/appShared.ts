@@ -40,6 +40,9 @@ export const THERMAL_POLL_INTERVAL_MS = 15000;
 export const MIXER_POLL_INTERVAL_MS = 5000;
 export const MIXER_VOLUME_DEBOUNCE_MS = 250;
 export const TOP_PROCESS_LIMIT = 25;
+/** Linhas de processo exibidas no flyout do tray; o comando recebe o recorte
+ *  para não transferir ícones de processos que a janela nem renderiza. */
+export const FLYOUT_PROCESS_LIMIT = 5;
 
 export type TopProcess = {
   name: string;

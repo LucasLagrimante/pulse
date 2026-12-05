@@ -26,6 +26,7 @@ import type { BetaFeaturesConfig } from "./betaFeatures";
 import { useNeumorphicTheme } from "./appHooks";
 import { DiskHealthBadge } from "./appComponents";
 import {
+  FLYOUT_PROCESS_LIMIT,
   MIXER_POLL_INTERVAL_MS,
   MIXER_VOLUME_DEBOUNCE_MS,
   TELEMETRY_POLL_INTERVAL_MS,
@@ -325,7 +326,9 @@ export function TrayFlyout({
 
   const loadData = async () => {
     try {
-      const result = await invoke<SystemOverview>("get_system_overview");
+      const result = await invoke<SystemOverview>("get_system_overview", {
+        topProcesses: FLYOUT_PROCESS_LIMIT,
+      });
       if (result && Array.isArray(result.topProcesses)) {
         setOverview(previous => ({
           ...result,
@@ -1913,7 +1916,7 @@ export function TrayFlyout({
                 </li>
               ))
             ) : overview.topProcesses?.length ? (
-              overview.topProcesses.slice(0, 5).map((p, i) => (
+              overview.topProcesses.slice(0, FLYOUT_PROCESS_LIMIT).map((p, i) => (
                 <li key={p.id}>
                   <span className="flyout-process-rank">{String(i + 1).padStart(2, "0")}</span>
                   <div className="flyout-process-identity">

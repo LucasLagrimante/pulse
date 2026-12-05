@@ -698,11 +698,22 @@ pub fn get_system_overview_sync() -> Result<SystemOverview, String> {
     }
 }
 
+/// Recorta o ranking só na visão devolvida ao chamador: o cache continua com
+/// os 25 processos e o flyout do tray, que exibe cinco linhas, pede o recorte.
+/// Sem isso cada ciclo de 2 s levava ~40 KB de ícones em base64.
+fn trim_top_processes(mut overview: SystemOverview, limit: Option<usize>) -> SystemOverview {
+    if let Some(limit) = limit {
+        overview.top_processes.truncate(limit);
+    }
+    overview
+}
+
 #[tauri::command]
-pub async fn get_system_overview() -> Result<SystemOverview, String> {
+pub async fn get_system_overview(top_processes: Option<usize>) -> Result<SystemOverview, String> {
     tauri::async_runtime::spawn_blocking(get_system_overview_sync)
         .await
         .map_err(|e| e.to_string())?
+        .map(|overview| trim_top_processes(overview, top_processes))
 }
 
 #[tauri::command]
@@ -920,9 +931,51 @@ fn command_failure_detail(output: &std::process::Output, fallback: &str) -> Stri
 mod tests {
     use super::{
         aggregate_usage, is_wsl_host_process, parse_overview, requires_forced_termination,
-        terminate_process_sync, OVERVIEW_SCRIPT,
+        terminate_process_sync, trim_top_processes, SystemOverview, TopProcess, OVERVIEW_SCRIPT,
     };
     use std::collections::HashMap;
+
+    fn overview_de_teste(processos: usize) -> SystemOverview {
+        SystemOverview {
+            cpu_percent: None,
+            gpu_percent: None,
+            memory_used_gb: None,
+            memory_total_gb: None,
+            disk_used_gb: None,
+            disk_total_gb: None,
+            startup_item_count: 0,
+            top_processes: (0..processos)
+                .map(|indice| TopProcess {
+                    name: format!("app{indice}.exe"),
+                    id: indice as u32,
+                    memory_mb: indice as f64,
+                    process_ids: vec![indice as u32],
+                    process_count: 1,
+                    display_name: None,
+                    publisher: None,
+                    cpu_percent: None,
+                    gpu_percent: None,
+                    icon: Some("data:image/png;base64,AAAA".to_owned()),
+                    path: None,
+                    system_kind: None,
+                    user: None,
+                })
+                .collect(),
+            sampled_at_unix_ms: 0,
+            source: "teste".to_owned(),
+        }
+    }
+
+    /// O recorte existe só para a cópia entregue ao chamador: o cache mantém o
+    /// ranking completo e a lista original não pode ser mutilada.
+    #[test]
+    fn trim_recorta_apenas_a_visao_entregue() {
+        let completo = overview_de_teste(25);
+        let recortado = trim_top_processes(completo.clone(), Some(5));
+        assert_eq!(recortado.top_processes.len(), 5);
+        assert_eq!(completo.top_processes.len(), 25);
+        assert_eq!(trim_top_processes(completo, None).top_processes.len(), 25);
+    }
 
     #[test]
     fn process_termination_rejects_invalid_and_own_pid() {
