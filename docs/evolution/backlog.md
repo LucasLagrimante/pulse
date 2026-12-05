@@ -205,10 +205,37 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   243,6 → 222,4 kB. Nenhum arquivo órfão em `src` (96 arquivos conferidos).
 - [ ] **P2-4 · Densidade e despoluição visual.**
   Uma tela por rodada: remover ruído, agrupar ações, hierarquia tipográfica, alinhamento à grade.
-- [ ] **P2-5 · Paridade de plataforma.**
+- [x] **P2-5 · Paridade de plataforma.** (39450cf, 4c2d4d7)
   Auditar textos de `platformCopy()` e ações Windows-only (ocultar ou marcar indisponível).
+  Fechado em 2026-12-05: auditoria do contrato em `docs/evolution/platform-parity.md` —
+  **57 chaves**, todas com consumidor, paridade de chaves verificada por teste nos três SO.
+  Cinco pontos ainda escreviam texto de Windows fixo: o relógio do Shell oferecia
+  "Configurações de data e hora" (comando `open_windows_date_time_settings`, que só existe no
+  Windows e sempre errava no Linux), as introduções de "Desinstalar programas" (registro) e
+  "Segurança" (RDP/WSLg) e o título de "Arquivos" (Explorador) não passavam por
+  `moduleCopyFor`, o hint de rede atribuía ao Windows a falta de bytes por app, o de ventoinha
+  atribuía ao Windows a falta de RPM, e `telemetry` usava "Disco C:" como fallback. Novas
+  chaves: `fileManagerTitle`, `filesTitle`, `uninstallIntro`, `securityIntro`,
+  `activityNetworkHint`, `fanSensorHint`, `clockSettingsLabel`, `canOpenSystemDateTime`.
+  Ações Windows-only ficaram documentadas com a guarda de cada uma (UAC, painel de áudio
+  legado, `win_key_admin`, Pulse Shell); tela nova que dependa de comando só-Windows agora
+  tem a regra explícita: ocultar ou marcar indisponível com motivo. No Windows cada valor
+  novo é idêntico ao texto histórico, então nada muda para quem já usa o app instalado.
 
 ## Descobertas
+
+- **2026-12-05 · P2-5: revisar texto por SO é barato; ação só-Windows não é.**
+  O contrato de `platformCopy` estava completo (49 chaves, todas consumidas), mas
+  auditoria por chave não encontra texto que nunca passou por ele: "Explorador de
+  Arquivos" no `aria-label`, "Disco C:" no fallback de telemetria e o botão de data e hora
+  só aparecem se você procurar o **literal** no `src`. A varredura útil foi: para cada valor
+  do ramo `windows` do `platformCopy`, procurar o literal fora de `platform.ts`; e para cada
+  comando `#[cfg(windows)]` do backend, procurar o `invoke` e a guarda. O caso grave era o
+  relógio: comando que devolve erro em todo clique fora do Windows.
+- **2026-12-05 · P2-5: teste de paridade de chaves vale mais que teste de texto.**
+  Um caso que compara as três variantes de `platformCopy` (mesmas chaves, sem string vazia)
+  pega a chave que alguém esqueceu de preencher em um ramo, que é a falha real do
+  `switch` — o texto errado em si é revisão humana.
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
 
