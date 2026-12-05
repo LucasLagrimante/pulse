@@ -36,6 +36,8 @@ import { ALL_NAVIGATION_ITEMS } from "./appShared";
 import { DEFAULT_BETA_FEATURES, type BetaFeaturesConfig } from "./betaFeatures";
 import { Moon, Sun } from "lucide-react";
 
+import { bootCall, bootMark, exposeBootTimeline, scheduleBootTasks } from "./bootTimeline";
+
 import {
   moduleCopyFor,
   groupConsecutiveDebugEntries,
@@ -295,6 +297,7 @@ function MainApp({
   // Idempotente; sem splash ativa o comando não faz nada.
   useEffect(() => {
     if (!booting) {
+      bootMark("boot:complete");
       void Promise.resolve(invoke("boot_complete")).catch(() => undefined);
     }
   }, [booting]);
@@ -543,6 +546,8 @@ function MainApp({
     ) return;
 
     initialLoadStarted.current = true;
+    exposeBootTimeline();
+    bootMark("boot:start");
 
     // 1. Coleta inicial instantânea da máquina
     let disposed = false;
@@ -554,7 +559,8 @@ function MainApp({
     const minimumChartSkeletonTime = new Promise<void>(resolve => {
       chartSkeletonTimer = window.setTimeout(resolve, INITIAL_CHART_SKELETON_MS);
     });
-    const initialCollection = collect();
+    bootMark("overview:request");
+    const initialCollection = collect().then(() => bootMark("overview:ready"));
     void Promise.allSettled([initialCollection, minimumChartSkeletonTime]).then(() => {
       if (!disposed) setOverviewLoading(false);
     });
@@ -562,53 +568,51 @@ function MainApp({
       if (!disposed) setBooting(false);
     });
 
-    // 2. Registro e itens de boot escalonados para não concorrer na largada
-    const t1 = window.setTimeout(() => {
-      void invoke<StartupRegistration>("get_startup_registration")
-        .then(x => setStartupEnabled(x?.enabled === true))
-        .catch(() => undefined);
-      void invoke<SelfUpdateStatus>("get_self_update_status")
-        .then(status => {
-          if (!disposed && !selfUpdateMutatedRef.current && status && typeof status === "object") {
-            setSelfUpdateStatus(status);
-            if (typeof status.enabled === "boolean") {
-              setAutoUpdateEnabled(status.enabled);
-            }
-          }
-        })
-        .catch(() => undefined);
-      void loadStartupItems();
-    }, 150);
-
-    // 3. Busca de arquivos recentes com indicador transparente e sem travar o mouse
-    const t2 = window.setTimeout(() => {
-      void loadFiles(true);
-    }, 300);
-
-    // 4. Detalhes de GPU / Desempenho escalonados
-    const t3 = window.setTimeout(() => {
-      void loadPerformance();
-    }, 550);
-
-    // 5. Rede e discos físicos depois do restante para não disputar a largada
-    const t4 = window.setTimeout(() => {
-      void loadDevices();
-    }, 800);
-
-    // 6. Telemetria expandida (DXGI VRAM, núcleos CPU, disco I/O, sensores)
-    const t5 = window.setTimeout(() => {
-      void loadHardwareTelemetry();
-    }, 950);
+    // 2. Registro e itens de boot em série, uma tarefa por janela ociosa: não
+    //    concorrem com a primeira amostra nem com a pintura do shell, e não têm
+    //    cauda fixa (antes eram timeouts de 150/300/550/800/950 ms). GPU,
+    //    dispositivos e térmica ficam fora da largada: a aba Desempenho os
+    //    carrega ao abrir e o retorno ao primeiro plano refaz a coleta — pedi-los
+    //    aqui só duplicava IPC nativo no caminho crítico.
+    const cancelBootTasks = scheduleBootTasks([
+      {
+        name: "registration",
+        run: () =>
+          bootCall("get_startup_registration", () =>
+            invoke<StartupRegistration>("get_startup_registration"),
+          )
+            .then(x => setStartupEnabled(x?.enabled === true))
+            .catch(() => undefined),
+      },
+      {
+        name: "self-update",
+        run: () =>
+          bootCall("get_self_update_status", () => invoke<SelfUpdateStatus>("get_self_update_status"))
+            .then(status => {
+              if (!disposed && !selfUpdateMutatedRef.current && status && typeof status === "object") {
+                setSelfUpdateStatus(status);
+                if (typeof status.enabled === "boolean") {
+                  setAutoUpdateEnabled(status.enabled);
+                }
+              }
+            })
+            .catch(() => undefined),
+      },
+      {
+        name: "startup-items",
+        run: () => loadStartupItems(),
+      },
+      {
+        name: "recent-files",
+        run: () => loadFiles(true),
+      },
+    ]);
 
     return () => {
       disposed = true;
       if (bootTimer !== undefined) window.clearTimeout(bootTimer);
       if (chartSkeletonTimer !== undefined) window.clearTimeout(chartSkeletonTimer);
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
-      window.clearTimeout(t3);
-      window.clearTimeout(t4);
-      window.clearTimeout(t5);
+      cancelBootTasks();
     };
     // Carga inicial escalonada: roda só na largada, não quando as funções de carga são recriadas.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -783,17 +787,19 @@ function MainApp({
     return () => window.clearInterval(refreshTimer);
   }, [activeArea, debugEnabled, loadDebugAudit]);
 
+  // Modo Debug é lido uma vez no arranque; a aba Debug relê no `loadDebugAudit`
+  // ao abrir. Antes o efeito dependia de `activeArea` e repetia o IPC a cada
+  // navegação (duas vezes ao entrar em Debug, junto com o próprio `loadDebugAudit`).
   useEffect(() => {
     invoke<boolean>("get_debug_mode")
-      .then(enabled => {
-        const isEnabled = enabled === true;
-        setDebugEnabled(isEnabled);
-        if (!isEnabled && activeArea === "Debug") {
-          setActiveArea("Visão geral");
-        }
-      })
+      .then(enabled => setDebugEnabled(enabled === true))
       .catch(() => undefined);
-  }, [activeArea]);
+  }, []);
+
+  // Guarda de navegação: Debug desligado não deixa a aba aberta.
+  useEffect(() => {
+    if (activeArea === "Debug" && !debugEnabled) setActiveArea("Visão geral");
+  }, [activeArea, debugEnabled]);
 
   useEffect(() => {
     if (activeArea === "Visão geral") {
@@ -802,6 +808,9 @@ function MainApp({
     if (activeArea === "Desempenho") {
       void loadPerformance();
       void loadDevices();
+      // A largada não pede mais a telemetria expandida (só esta aba a consome),
+      // então abrir Desempenho precisa buscá-la aqui em vez de esperar o poll.
+      void loadHardwareTelemetry();
     }
     if (activeArea === "Inicialização e segurança") {
       void loadStartupItems();
