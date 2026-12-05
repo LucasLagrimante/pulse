@@ -42,6 +42,7 @@ import type {
   SubscriptionUsageReport,
 } from "./subscriptionHelpers";
 import { usePlatformCopy } from "./platform";
+import { StatePanel } from "./ui/StatePanel";
 // Re-exporta os helpers puros para compatibilidade com importadores
 // existentes (testes e módulos que ainda referenciam este arquivo).
 export {
@@ -208,7 +209,13 @@ function QuotaMeter({
             </div>
           )}
         </>
-      ) : <p>{quota.unavailableReason || `O ${providerName} não informou esta cota.`}</p>}
+      ) : (
+        <StatePanel
+          kind="unavailable"
+          description={quota.unavailableReason || `O ${providerName} não informou esta cota.`}
+          icon={null}
+        />
+      )}
     </div>
   );
 }
@@ -410,10 +417,13 @@ function ProviderCard({
       </header>
 
       {disabled ? (
-        <div className="quota-provider-empty quota-provider-disabled" role="status">
-          <strong>Provedor desativado</strong>
-          <p>As atualizações estão pausadas e este provedor não é exibido no ícone da bandeja. Reative para voltar a acompanhar a cota.</p>
-        </div>
+        <StatePanel
+          kind="empty"
+          className="quota-provider-empty quota-provider-disabled"
+          title={<strong>Provedor desativado</strong>}
+          description="As atualizações estão pausadas e este provedor não é exibido no ícone da bandeja. Reative para voltar a acompanhar a cota."
+          icon={null}
+        />
       ) : available ? (
         <div className="quota-window-list">
           {matrix ? <QuotaMatrixView matrix={matrix} providerId={provider.id} /> : windows.length > 0 ? windows.map((quota, index) => {
@@ -444,15 +454,20 @@ function ProviderCard({
           )}
         </div>
       ) : (
-        <div className="quota-provider-empty" role="status">
-          <strong>Cota não confirmada</strong>
-          <p>{provider.unavailableReason || "A fonte oficial não retornou percentuais."}</p>
-          {managedTarget && onConfigureKey && (
-            <button type="button" className="quota-card-setup-btn" onClick={onConfigureKey}>
-              CONFIGURAR CHAVE {managedTarget === "openrouter" ? "OPENROUTER" : "OPENCODE GO"}
-            </button>
-          )}
-        </div>
+        <StatePanel
+          kind="unavailable"
+          className="quota-provider-empty"
+          title={<strong>Cota não confirmada</strong>}
+          description={provider.unavailableReason || "A fonte oficial não retornou percentuais."}
+          icon={null}
+          actions={
+            managedTarget && onConfigureKey ? (
+              <button type="button" className="quota-card-setup-btn" onClick={onConfigureKey}>
+                CONFIGURAR CHAVE {managedTarget === "openrouter" ? "OPENROUTER" : "OPENCODE GO"}
+              </button>
+            ) : null
+          }
+        />
       )}
 
       {!disabled && (credits != null || creditsTotal != null || creditsUsed != null || resetCredits != null) && (

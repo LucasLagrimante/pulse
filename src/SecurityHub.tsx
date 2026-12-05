@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { NavigationItem } from "./App";
+import { StatePanel } from "./ui/StatePanel";
 import "./SecurityHub.css";
 
 /* ------------------------------------------------------------------ */
@@ -290,10 +291,12 @@ export function SecurityHub({
   return (
     <section className="module-dashboard sec-hub" aria-label="Segurança — Auditoria de acesso remoto">
       {error ? (
-        <div className="sec-banner sec-banner-alert" role="alert">
-          <AlertTriangle size={16} aria-hidden="true" />
-          <span>Falha ao executar auditoria: {error}</span>
-        </div>
+        <StatePanel
+          kind="error"
+          className="sec-banner sec-banner-alert"
+          description={<>Falha ao executar auditoria: {error}</>}
+          icon={<AlertTriangle size={16} aria-hidden="true" />}
+        />
       ) : null}
 
       {/* ---------------- Veredito Determinístico ---------------- */}
