@@ -157,8 +157,22 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   Inventário completo, decisões do que ficou fora (itens de `<li>`, notas de painel de 360px,
   skeleton de tabela, card diagnóstico de ventoinhas) e a regra para código novo em
   `docs/evolution/ui-states.md`. Testes: 9 casos novos em `StatePanel.test.tsx`, suíte 443 → 452.
-- [ ] **P1-5 · Acessibilidade e teclado.**
+- [x] **P1-5 · Acessibilidade e teclado.** (2a29c68, 1ba1208, a0224df, e95888c, d9f9055, f5e6675)
   Foco visível, `Esc` em modais, ordem de tab, `aria-label` em ícones, contraste nos dois temas.
+  Fechado em 2026-12-05: `src/ui/dialogA11y.ts` concentra as três regras que estavam
+  reimplementadas pela metade — `Esc` fecha (respeitando o estado ocupado), o foco entra no
+  diálogo e volta ao gatilho, e `Tab` circula dentro do modal — adotado em 13 diálogos (IA do
+  disco e dos serviços, cotas, histórico de cotas, confirmação de processo, shell, limpeza de
+  disco, desinstalação, DiskFlow, explorador). Popover ancorado usa `trapFocus: false`, porque
+  não é modal. Foco visível: a regra global passou a cobrir também link, `[role="button"]`,
+  `[tabindex]` e `summary`; dos 22 `outline: none` auditados em 14 CSS, 9 ganharam indicador
+  próprio e `src/styles/focusVisible.test.ts` impede `outline: none` sem `:focus-visible` no
+  mesmo arquivo. Contraste: `--neu-text-muted` e `--neu-text-caption` estavam em 3,40/2,35
+  (claro) e 3,63/2,28 (escuro) sobre as superfícies, abaixo de 4,5:1; os novos valores medem
+  no DOM 5,83/4,93 (claro) e 6,05/5,11 (escuro) e `src/ui/themeContrast.test.ts` lê
+  `theme-tokens.css` para travar a regra. Limite conhecido: o hook aplica foco no mount, então
+  trocar de etapa dentro de um modal deixa o foco no `body` até o primeiro `Tab` (o trap o
+  devolve ao primeiro focável). QA headless nos dois temas: `clipped: []` e 0 overflow nas 6 abas.
 
 ## P2 — performance e produto
 
