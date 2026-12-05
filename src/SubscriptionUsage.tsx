@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { DragEventHandler } from "react";
 import { ModuleIcon } from "./Identity";
 import { ProviderIcon } from "./ProviderIcon";
@@ -43,6 +43,7 @@ import type {
 } from "./subscriptionHelpers";
 import { usePlatformCopy } from "./platform";
 import { StatePanel } from "./ui/StatePanel";
+import { useDialogA11y, type DialogA11yOptions } from "./ui/dialogA11y";
 // Re-exporta os helpers puros para compatibilidade com importadores
 // existentes (testes e módulos que ainda referenciam este arquivo).
 export {
@@ -518,6 +519,16 @@ function QuotaLoading() {
   );
 }
 
+/**
+ * Monta o hook só enquanto o diálogo existe: chamado direto na tela, o foco
+ * inicial dispararia no primeiro render, com o modal fechado. O wrapper entra
+ * na árvore junto com o `role="dialog"` e sai junto com ele.
+ */
+function DialogKeyboard({ target, ...options }: { target: RefObject<HTMLElement | null> } & DialogA11yOptions) {
+  useDialogA11y(target, options);
+  return null;
+}
+
 export function SubscriptionUsage() {
   const pc = usePlatformCopy();
   const [report, setReport] = useState<SubscriptionUsageReport | null>(() => {
@@ -548,6 +559,8 @@ export function SubscriptionUsage() {
   // O componente é lazy e desmonta ao trocar de aba: o loop de polling abaixo
   // (até ~12 s) não deve continuar invocando o backend nem setar estado morto.
   const disposedRef = useRef(false);
+  const keyModalDialogRef = useRef<HTMLDivElement | null>(null);
+  const keyModalCloseRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => () => { disposedRef.current = true; }, []);
 
   const load = useCallback(async (forceRefresh: boolean) => {
@@ -888,7 +901,19 @@ export function SubscriptionUsage() {
 
       {/* Modal / Dialog para configuração de chaves externas sem quebrar o layout da tela */}
       {keyModalOpen && (
-        <div className="quota-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-quota-key-title">
+        <div
+          ref={keyModalDialogRef}
+          className="quota-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="modal-quota-key-title"
+        >
+          <DialogKeyboard
+            target={keyModalDialogRef}
+            onClose={() => setKeyModalOpen(false)}
+            busy={settingsBusy}
+            initialFocus={keyModalCloseRef}
+          />
           <div className="quota-modal-card">
             <header className="quota-modal-header">
               <div>
@@ -896,10 +921,11 @@ export function SubscriptionUsage() {
                 <h3 id="modal-quota-key-title">{keyModalTarget === "openrouter" ? "Configurar OpenRouter" : "Configurar OpenCode Go"}</h3>
               </div>
               <button
+                ref={keyModalCloseRef}
                 type="button"
                 className="quota-modal-close"
                 onClick={() => setKeyModalOpen(false)}
-                aria-label="Fechar modal"
+                aria-label="Fechar configuração de chave"
               >
                 ✕
               </button>

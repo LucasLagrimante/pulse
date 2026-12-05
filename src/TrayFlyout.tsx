@@ -52,10 +52,11 @@ import {
 } from "./appShared";
 import { MiniUsageBar, MiniCapacityBar, SparklineChart } from "./Charts";
 import { type HardwareTelemetrySnapshot, DEFAULT_TRAY_METRICS, type TelemetryPreferences, DEFAULT_TELEMETRY_PREFERENCES, isDefaultTraySelection, sanitizeTelemetryPreferences, formatTelemetryNumber, telemetryMetricColor, MAX_TRAY_METRICS, buildUnifiedMetrics } from "./telemetry";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
 import { type ResourceKind, ResourceProcessPanel } from "./ResourceProcessPanel";
 import { ShellBrightnessPanel, ShellNetworkPanel } from "./ShellSystemPanels";
 import { type NavigationItem } from "./appShared";
+import { useDialogA11y, type DialogA11yOptions } from "./ui/dialogA11y";
 
 const PeripheralBattery = lazy(() => import("./PeripheralBattery").then(module => ({ default: module.PeripheralBattery })));
 const ShellClockPopup = lazy(() => import("./ShellClockPopup").then(module => ({ default: module.ShellClockPopup })));
@@ -71,6 +72,15 @@ export function MixerSpeakerIcon({ muted }: { muted: boolean }) {
       )}
     </svg>
   );
+}
+
+/**
+ * Monta o hook só enquanto a confirmação existe; fora dela o foco inicial
+ * dispararia no render do flyout, com o diálogo fechado.
+ */
+function DialogKeyboard({ target, ...options }: { target: RefObject<HTMLElement | null> } & DialogA11yOptions) {
+  useDialogA11y(target, options);
+  return null;
 }
 
 export function TrayFlyout({
@@ -170,6 +180,8 @@ export function TrayFlyout({
   const [resourceRefreshToken, setResourceRefreshToken] = useState(0);
   const [peripheralSnapshot, setPeripheralSnapshot] = useState<PeripheralBatterySnapshot | null>(null);
   const flyoutContainerRef = useRef<HTMLElement | null>(null);
+  const processConfirmRef = useRef<HTMLDivElement | null>(null);
+  const processCancelRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     if (isForeground !== true || flyoutMode === "full") return;
@@ -1969,7 +1981,22 @@ export function TrayFlyout({
           </footer>
         )}
         {processToClose && (
-          <div className="process-confirmation" role="dialog" aria-modal="true" aria-label="Confirmar encerramento do processo">
+          <div
+            ref={processConfirmRef}
+            className="process-confirmation"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Confirmar encerramento do processo"
+          >
+            <DialogKeyboard
+              target={processConfirmRef}
+              onClose={() => {
+                setProcessError("");
+                setProcessToClose(null);
+              }}
+              busy={terminatingId != null}
+              initialFocus={processCancelRef}
+            />
             <p>Fechar <strong>{processToClose.displayName || processToClose.name}</strong>?</p>
             <small>
               {isWslHostProcess(processToClose)
@@ -1981,7 +2008,7 @@ export function TrayFlyout({
               <button type="button" onClick={() => void confirmTerminateProcess()} disabled={terminatingId != null}>
                 {terminatingId != null ? "FECHANDO…" : "FECHAR AGORA"}
               </button>
-              <button type="button" onClick={() => setProcessToClose(null)} disabled={terminatingId != null}>CANCELAR</button>
+              <button ref={processCancelRef} type="button" onClick={() => setProcessToClose(null)} disabled={terminatingId != null}>CANCELAR</button>
             </div>
           </div>
         )}
