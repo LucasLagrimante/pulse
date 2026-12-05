@@ -698,7 +698,7 @@ export function DiskAnalyzer({
             <button
               type="button"
               className="tree-action-btn"
-              title="Abrir no Explorador de Arquivos"
+              title={currentPlatformCopy().fileManager}
               onClick={e => {
                 e.stopPropagation();
                 void handleOpenFile(file.path, true);

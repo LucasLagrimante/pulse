@@ -1,3 +1,5 @@
+import { currentPlatformCopy } from "./platform";
+
 export type PerformanceGroup = "cpu" | "ram" | "gpu" | "network" | "storage" | "sensors";
 export type PerformanceCardGroup = "cpu" | "ram" | "gpu" | "network" | "storage";
 
@@ -351,11 +353,12 @@ export function buildUnifiedMetrics(input: UnifiedCatalogInput): TelemetryMetric
     typeof input.diskUsedGb === "number" && typeof input.diskTotalGb === "number"
       ? `${Math.round(input.diskUsedGb)} / ${Math.round(input.diskTotalGb)} GB`
       : null;
+  const diskFallback = currentPlatformCopy().systemDisk;
   add({
     id: "storage.system_disk",
     group: "storage",
-    label: `Ocupação ${input.systemDiskLabel ?? "Disco C:"}`,
-    shortLabel: (input.systemDiskLabel ?? "DISCO C:").toUpperCase(),
+    label: `Ocupação ${input.systemDiskLabel ?? diskFallback}`,
+    shortLabel: (input.systemDiskLabel ?? diskFallback).toUpperCase(),
     value: typeof input.diskPercent === "number" && Number.isFinite(input.diskPercent) ? input.diskPercent : null,
     unit: "%",
     kind: "percent",

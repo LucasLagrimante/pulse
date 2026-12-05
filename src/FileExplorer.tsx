@@ -14,6 +14,7 @@ import { ExplorerTabs } from "./explorer/ExplorerTabs";
 import { ExplorerToolbar } from "./explorer/ExplorerToolbar";
 import { formatErrorMessage, isPathPinned, pathsEqual } from "./explorer/model";
 import type { ContextMenuState, ExplorerEntry, QuickAccessData, StatusBanner } from "./explorer/types";
+import { usePlatformCopy } from "./platform";
 import { useExplorerActions } from "./explorer/useExplorerActions";
 import { useExplorerDialogs } from "./explorer/useExplorerDialogs";
 import { useExplorerTabs } from "./explorer/useExplorerTabs";
@@ -24,6 +25,7 @@ export * from "./explorer/model";
 export * from "./explorer/types";
 
 export function FileExplorer() {
+  const pc = usePlatformCopy();
   const pathInputRef = useRef<HTMLInputElement | null>(null);
 
   const [quickAccess, setQuickAccess] = useState<QuickAccessData | null>(null);
@@ -221,7 +223,7 @@ export function FileExplorer() {
   );
 
   return (
-    <section className="fe-root" aria-label="Explorador de Arquivos">
+    <section className="fe-root" aria-label={pc.fileManagerTitle}>
       <ExplorerTabs
         tabs={tabs}
         activeTabId={activeTabId}

@@ -171,6 +171,17 @@ export type PlatformCopy = {
   cleanupSystemGroupHint: string;
   serviceUnknownSource: string;
   uninstallRegistryStage: string;
+  /** Nome do gerenciador de arquivos do SO (título de janela e aria-label). */
+  fileManagerTitle: string;
+  /** Título do módulo de arquivos. */
+  filesTitle: string;
+  uninstallIntro: string;
+  securityIntro: string;
+  activityNetworkHint: string;
+  fanSensorHint: string;
+  clockSettingsLabel: string;
+  /** O SO tem painel nativo de data e hora que o Pulse sabe abrir (só Windows). */
+  canOpenSystemDateTime: boolean;
 };
 
 export function platformCopy(os: PlatformOs): PlatformCopy {
@@ -226,6 +237,14 @@ export function platformCopy(os: PlatformOs): PlatformCopy {
         cleanupSystemGroupHint: "Recriados pelo sistema e pelos aplicativos",
         serviceUnknownSource: "o sistema",
         uninstallRegistryStage: "Entradas",
+        fileManagerTitle: "Gerenciador de arquivos",
+        filesTitle: "Gerenciador de arquivos local",
+        uninstallIntro: "Remoção pelo gerenciador de pacotes, com varredura conservadora do registro do sistema e das pastas que sobraram.",
+        securityIntro: "Verifica serviços de acesso remoto, sessões do sistema, conexões TCP e agentes em execução — diferenciando acesso local de externo.",
+        activityNetworkHint: "Apps com mais conexões ativas. O Linux exibe bytes por app só com permissão de leitura em /proc.",
+        fanSensorHint: "Sensores RPM dependem do driver hwmon do kernel; notebooks raramente os expõem.",
+        clockSettingsLabel: "Configurações de data e hora do sistema",
+        canOpenSystemDateTime: false,
       };
     case "macos":
       return {
@@ -278,6 +297,14 @@ export function platformCopy(os: PlatformOs): PlatformCopy {
         cleanupSystemGroupHint: "Recriados pelo sistema e pelos aplicativos",
         serviceUnknownSource: "o macOS",
         uninstallRegistryStage: "Entradas",
+        fileManagerTitle: "Finder",
+        filesTitle: "Arquivos no Finder",
+        uninstallIntro: "Remoção pelo bundle do aplicativo, com varredura conservadora das pastas que sobraram.",
+        securityIntro: "Verifica serviços de acesso remoto, sessões do sistema, conexões TCP e agentes em execução — diferenciando acesso local de externo.",
+        activityNetworkHint: "Apps com mais conexões ativas. O macOS exibe bytes por app só com permissão administrativa.",
+        fanSensorHint: "Sensores RPM dependem de ferramentas de terceiros; o sistema não os expõe.",
+        clockSettingsLabel: "Ajustar data e hora do sistema",
+        canOpenSystemDateTime: false,
       };
     default:
       return {
@@ -330,6 +357,14 @@ export function platformCopy(os: PlatformOs): PlatformCopy {
         cleanupSystemGroupHint: "Recriados pelo Windows e pelos aplicativos",
         serviceUnknownSource: "o Windows",
         uninstallRegistryStage: "Registro",
+        fileManagerTitle: "Explorador de Arquivos",
+        filesTitle: "Explorador de arquivos local",
+        uninstallIntro: "Desinstalador padrão do fabricante, com varredura conservadora do registro e das pastas que sobraram.",
+        securityIntro: "Verifica configuração e porta real do RDP, sessões do sistema, conexões TCP e agentes em execução — diferenciando WSLg de acesso externo.",
+        activityNetworkHint: "Apps com mais conexões ativas. O Windows não expõe bytes por app sem elevação.",
+        fanSensorHint: "O Windows não expõe sensores RPM da placa-mãe nativamente em user-mode.",
+        clockSettingsLabel: "Configurações de data e hora do Windows",
+        canOpenSystemDateTime: true,
       };
   }
 }
