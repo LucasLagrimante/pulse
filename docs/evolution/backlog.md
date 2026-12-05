@@ -129,9 +129,20 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   caminho) e `compact_stream_snapshot` (orçamento de nós mantendo os maiores filhos, agregado sem
   perder bytes e item de pendência carregando os totais já medidos). Suíte Rust 508 → 515 testes,
   gate `rust-check fmt clippy test` verde.
-- [ ] **P1-3 · Payload IPC.**
+- [x] **P1-3 · Payload IPC.** (6428dcc, b5615ec)
   Medir bytes de `get_system_overview` / `get_performance_details` / `start_disk_scan` e cortar
   campos não usados pelo frontend; memoizar seletores caros.
+  Fechado em 2026-12-04 com medição real na máquina: `get_system_overview` devolvia **53.920
+  bytes** para 25 processos (85% em ícones base64: 45.658 bytes), `get_performance_details`
+  **367 bytes** (nada a cortar) e a reconciliação do disco reenviava a árvore inteira do cache
+  (1.596.835 bytes numa árvore sintética de 7.381 nós; teto de 32 MB pelo limite do arquivo).
+  Cortes: (1) `get_cached_disk_scan` aceita `includeTree` e o frontend só pede a árvore quando ela
+  não está em memória — a reconciliação pós-varredura caiu para **92 bytes** de metadados;
+  (2) `get_system_overview` aceita `topProcesses` e o flyout do tray, que faz polling a cada 2 s e
+  exibe cinco linhas, passou de 53.920 para **11.253 bytes** (-79%). O cache do backend continua
+  com o ranking completo e o recorte é só na cópia devolvida ao chamador. Testes: 2 em Rust
+  (recorte da visão e metadados sem árvore) e 2 em Vitest (reconciliação com e sem árvore em
+  memória). Suíte 515 → 517 Rust e 439 → 441 Vitest.
 - [ ] **P1-4 · Estados de UI.**
   Inventariar as telas: loading (skeleton), vazio, erro, indisponível (com motivo), permissão
   negada. Padronizar cabeçalho, tabela e empty state com os componentes existentes.
@@ -156,6 +167,14 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
 
+- **2026-12-04 · P1-3: 85% do payload do overview são ícones.** `get_system_overview` devolve
+  53.920 bytes para 25 processos, dos quais 45.658 são data URIs PNG dos ícones (1.826 bytes por
+  processo, 32x32). Nenhum campo sobra para cortar: `path` alimenta o tooltip da tabela e os
+  demais são lidos por alguma tela. O corte barato já foi feito (recorte por chamador). O próximo
+  passo, se valer um ciclo próprio, é um canal de ícones por caminho cacheado no WebView: o
+  overview ficaria perto de 8 KB por ciclo e os ícones só trafegariam quando um executável novo
+  entrar no ranking. Exige hidratação assíncrona em ActivityProcessTable, TrayFlyout e
+  ResourceProcessPanel, por isso não entrou junto.
 - **2026-12-04 · P1-2: "módulo sem teste" não é "lógica sem teste".** Os cinco módulos da fila já
   tinham testes de comportamento; faltava cobrir as funções puras que decidem classificação e
   compactação — limite de 0–100 de cota, fronteira de segmento de caminho, orçamento de nós do
