@@ -8,7 +8,6 @@ import App, {
   ProcessList,
   ScanFoldersBar,
   ToastNotification,
-  TrayFlyout,
   formatByteRate,
   formatCapacity,
   formatFileDate,
@@ -19,6 +18,7 @@ import App, {
 } from "./App";
 import { DiskAnalyzer, extractTopFiles, formatElapsedSince, getFileExtension } from "./DiskAnalyzer";
 import { DiskCleanup } from "./DiskCleanup";
+import { TrayFlyout } from "./TrayFlyout";
 import { resetDiskCleanupStateForTests } from "./diskCleanupStore";
 import { resetDiskAnalyzerStateForTests } from "./diskScanStore";
 

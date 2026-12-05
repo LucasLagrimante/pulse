@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { TrayFlyout } from "./App";
+import { TrayFlyout } from "./TrayFlyout";
 import {
   PeripheralBattery,
   type PeripheralBatteryDevice,

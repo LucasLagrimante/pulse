@@ -15,6 +15,7 @@ export const NetworkSecurity = lazy(() => import("./NetworkSecurity").then(modul
 export const SecurityHub = lazy(() => import("./SecurityHub").then(module => ({ default: module.SecurityHub })));
 export const BetaHub = lazy(() => import("./BetaHub").then(module => ({ default: module.BetaHub })));
 export const LauncherWindow = lazy(() => import("./LauncherWindow").then(module => ({ default: module.LauncherWindow })));
+export const TrayFlyout = lazy(() => import("./TrayFlyout").then(module => ({ default: module.TrayFlyout })));
 export const ShellTopBar = lazy(() => import("./ShellTopBar").then(module => ({ default: module.ShellTopBar })));
 export const ShellDock = lazy(() => import("./ShellDock").then(module => ({ default: module.ShellDock })));
 export const AssistantHub = lazy(() => import("./assistant/AssistantHub").then(module => ({ default: module.AssistantHub })));

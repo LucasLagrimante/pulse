@@ -19,7 +19,7 @@ import {
   type TelemetryPreferences,
 } from "./telemetry";
 import { currentPlatformCopy, usePlatformCopy } from "./platform";
-import { FileExplorer, SubscriptionUsage, ServicesHub, UninstallHub, NetworkSecurity, SecurityHub, BetaHub, LauncherWindow, ShellTopBar, ShellDock, AssistantHub, AssistantOverlay } from "./lazyModules";
+import { FileExplorer, SubscriptionUsage, ServicesHub, UninstallHub, NetworkSecurity, SecurityHub, BetaHub, LauncherWindow, TrayFlyout, ShellTopBar, ShellDock, AssistantHub, AssistantOverlay } from "./lazyModules";
 import { OverviewView } from "./views/OverviewView";
 import { ActivityView } from "./views/ActivityView";
 import { PerformanceView } from "./views/PerformanceView";
@@ -68,14 +68,15 @@ import {
   CrashBoundary,
   type ToastStatus,
 } from "./appComponents";
-import { TrayFlyout } from "./TrayFlyout";
 import { LinuxSplash } from "./LinuxSplash";
 import { useNeumorphicTheme, useWindowForeground } from "./appHooks";
 
 // Superfície pública preservada: testes e módulos importam do "./App".
+// `TrayFlyout` saiu daqui: um `export {…} from` estático coloca o módulo (39 KB
+// minificados) no chunk de entrada de todas as janelas. Ele é lazy em
+// `lazyModules` e os testes importam direto de "./TrayFlyout".
 export * from "./appShared";
 export * from "./appComponents";
-export { TrayFlyout } from "./TrayFlyout";
 export { useNeumorphicTheme } from "./appHooks";
 
 function MainApp({
@@ -1406,7 +1407,13 @@ function App() {
   }
 
   if (windowLabel === "tray-flyout") {
-    return <TrayFlyout isForeground={isWindowForeground} onOpenMain={handleOpenMain} />;
+    // Lazy: o painel da bandeja é a janela mais sensível a tempo de abertura e
+    // era o maior módulo do chunk de entrada. O chunk local carrega em <10 ms.
+    return (
+      <Suspense fallback={null}>
+        <TrayFlyout isForeground={isWindowForeground} onOpenMain={handleOpenMain} />
+      </Suspense>
+    );
   }
 
   if (windowLabel === "assistant-overlay") {
