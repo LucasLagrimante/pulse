@@ -188,8 +188,10 @@ fn store_cached_scan_in_memory(cache: &CachedDiskScan) {
     CACHE_LOADED.store(true, Ordering::Release);
 }
 
-#[tauri::command]
-pub fn get_cached_disk_scan() -> Option<CachedDiskScan> {
+/// Último resultado persistido, com a árvore completa. Uso interno (assistente
+/// de IA e pré-carregamento); a UI recebe a visão recortada do comando
+/// `get_cached_disk_scan`.
+pub fn cached_disk_scan_snapshot() -> Option<CachedDiskScan> {
     if CACHE_LOADED.load(Ordering::Acquire) {
         return PERSISTED_CACHE.lock().ok().and_then(|guard| guard.clone());
     }
@@ -199,6 +201,42 @@ pub fn get_cached_disk_scan() -> Option<CachedDiskScan> {
     }
     CACHE_LOADED.store(true, Ordering::Release);
     loaded
+}
+
+/// Visão do cache entregue ao frontend. A árvore só acompanha quando
+/// `includeTree` é verdadeiro: depois de uma varredura ela já está em memória
+/// no WebView e reenviá-la custava até 32 MB de JSON por reconciliação.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedDiskScanView {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result: Option<DiskItemNode>,
+    pub completed_at_unix_ms: i64,
+    pub duration_ms: u64,
+    pub is_partial: bool,
+    pub items_scanned: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stop_reason: Option<String>,
+    pub tree_version: u32,
+}
+
+impl CachedDiskScan {
+    fn view(&self, include_tree: bool) -> CachedDiskScanView {
+        CachedDiskScanView {
+            result: include_tree.then(|| self.result.clone()),
+            completed_at_unix_ms: self.completed_at_unix_ms,
+            duration_ms: self.duration_ms,
+            is_partial: self.is_partial,
+            items_scanned: self.items_scanned,
+            stop_reason: self.stop_reason.clone(),
+            tree_version: self.tree_version,
+        }
+    }
+}
+
+#[tauri::command]
+pub fn get_cached_disk_scan(include_tree: Option<bool>) -> Option<CachedDiskScanView> {
+    cached_disk_scan_snapshot().map(|cache| cache.view(include_tree.unwrap_or(true)))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1120,7 +1158,7 @@ fn prune_tree_recursive(node: &mut DiskItemNode, budget: usize) -> usize {
 /// `start_disk_scan` (botão "Escanear"). O cache é permanente e exibido com
 /// seu horário até ser substituído por uma nova varredura do usuário.
 pub fn init(_app: tauri::AppHandle) {
-    let _ = get_cached_disk_scan();
+    let _ = cached_disk_scan_snapshot();
 }
 
 #[tauri::command]
@@ -1416,6 +1454,34 @@ pub fn open_disk_item(path: String, reveal: bool) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A visão entregue ao frontend não pode carregar a árvore quando ela já
+    /// está em memória no WebView: era o maior payload do app.
+    #[test]
+    fn visao_do_cache_omite_a_arvore_quando_nao_pedida() {
+        let cache = CachedDiskScan {
+            result: build_synthetic_tree(1, 2, 3),
+            completed_at_unix_ms: 42,
+            duration_ms: 7,
+            is_partial: true,
+            items_scanned: 9,
+            stop_reason: Some("cancelled".to_owned()),
+            tree_version: CACHE_VERSION,
+        };
+        let full = serde_json::to_value(cache.view(true)).unwrap();
+        assert!(
+            full.get("result").is_some(),
+            "a árvore deve vir quando pedida"
+        );
+        let meta = serde_json::to_value(cache.view(false)).unwrap();
+        assert!(
+            meta.get("result").is_none(),
+            "metadados não podem levar a árvore"
+        );
+        assert_eq!(meta["completedAtUnixMs"], 42);
+        assert_eq!(meta["itemsScanned"], 9);
+        assert_eq!(meta["treeVersion"], CACHE_VERSION);
+    }
 
     /// Snapshot parcial precisa caber no orçamento de nós sem perder volume:
     /// os filhos maiores ficam, o resto vira um item agregado e a soma dos

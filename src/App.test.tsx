@@ -265,7 +265,7 @@ describe("Formatters and Components", () => {
 
         // Caminho crítico limpo: overview dispara na abertura, térmica não.
         await act(async () => {});
-        expect(invoke).toHaveBeenCalledWith("get_system_overview");
+        expect(invoke).toHaveBeenCalledWith("get_system_overview", { topProcesses: 5 });
         expect(invoke).not.toHaveBeenCalledWith("get_performance_details");
 
         const thermalCalls = () =>
@@ -426,7 +426,7 @@ describe("Formatters and Components", () => {
 
       rerender(<TrayFlyout isForeground onOpenMain={vi.fn()} />);
       await waitFor(() => {
-        expect(invoke).toHaveBeenCalledWith("get_system_overview");
+        expect(invoke).toHaveBeenCalledWith("get_system_overview", { topProcesses: 5 });
       });
       expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 5000);
       const pollingTimer =
@@ -2766,6 +2766,10 @@ describe("Pulse application shell", () => {
     // Confirma que os processos principais aparecem legíveis
     expect(screen.getByText("Visual Studio Code")).toBeInTheDocument();
     expect(screen.getByText("Google Chrome")).toBeInTheDocument();
+
+    // O flyout exibe cinco linhas e pede o recorte: não paga ícones de
+    // processos que a janela nem renderiza.
+    expect(invoke).toHaveBeenCalledWith("get_system_overview", { topProcesses: 5 });
 
     // Confirma que o card de cota do OpenRouter exibe SALDO e o valor em dólares
     expect(screen.getByText("SALDO")).toBeInTheDocument();

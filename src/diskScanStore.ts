@@ -36,7 +36,8 @@ export type DiskScanState = {
 };
 
 export type CachedDiskScan = {
-  result: DiskItemNode;
+  /** Presente só quando a árvore foi pedida junto com os metadados. */
+  result?: DiskItemNode;
   completedAtUnixMs: number;
   durationMs: number;
   isPartial?: boolean;
@@ -80,6 +81,9 @@ const createInitialState = (): DiskAnalyzerSharedState => ({
 let state = createInitialState();
 let userInitiatedScan = false;
 let userSelectedPath = false;
+// Árvore final já está em memória no WebView: a reconciliação não precisa
+// pedir o resultado persistido de novo (até 32 MB de JSON por ciclo).
+let hasFinalTreeInMemory = false;
 let bootstrapPromise: Promise<void> | null = null;
 let progressListenerPromise: Promise<void> | null = null;
 let removeProgressListener: (() => void) | null = null;
@@ -120,11 +124,13 @@ export function setDiskAnalyzerError(error: string | null) {
 }
 
 export function applyDiskScanResult(result: DiskItemNode) {
+  hasFinalTreeInMemory = true;
   patch({ scanResult: result });
 }
 
 export function beginUserDiskScan(path: string) {
   userInitiatedScan = true;
+  hasFinalTreeInMemory = false;
   patch({
     isScanning: true,
     error: null,
@@ -148,6 +154,7 @@ function isTerminalProgress(progress: DiskScanProgress): boolean {
 function applyPartialSnapshot(result: DiskItemNode) {
   // Atualização de fundo não deve substituir a última árvore visível; o
   // resultado final chega pela reconciliação e é aplicado de uma vez.
+  hasFinalTreeInMemory = false;
   if (!userInitiatedScan && state.scanResult) return;
   patch({ scanResult: result });
 }
@@ -226,15 +233,21 @@ export async function reconcileDiskAnalyzer(): Promise<void> {
       return;
     }
 
-    const cache = await invoke<CachedDiskScan | null>("get_cached_disk_scan");
+    const cache = await invoke<CachedDiskScan | null>("get_cached_disk_scan", {
+      includeTree: !hasFinalTreeInMemory,
+    });
     // O cache é permanente: um retorno nulo (ex.: arquivo removido) nunca
     // apaga a última análise já exibida; só uma nova varredura a substitui.
     const next: Partial<DiskAnalyzerSharedState> = {
       isScanning: false,
     };
-    if (cache?.result) {
+    if (cache) {
       next.cachedScan = cache;
-      next.scanResult = scanState?.result ?? cache.result;
+      if (cache.result) {
+        next.scanResult = scanState?.result ?? cache.result;
+      } else if (!state.scanResult && scanState?.result) {
+        next.scanResult = scanState.result;
+      }
     } else if (scanState?.result) {
       next.scanResult = scanState.result;
     }
@@ -267,6 +280,7 @@ export function resetDiskAnalyzerStateForTests() {
   progressListenerPromise = null;
   userInitiatedScan = false;
   userSelectedPath = false;
+  hasFinalTreeInMemory = false;
   state = createInitialState();
   for (const listener of listeners) listener();
 }
