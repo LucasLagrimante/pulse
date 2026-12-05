@@ -1,8 +1,13 @@
 /** Desempenho: view extraída do shell (P0-1), sem estado próprio — recebe tudo por props. */
-import { PerformanceModule } from "../PerformanceModule";
+import { lazy, Suspense } from "react";
 import { diskCapacityColor, diskHealthTagClass, formatByteRate, formatCapacity, getDiskCapacityHealth, metric } from "../appShared";
 import type { Performance, PerformanceDevices, SystemOverview, ThermalSensor } from "../appShared";
 import type { HardwareTelemetrySnapshot, PerformanceGroup, TelemetryMetric, TelemetryPreferences } from "../telemetry";
+
+/** O painel de Desempenho (1.414 linhas) só carrega na aba — era 7% do chunk de entrada. */
+const PerformanceModule = lazy(() =>
+  import("../PerformanceModule").then(module => ({ default: module.PerformanceModule })),
+);
 
 export type PerformanceViewProps = {
   activeArea: string;
@@ -33,6 +38,7 @@ export function PerformanceView({ activeArea, cpuChartLoading, cpuHistory, cpuSe
   return (
     <>
         {activeArea === "Desempenho" && (
+          <Suspense fallback={null}>
           <PerformanceModule
             overview={overview ?? null}
             performance={performance ?? null}
@@ -62,6 +68,7 @@ export function PerformanceView({ activeArea, cpuChartLoading, cpuHistory, cpuSe
             getDiskCapacityHealth={getDiskCapacityHealth}
             diskHealthTagClass={diskHealthTagClass}
           />
+          </Suspense>
         )}
     </>
   );
