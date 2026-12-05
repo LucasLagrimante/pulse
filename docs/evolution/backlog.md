@@ -181,8 +181,16 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   `docs/evolution/metrics.jsonl`. Só medir com nenhuma instância aberta e sem elevação.
 - [ ] **P2-2 · Tempo até primeiro paint.**
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
-- [ ] **P2-3 · Bundle do frontend.**
+- [x] **P2-3 · Bundle do frontend.** (d4628ea, 16ccb7c)
   `du -sk dist` + análise de chunks; cortar imports pesados e código morto.
+  **Medido (sourcemap do entry, bytes atribuídos por módulo):** react-dom 203 kB
+  (45,1%, inevitável num único entry), `TrayFlyout` 39,3 kB (8,7%),
+  `PerformanceModule` 31,4 kB (7,0%), `App` 21,8 kB. Os dois primeiros só
+  deveriam carregar nas janelas/abas que os usam.
+  **Feito:** `TrayFlyout` lazy (era `export {…} from` estático no App, que é
+  import) e `PerformanceModule` lazy dentro da PerformanceView. Entry
+  454,4 → 348,9 kB (gzip 135,2 → 105,8 kB, −23,2%); CSS do entry
+  243,6 → 222,4 kB. Nenhum arquivo órfão em `src` (96 arquivos conferidos).
 - [ ] **P2-4 · Densidade e despoluição visual.**
   Uma tela por rodada: remover ruído, agrupar ações, hierarquia tipográfica, alinhamento à grade.
 - [ ] **P2-5 · Paridade de plataforma.**
@@ -191,6 +199,24 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-12-05 · P2-3: `export { X } from "./X"` estático é import — mata qualquer lazy.**
+  O `TrayFlyout` já era candidato a chunk próprio, mas o `App.tsx` o reexportava para os
+  testes; a reexportação é um import estático e mantinha os 39,3 kB no entry de **todas** as
+  janelas. Para tirar um módulo do chunk de entrada é preciso remover a reexportação e apontar
+  os consumidores (inclusive `.test.tsx`) para o módulo.
+- **2026-12-05 · P2-3: atribua bytes por módulo decodificando o sourcemap, não pelo tamanho da
+  fonte.** `vite build --sourcemap` + decodificar `mappings` (VLQ) dá os bytes minificados de
+  cada arquivo; `sourcesContent` só mede a fonte e erra o alvo (react-dom: 625 kB de fonte →
+  203 kB gerados). O vite **não** emite sourcemap de CSS: o CSS do entry (222 kB) só se mede
+  por arquivo importado.
+- **2026-12-05 · P2-3: chunk lazy custa um round-trip local, não uma pintura.** O entry caiu
+  105 kB e o flyout ganhou um chunk próprio; em WebView2 sobre arquivo local o `lazy` resolve
+  sem rede e o `<Suspense fallback={null}>` não chega a pintar. Em janelas compactas mantenha
+  `fallback={null}`: um spinner maior que o painel pisca mais que o atraso.
+- **2026-12-05 · P2-1 exige o app fechado e sem elevação.** Com uma instância aberta (mesmo em
+  repouso) não há baseline válido, e o ciclo não pode fechar/abrir o app do Lucas: o item fica
+  para uma sessão manual ou uma rodada em que ele já esteja encerrado.
 
 - **2026-12-05 · P1-4: padronizar estado de UI sem resetar CSS é o único caminho barato.**
   Vinte classes `*-empty` espalhadas por treze módulos não pediam um redesign: pediam um
