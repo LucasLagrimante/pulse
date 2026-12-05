@@ -13,6 +13,7 @@ import {
   type QuotaPaceEstimate,
   type RecentHistoryPace,
 } from "./quotaPace";
+import { StatePanel } from "./ui/StatePanel";
 
 export const QUOTA_HISTORY_DAYS = 30;
 export const RECENT_PACE_HISTORY_DAYS = 4;
@@ -632,7 +633,15 @@ export function QuotaHistoryChart({
   }, [values]);
 
   if (failure) {
-    return <p className="quota-history-empty" role="status">{failure}</p>;
+    return (
+      <StatePanel
+        kind="error"
+        role="status"
+        className="quota-history-empty"
+        description={failure}
+        icon={null}
+      />
+    );
   }
   if (points == null) {
     return (
@@ -661,9 +670,12 @@ export function QuotaHistoryChart({
             formatValue={formatValue}
           />
         )}
-        <p className="quota-history-empty" role="status">
-          Sem histórico ainda no ciclo atual. Cada atualização de cotas registra um ponto — volte após as próximas leituras.
-        </p>
+        <StatePanel
+          kind="empty"
+          className="quota-history-empty"
+          description="Sem histórico ainda no ciclo atual. Cada atualização de cotas registra um ponto — volte após as próximas leituras."
+          icon={null}
+        />
       </div>
     );
   }

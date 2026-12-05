@@ -50,17 +50,23 @@ export type StatePanelProps = {
   /** Classe de layout do módulo que hospeda o painel. */
   className?: string;
   live?: "polite" | "assertive" | "off";
+  /**
+   * Exceção: preserva o contrato de anúncio de um chamador que já expunha o
+   * estado como `status` (ex.: falha de leitura de histórico tratada como aviso
+   * dentro do card, não como alerta global). Sem isso o `kind` decide.
+   */
+  role?: "status" | "alert";
 };
 
 export function StatePanel(props: StatePanelProps) {
-  const { kind, title, description, detail, icon, actions, className, live } = props;
+  const { kind, title, description, detail, icon, actions, className, live, role: roleProp } = props;
   const glyph = icon === undefined ? ICONE_PADRAO[kind] : icon;
 
   return (
     <div
       className={juntarClasses("state-panel", className)}
       data-state={kind}
-      role={ROLE[kind]}
+      role={roleProp ?? ROLE[kind]}
       aria-busy={kind === "loading" ? true : undefined}
       aria-live={live}
     >

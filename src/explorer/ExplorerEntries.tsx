@@ -49,7 +49,8 @@ export function ExplorerEntries(props: Props) {
               <StatePanel
                 kind="error"
                 className="fe-empty-state"
-                title={activeTab.error}
+                title="Não foi possível ler a pasta"
+                description={activeTab.error}
                 actions={
                   <div className="fe-action-buttons">
                     <button type="button" className="fe-pill-btn" onClick={onReload}>

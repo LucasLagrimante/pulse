@@ -60,6 +60,13 @@ describe("StatePanel", () => {
     expect(container.querySelector(".state-panel-icon")).toHaveAttribute("aria-hidden", "true");
   });
 
+  it("permite preservar o anúncio do chamador quando a falha é aviso local", () => {
+    render(<StatePanel kind="error" role="status" description="Histórico indisponível." />);
+
+    expect(screen.getByRole("status")).toHaveTextContent("Histórico indisponível.");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("omite partes ausentes sem deixar nó vazio", () => {
     const { container } = render(<StatePanel kind="empty" />);
     expect(container.querySelector(".state-panel-title")).toBeNull();

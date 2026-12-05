@@ -700,7 +700,7 @@ export function UninstallHub() {
           </div>
 
           {loadState === "loading" && !snapshot ? (
-            <StatePanel kind="loading" className="dt-empty" title={pc.uninstallReading} />
+            <StatePanel kind="loading" className="dt-empty" description={pc.uninstallReading} />
           ) : apps.length === 0 ? (
             <StatePanel
               kind="empty"
