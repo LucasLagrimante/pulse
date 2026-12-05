@@ -179,8 +179,20 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 - [ ] **P2-1 · Baseline de memória/CPU do app.**
   Medir WorkingSet e CPU em repouso (30 s) e com cada módulo aberto; registrar em
   `docs/evolution/metrics.jsonl`. Só medir com nenhuma instância aberta e sem elevação.
-- [ ] **P2-2 · Tempo até primeiro paint.**
+- [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
+  Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
+  (`performance.mark` + `window.__pulseBoot`) e `scripts/boot-benchmark.mjs` lê essa linha do
+  tempo no browser headless. Medido em `dist` + IPC mockado (1440x900): shell monta em 66 ms,
+  `boot_complete` em 1.313 ms, **26 → 23 invokes** e a última tarefa de boot cai de **1.065 ms
+  para 593 ms** (−44%). Os cinco `setTimeout` fixos (150/300/550/800/950 ms) viraram uma fila em
+  série, uma tarefa por janela ociosa (`requestIdleCallback` com teto de 120 ms), e a largada
+  deixou de pedir GPU, dispositivos e térmica — payloads nativos que só a aba Desempenho consome
+  e que ela carrega ao abrir (a telemetria expandida entrou no ramo da aba). `get_debug_mode`
+  saiu de um IPC por navegação para uma leitura no arranque. `boot_complete` não muda porque é
+  dominado pelo piso de splash de 1.200 ms (decisão de produto, não de performance). Detalhe e
+  tabela antes/depois em `docs/evolution/boot-timeline.md`.
+
 - [x] **P2-3 · Bundle do frontend.** (d4628ea, 16ccb7c)
   `du -sk dist` + análise de chunks; cortar imports pesados e código morto.
   **Medido (sourcemap do entry, bytes atribuídos por módulo):** react-dom 203 kB
@@ -199,6 +211,23 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-12-05 · P2-2: o teto do `requestIdleCallback` é o ritmo da fila, não uma folga.**
+  Com `{ timeout: 400 }` cada tarefa de boot caía exatamente 400 ms depois da anterior no Chrome
+  headless — a página nunca reporta idle, então o timeout vira piso. Com 120 ms o mesmo ciclo
+  fechou em 120 ms por tarefa e a cauda do arranque caiu de 1.065 para 593 ms. Em janela visível o
+  callback resolve no primeiro idle (antes que o teto), mas o teto precisa ser curto para não ser
+  ele a definir a duração.
+- **2026-12-05 · P2-2: `boot_complete` é dominado pelo piso de splash, não pelas cargas.**
+  A coleta inicial resolve em ~5 ms e o front espera `INITIAL_BOOT_MINIMUM_MS` (1.200 ms) de
+  propósito antes de pedir `boot_complete`; medir "tempo de boot" por esse número e concluir que a
+  largada está lenta engana. O que dá para cortar é o que roda em volta do piso — IPC duplicado,
+  payload nativo de aba fechada —, e foi isso que a fatia cortou (26 → 23 invokes).
+- **2026-12-05 · P2-2: o poll de 5 s busca a aba Desempenho mesmo com ela fechada.** Com a janela
+  em primeiro plano, o intervalo pede overview, dispositivos e térmica a cada 5 s; dispositivos e
+  térmica só alimentam a aba Desempenho. Candidato a item próprio: condicionar o trio ao
+  `activeArea` (o overview continua de pé, é o que o shell usa). Não entrou no P2-2 porque muda
+  semântica de poll e merece teste próprio.
 
 - **2026-12-05 · P2-3: `export { X } from "./X"` estático é import — mata qualquer lazy.**
   O `TrayFlyout` já era candidato a chunk próprio, mas o `App.tsx` o reexportava para os
