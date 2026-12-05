@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { CachedDiskScan } from "./diskScanStore";
 import { ProviderIcon } from "./ProviderIcon";
+import { useDialogA11y } from "./ui/dialogA11y";
 
 export type DiskItemSummary = {
   path: string;
@@ -83,12 +84,24 @@ export type AiDiskAdvisorModalProps = {
   initialProvider?: SupportedAiProvider;
 };
 
-export function AiDiskAdvisorModal({
+/**
+ * Só monta o diálogo quando aberto: assim o foco volta ao gatilho ao fechar e
+ * nenhum listener global fica ativo com o modal fechado.
+ */
+export function AiDiskAdvisorModal(props: AiDiskAdvisorModalProps) {
+  if (!props.isOpen) return null;
+  return <AiDiskAdvisorDialog {...props} />;
+}
+
+function AiDiskAdvisorDialog({
   isOpen,
   onClose,
   cachedScan,
   initialProvider = "antigravity",
 }: AiDiskAdvisorModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
+
   const [selectedProvider, setSelectedProvider] =
     useState<SupportedAiProvider>(initialProvider);
   const [preview, setPreview] = useState<AiDiskAnalysisPreview | null>(null);
@@ -106,6 +119,13 @@ export function AiDiskAdvisorModal({
   );
 
   const [planStatus, setPlanStatus] = useState<AiCleanupPlanStatus | null>(null);
+
+  // Esc/foco/Tab do contrato comum; "ocupado" = abrindo o terminal.
+  useDialogA11y(dialogRef, {
+    onClose,
+    busy: launching,
+    initialFocus: closeBtnRef,
+  });
 
   // A IA grava o plano no próprio ritmo: checa ao abrir e periodicamente
   useEffect(() => {
@@ -176,8 +196,6 @@ export function AiDiskAdvisorModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, cachedScan, selectedProvider, isEditingPrompt]);
 
-  if (!isOpen) return null;
-
   const handleProviderSelect = (providerId: SupportedAiProvider) => {
     setSelectedProvider(providerId);
     setIsEditingPrompt(false);
@@ -242,6 +260,7 @@ export function AiDiskAdvisorModal({
   return (
     <div
       className="modal-backdrop disk-ai-modal-backdrop"
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="disk-ai-modal-title"
@@ -267,6 +286,7 @@ export function AiDiskAdvisorModal({
           </div>
           <button
             type="button"
+            ref={closeBtnRef}
             className="disk-ai-close-btn"
             onClick={onClose}
             aria-label="Fechar diálogo"

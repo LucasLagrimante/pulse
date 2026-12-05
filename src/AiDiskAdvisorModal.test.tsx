@@ -287,4 +287,38 @@ describe("AiDiskAdvisorModal", () => {
       expect(invoke).toHaveBeenCalledWith("open_disk_item", { path: plan.path, reveal: true }),
     );
   });
+
+  it("foca o botão fechar e fecha com Esc", async () => {
+    const onClose = vi.fn();
+    vi.mocked(invoke).mockResolvedValue(mockPreview as never);
+
+    render(<AiDiskAdvisorModal isOpen={true} onClose={onClose} cachedScan={mockCachedScan} />);
+
+    // Foco inicial vai para o fechar, não para o primeiro provedor.
+    expect(screen.getByLabelText("Fechar diálogo")).toHaveFocus();
+
+    // Espera a prévia assentar para o Esc não competir com o carregamento.
+    await waitFor(() => expect(screen.getByText("ABRIR NO TERMINAL")).toBeInTheDocument());
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignora Esc enquanto o terminal está abrindo", async () => {
+    const onClose = vi.fn();
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_ai_disk_analysis_preview") return Promise.resolve(mockPreview) as never;
+      // Terminal "abrindo": a promessa nunca resolve, então launching fica true.
+      if (command === "launch_ai_disk_terminal") return new Promise(() => {}) as never;
+      return Promise.resolve() as never;
+    });
+
+    render(<AiDiskAdvisorModal isOpen={true} onClose={onClose} cachedScan={mockCachedScan} />);
+
+    fireEvent.click(await screen.findByText("ABRIR NO TERMINAL"));
+    expect(await screen.findByText("ABRINDO TERMINAL...")).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
 });
