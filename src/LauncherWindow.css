@@ -76,6 +76,7 @@
 }
 
 .launcher-search-bar:focus-within {
+  border-color: color-mix(in srgb, var(--neu-accent) 45%, transparent);
   box-shadow: var(--neu-shadow-inset), var(--neu-accent-glow);
 }
 
@@ -114,6 +115,8 @@
   caret-color: var(--neu-accent);
 }
 
+/* O input ocupa a barra inteira: um outline aqui desenharia um retângulo dentro
+   da cápsula. O indicador de foco é a barra `.launcher-search-bar:focus-within`. */
 .launcher-input:focus-visible {
   outline: none;
 }

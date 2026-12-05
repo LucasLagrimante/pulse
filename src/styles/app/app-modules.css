@@ -218,9 +218,10 @@
   font-size: 0.82rem;
 }
 
-.add-folder-input:focus {
+.add-folder-input:focus-visible {
   outline: none;
-  border-color: var(--neu-line-strong);
+  border-color: var(--neu-accent);
+  box-shadow: var(--neu-shadow-focus);
 }
 
 .add-folder-btn {

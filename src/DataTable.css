@@ -178,6 +178,8 @@
   color: var(--neu-text-muted);
 }
 
+/* O input é transparente dentro de `.dt-search`: o anel de foco é o
+   `box-shadow` da cápsula (`:focus-within` acima), não o outline do campo. */
 .dt-search input:focus-visible {
   outline: none;
 }

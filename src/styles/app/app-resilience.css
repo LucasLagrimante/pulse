@@ -620,9 +620,10 @@
   box-sizing: border-box;
 }
 
-.disk-ai-prompt-input:focus {
+.disk-ai-prompt-input:focus-visible {
   outline: none;
   border-color: var(--neu-accent-hover);
+  box-shadow: var(--neu-shadow-focus);
 }
 
 .disk-ai-prompt-preview {
