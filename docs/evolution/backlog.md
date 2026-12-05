@@ -143,9 +143,20 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   com o ranking completo e o recorte é só na cópia devolvida ao chamador. Testes: 2 em Rust
   (recorte da visão e metadados sem árvore) e 2 em Vitest (reconciliação com e sem árvore em
   memória). Suíte 515 → 517 Rust e 439 → 441 Vitest.
-- [ ] **P1-4 · Estados de UI.**
+- [x] **P1-4 · Estados de UI.** (3a054a1, 79cde09, 9ebfe64, 2780284, bc65697)
   Inventariar as telas: loading (skeleton), vazio, erro, indisponível (com motivo), permissão
   negada. Padronizar cabeçalho, tabela e empty state com os componentes existentes.
+  Fechado em 2026-12-05: `src/ui/StatePanel.tsx` é o painel único (loading/empty/unavailable/error/
+  denied, role por estado, `aria-busy` no loading, `detail` para motivo técnico) e
+  `SkeletonText`/`SkeletonRows` o shimmer compartilhado. Adoção em **32 chamadas, 13 arquivos**
+  (Serviços, Inicialização, Processos, Explorador, Disco, Desinstalar, Rede, Segurança, Cotas,
+  Histórico de cotas, Periféricos, Desempenho, Debug); antes eram ~20 classes `*-empty` com três
+  contratos de anúncio diferentes. O layout continua do chamador: a classe do módulo vai em
+  `className` e as regras de `.state-panel` vivem em `:where()` (especificidade zero), então
+  nenhuma tela perdeu cascata — a padronização é de semântica e estrutura, não reset visual.
+  Inventário completo, decisões do que ficou fora (itens de `<li>`, notas de painel de 360px,
+  skeleton de tabela, card diagnóstico de ventoinhas) e a regra para código novo em
+  `docs/evolution/ui-states.md`. Testes: 9 casos novos em `StatePanel.test.tsx`, suíte 443 → 452.
 - [ ] **P1-5 · Acessibilidade e teclado.**
   Foco visível, `Esc` em modais, ordem de tab, `aria-label` em ícones, contraste nos dois temas.
 
@@ -166,6 +177,19 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 ## Descobertas
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-12-05 · P1-4: padronizar estado de UI sem resetar CSS é o único caminho barato.**
+  Vinte classes `*-empty` espalhadas por treze módulos não pediam um redesign: pediam um
+  componente com o mesmo contrato semântico (role por estado) e a mesma cascata. A solução foi
+  deixar o layout no chamador (`className` com a classe do módulo) e escrever as regras do painel
+  em `:where()`, especificidade zero — assim nenhuma tela perdeu `display`, `gap` ou tipografia e
+  a rodada fechou sem screenshot de regressão. O `role` é parte do contrato, não detalhe: onde o
+  texto já era anunciado como aviso local, `role="status"` é passado explícito em vez de herdar
+  `alert` do `kind`.
+- **2026-12-05 · P1-4: nem todo "vazio" é estado de painel.** Item de `<li>` ("nenhum resíduo
+  detectado"), nota de uma linha em painel de 360px e card diagnóstico com passo a passo continuam
+  no markup do módulo: transformá-los em painel muda densidade e quebra a lista. A fronteira útil é
+  "o bloco substitui a tela/tabela?" — só aí vale o componente.
 
 - **2026-12-04 · P1-3: 85% do payload do overview são ícones.** `get_system_overview` devolve
   53.920 bytes para 25 processos, dos quais 45.658 são data URIs PNG dos ícones (1.826 bytes por
