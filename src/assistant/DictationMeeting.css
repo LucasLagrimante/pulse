@@ -105,6 +105,35 @@
   font-size: 12.5px;
 }
 
+.dm-paste-warn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dm-paste-warn p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.dm-paste-warn strong {
+  color: var(--neu-text-title);
+}
+
+.dm-paste-warn .dm-actions {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.dm-cmd {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  font-size: 12px;
+  user-select: all;
+}
+
 .dm-error {
   margin: 0;
   padding: 10px 12px;

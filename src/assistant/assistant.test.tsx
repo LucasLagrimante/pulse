@@ -7,6 +7,7 @@ import { DEFAULT_BETA_FEATURES } from "../betaFeatures";
 import { setPlatformForTests } from "../platform";
 import { AssistantHub, hotkeyIsUsable, recommendedVoicePack } from "./AssistantHub";
 import { AssistantFab } from "./AssistantFab";
+import { DictationPanel } from "./DictationPanel";
 import { AssistantOverlay, liveTail, overlayShowsCard, smoothLevel } from "./AssistantOverlay";
 import {
   CONTEXT_LIMIT,
@@ -418,6 +419,39 @@ describe("AssistantHub", () => {
         }),
       ),
     );
+  });
+});
+
+describe("DictationPanel", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const mockPaste = (support: unknown) =>
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "dictation_paste_support") return Promise.resolve(support);
+      if (cmd === "dictation_get_state") return Promise.resolve({ phase: "idle", lastText: "" });
+      if (cmd === "dictation_list_history") return Promise.resolve([]);
+      return Promise.resolve({ models: [] });
+    });
+
+  it("mostra aviso fixo com o comando quando falta ferramenta de colagem", async () => {
+    mockPaste({
+      autoPaste: false,
+      clipboard: true,
+      missing: ["xdotool"],
+      installCommand: "sudo apt install xdotool",
+      session: "x11",
+    });
+    render(<DictationPanel status={baseStatus()} onSaveConfig={async () => {}} />);
+    expect(await screen.findByText("Colagem automática desativada.")).toBeInTheDocument();
+    expect(screen.getByText("sudo apt install xdotool")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copiar comando" })).toBeInTheDocument();
+  });
+
+  it("não mostra aviso quando a colagem automática funciona", async () => {
+    mockPaste({ autoPaste: true, clipboard: true, missing: [], installCommand: null, session: "x11" });
+    render(<DictationPanel status={baseStatus()} onSaveConfig={async () => {}} />);
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("dictation_paste_support"));
+    expect(screen.queryByText("Colagem automática desativada.")).not.toBeInTheDocument();
   });
 });
 

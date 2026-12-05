@@ -869,6 +869,13 @@ pub fn dictation_get_state() -> dictation::DictationState {
 }
 
 #[tauri::command]
+pub async fn dictation_paste_support() -> Result<dictation::PasteSupport, String> {
+    tauri::async_runtime::spawn_blocking(dictation::paste_support)
+        .await
+        .map_err(|e| format!("Falha ao verificar a colagem automática: {e}"))
+}
+
+#[tauri::command]
 pub async fn dictation_toggle(app: AppHandle) -> Result<dictation::DictationState, String> {
     tauri::async_runtime::spawn_blocking(move || dictation::toggle(&app))
         .await

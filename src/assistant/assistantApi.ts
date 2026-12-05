@@ -76,6 +76,15 @@ export type DictationState = {
   postProcessed: boolean;
 };
 
+/** O que a colagem automática do ditado precisa nesta máquina. */
+export type DictationPasteSupport = {
+  autoPaste: boolean;
+  clipboard: boolean;
+  missing: string[];
+  installCommand: string | null;
+  session: "x11" | "wayland" | "windows" | "other";
+};
+
 export type DictationEntry = {
   id: number;
   createdAtMs: number;
@@ -658,6 +667,7 @@ export const assistantApi = {
   testVoice: () => invoke<void>("assistant_test_voice"),
   // Ditado (Speech-to-Text)
   dictationState: () => invoke<DictationState>("dictation_get_state"),
+  dictationPasteSupport: () => invoke<DictationPasteSupport>("dictation_paste_support"),
   dictationToggle: () => invoke<DictationState>("dictation_toggle"),
   dictationCancel: () => invoke<void>("dictation_cancel"),
   dictationHistory: (limit = 50) => invoke<DictationEntry[]>("dictation_list_history", { limit }),

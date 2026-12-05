@@ -253,6 +253,12 @@ export function AssistantOverlay() {
   const [expanded, setExpanded] = useState(false);
   const { os } = usePlatform();
 
+  // No Linux a janela é transparente e a curva vem do CSS (não há recorte do
+  // DWM): marca o SO no <html> para o AssistantOverlay.css arredondar.
+  useEffect(() => {
+    document.documentElement.dataset.os = os;
+  }, [os]);
+
   useEffect(() => {
     let disposed = false;
     let unlisten: (() => void) | undefined;

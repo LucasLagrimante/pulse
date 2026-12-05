@@ -147,7 +147,15 @@ fn ensure_window(app: &AppHandle) -> Option<WebviewWindow> {
             .decorations(false)
             .always_on_top(true)
             .skip_taskbar(true)
-            .resizable(false)
+            // No GTK, `resizable(false)` prende a janela no tamanho natural do
+            // WebKit (200x200) e ignora `set_size`: a pílula de 42 px virava um
+            // quadro de 200 px que passava da base da tela. Sem decoração, o
+            // usuário não tem borda para redimensionar (mesmo caso da Dock).
+            .resizable(cfg!(target_os = "linux"))
+            // Linux: sem recorte de janela (DWM/SetWindowRgn); com compositor
+            // a janela transparente deixa o CSS fazer a curva, como na Dock.
+            // No Windows continua opaca (WebView2 ignora alpha, AGENTS.md 4.5).
+            .transparent(cfg!(target_os = "linux"))
             .visible(false)
             .focused(false)
             .shadow(false),
@@ -417,6 +425,22 @@ mod linux {
         });
     }
 
+    /// Tamanho e posição (físicos) na mesma iteração do GTK: com `set_size` e
+    /// `set_position` separados a janela crescia para a direita (ancorada na
+    /// esquerda) e só depois recentralizava, cortando a ponta do conteúdo.
+    pub fn move_resize(w: &WebviewWindow, x: i32, y: i32, pw: i32, ph: i32) {
+        let window = w.clone();
+        let _ = w.run_on_main_thread(move || {
+            let Ok(gtk_window) = window.gtk_window() else {
+                return;
+            };
+            // GTK trabalha em pixels lógicos (escala inteira do GDK).
+            let scale = gtk_window.scale_factor().max(1);
+            gtk_window.resize((pw / scale).max(1), (ph / scale).max(1));
+            gtk_window.move_(x / scale, y / scale);
+        });
+    }
+
     /// Área útil (física) e escala do monitor sob o cursor (ou o principal).
     pub fn target_work_area(
         w: &WebviewWindow,
@@ -450,8 +474,66 @@ mod linux {
         (x, (bottom - size.1 - margin.1).max(area_pos.1))
     }
 
+    /// Retângulo (esquerda, topo, direita, base) da Dock do Pulse, se visível.
+    pub fn dock_rect(w: &WebviewWindow) -> Option<(i32, i32, i32, i32)> {
+        let dock = w
+            .app_handle()
+            .get_webview_window(crate::custom_dock::linux_dock::LABEL)?;
+        if !dock.is_visible().unwrap_or(false) {
+            return None;
+        }
+        let pos = dock.outer_position().ok()?;
+        let size = dock.outer_size().ok()?;
+        (size.width > 0 && size.height > 0).then_some((
+            pos.x,
+            pos.y,
+            pos.x + size.width as i32,
+            pos.y + size.height as i32,
+        ))
+    }
+
+    /// Sobe o overlay para cima da Dock quando os dois se cruzam (pura, para
+    /// teste): as duas ficam "sempre por cima" e a Dock escondia a pílula.
+    pub fn above_dock(
+        (x, y): (i32, i32),
+        size: (i32, i32),
+        dock: Option<(i32, i32, i32, i32)>,
+        gap: i32,
+        min_y: i32,
+    ) -> (i32, i32) {
+        let Some((left, top, right, bottom)) = dock else {
+            return (x, y);
+        };
+        let overlaps = x < right && x + size.0 > left && y < bottom && y + size.1 > top;
+        if overlaps {
+            (x, (top - size.1 - gap).max(min_y))
+        } else {
+            (x, y)
+        }
+    }
+
     #[cfg(test)]
     mod tests {
+        #[test]
+        fn sobe_acima_da_dock_so_quando_cruza() {
+            // Caso real: 3440x1440, área útil y 32..1430, Dock 627x122 em 1406,1318.
+            let dock = Some((1406, 1318, 2033, 1440));
+            assert_eq!(
+                super::above_dock((1584, 1348), (272, 42), dock, 32, 32),
+                (1584, 1244)
+            );
+            // Fora da faixa horizontal da Dock: não mexe.
+            assert_eq!(
+                super::above_dock((2500, 1348), (400, 66), dock, 32, 32),
+                (2500, 1348)
+            );
+            // Sem Dock: não mexe.
+            assert_eq!(
+                super::above_dock((1584, 1348), (272, 42), None, 32, 32),
+                (1584, 1348)
+            );
+        }
+
         #[test]
         fn places_in_bottom_right_and_center_of_work_area() {
             // Monitor 1920x1080 com painel de 44 px embaixo.
@@ -602,6 +684,7 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
             margin,
             current_anchor() == Anchor::BottomCenter,
         );
+        let (x, y) = linux::above_dock((x, y), (pw, ph), linux::dock_rect(&w), margin.0, pos.y);
         let rect = (x, y, pw, ph);
         let visible = w.is_visible().unwrap_or(false);
         let mut last = linux::LAST_RECT.lock().unwrap_or_else(|e| e.into_inner());
@@ -610,8 +693,7 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
         }
         *last = Some(rect);
         drop(last);
-        let _ = w.set_size(tauri::PhysicalSize::new(pw as u32, ph as u32));
-        let _ = w.set_position(tauri::PhysicalPosition::new(x, y));
+        linux::move_resize(&w, x, y, pw, ph);
         if !visible {
             // `show` (sem `set_focus`): com accept_focus=false o gerenciador
             // de janelas não tira o foco da janela ativa.
@@ -632,8 +714,7 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
                     if current != Some((x, y, pw, ph)) {
                         break;
                     }
-                    let _ = late.set_size(tauri::PhysicalSize::new(pw as u32, ph as u32));
-                    let _ = late.set_position(tauri::PhysicalPosition::new(x, y));
+                    linux::move_resize(&late, x, y, pw, ph);
                 }
             });
         }
