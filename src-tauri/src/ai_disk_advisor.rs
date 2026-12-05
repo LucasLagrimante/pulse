@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
-use crate::disk_analyzer::{get_cached_disk_scan, DiskItemNode};
+use crate::disk_analyzer::{cached_disk_scan_snapshot, DiskItemNode};
 
 #[cfg(windows)]
 pub(crate) const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
@@ -878,7 +878,7 @@ fn prepare_analysis(
     probe: WslProbe,
 ) -> Result<(AiDiskAnalysisPreview, CliInvocation), String> {
     let cli_cmd = cli_binary(&provider)?;
-    let cache = get_cached_disk_scan().ok_or_else(|| {
+    let cache = cached_disk_scan_snapshot().ok_or_else(|| {
         "Nenhuma análise de disco em cache foi encontrada. Realize uma varredura primeiro."
             .to_string()
     })?;
@@ -1082,7 +1082,7 @@ pub(crate) fn cleanup_plan_status_at(path: &Path) -> AiCleanupPlanStatus {
 /// Plano da unidade em cache. O caminho é sempre derivado aqui, nunca recebido
 /// da UI, para o comando de abrir não virar um "abra qualquer arquivo".
 fn cached_cleanup_plan_path() -> Option<PathBuf> {
-    let cache = get_cached_disk_scan()?;
+    let cache = cached_disk_scan_snapshot()?;
     let filename = format!(
         "pulse-disk-cleanup-plan-{}.md",
         drive_file_suffix(&cache.result.path)
