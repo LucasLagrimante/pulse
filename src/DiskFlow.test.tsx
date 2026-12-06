@@ -86,6 +86,23 @@ describe("DiskFlow", () => {
     });
   });
 
+  it("diz que o disco não foi escaneado uma vez, sem repetir o rótulo em cada origem", async () => {
+    render(<DiskFlow />);
+
+    expect(await screen.findByText("Disco não escaneado")).toBeInTheDocument();
+    expect(screen.queryAllByText(/^Não escaneado$/)).toHaveLength(0);
+
+    // O estado continua no nome acessível de cada origem (o texto visível é que sai).
+    expect(
+      await screen.findByRole("button", { name: "Apps e dados — disco não escaneado" }),
+    ).toBeInTheDocument();
+
+    // A instrução que só repetia o botão virou tooltip.
+    expect(screen.getByRole("button", { name: "Escanear disco" }).getAttribute("title")).toContain(
+      "pastas, jogos e mídia",
+    );
+  });
+
   it("renders Sankey flow nodes, opens target drill-down and completes confirmed cleanup", async () => {
     render(<DiskFlow />);
 

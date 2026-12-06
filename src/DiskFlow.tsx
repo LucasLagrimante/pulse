@@ -791,7 +791,9 @@ export function DiskFlow({
               ? `Varrendo… ${(analyzer.progress?.itemsScanned ?? 0).toLocaleString("pt-BR")} itens`
               : cleanupLoading && !analysis
                 ? "Analisando categorias…"
-                : formatRelativeScanTime(lastScanTimestamp)}
+                : graph.hasDiskScan
+                  ? formatRelativeScanTime(lastScanTimestamp)
+                  : "Disco não escaneado"}
           </span>
         </div>
       </header>
@@ -812,6 +814,7 @@ export function DiskFlow({
         <div className="disk-flow-rail is-sources" role="group" aria-label="Origem do uso de disco">
           {graph.sources.map(source => {
             const active = hoveredSourceId === source.id;
+            const unmeasured = source.bytes <= 0 && !graph.hasDiskScan;
             const dimmed =
               (hoveredSourceId !== null && !active) ||
               (hoveredTargetId !== null &&
@@ -822,6 +825,7 @@ export function DiskFlow({
               <button
                 type="button"
                 key={source.id}
+                aria-label={unmeasured ? `${source.label} — disco não escaneado` : undefined}
                 className={`disk-flow-node is-source ${active ? "is-active" : ""} ${dimmed ? "is-dimmed" : ""}`}
                 onMouseEnter={() => setHoveredSourceId(source.id)}
                 onMouseLeave={() => setHoveredSourceId(null)}
@@ -831,13 +835,7 @@ export function DiskFlow({
               >
                 <span className="disk-flow-node-copy">
                   <strong>{source.label}</strong>
-                  <small>
-                    {source.bytes > 0
-                      ? formatFlowBytes(source.bytes)
-                      : graph.hasDiskScan
-                        ? "0 B"
-                        : "Não escaneado"}
-                  </small>
+                  {!unmeasured && <small>{formatFlowBytes(source.bytes)}</small>}
                 </span>
                 <span
                   className="disk-flow-bar is-source-bar"
@@ -903,13 +901,6 @@ export function DiskFlow({
         </div>
       </div>
 
-      {!graph.hasDiskScan && !analyzer.isScanning && (
-        <p className="disk-flow-hint">
-          O fluxo mostra agora as categorias de limpeza detectadas. Clique em{" "}
-          <strong>Escanear disco</strong> para mapear também suas pastas, jogos e mídia.
-        </p>
-      )}
-
       <footer className="disk-flow-footer">
         <div className="disk-flow-footer-left">
           <span className="disk-flow-reclaim-pill">
@@ -935,6 +926,7 @@ export function DiskFlow({
             <button
               type="button"
               className="disk-flow-pill-btn is-primary"
+              title="Varre o disco e mapeia pastas, jogos e mídia além das categorias de limpeza"
               onClick={() => void handleStartScan()}
             >
               Escanear disco
