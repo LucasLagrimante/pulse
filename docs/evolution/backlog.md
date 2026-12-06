@@ -179,6 +179,10 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 - [ ] **P2-1 · Baseline de memória/CPU do app.**
   Medir WorkingSet e CPU em repouso (30 s) e com cada módulo aberto; registrar em
   `docs/evolution/metrics.jsonl`. Só medir com nenhuma instância aberta e sem elevação.
+  **Bloqueio no ciclo (2026-12-05):** a medição exige o app rodando com cada módulo aberto, e a
+  configuração beta atual tem `customDock` + `dockHideNativeTaskbar` — abrir o app a partir da
+  sessão do cron substitui a barra de tarefas do Windows. Fica para sessão manual (ou para quando
+  houver harness que suba a janela sem tocar no Shell).
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
@@ -205,6 +209,9 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   243,6 → 222,4 kB. Nenhum arquivo órfão em `src` (96 arquivos conferidos).
 - [ ] **P2-4 · Densidade e despoluição visual.**
   Uma tela por rodada: remover ruído, agrupar ações, hierarquia tipográfica, alinhamento à grade.
+  **Feitas:** Segurança (2026-12-05 — 1.842 → 1.766 caracteres, 97 → 95 nós de texto, mesmos 23
+  controles). Método, panorama por tela e resíduos conhecidos em `docs/evolution/visual-density.md`;
+  faltam 9 telas, na ordem de densidade medida lá.
 - [x] **P2-5 · Paridade de plataforma.** (39450cf, 4c2d4d7)
   Auditar textos de `platformCopy()` e ações Windows-only (ocultar ou marcar indisponível).
   Fechado em 2026-12-05: auditoria do contrato em `docs/evolution/platform-parity.md` —
@@ -415,3 +422,19 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   só as oito hubs lazy pequenas (Desinstalar, Segurança, Rede, Serviços, Arquivos, Cotas,
   Assistente, Beta), que são `<Suspense>` de uma linha. Próximo alvo natural de LOC: P0-3
   (CSS) e P0-4 (FileExplorer), já que nenhum arquivo TSX passa de 2.000 linhas agora.
+
+- **2026-12-05 · P2-4: densidade se mede no DOM, não no screenshot.** Screenshot mostra que está
+  "cheio", mas não diz o que cortar. `scripts/density-audit.mjs` devolve, por aba, caracteres e nós
+  de texto visíveis, botões, cabeçalhos, badges, classes de hint/meta e os textos repetidos — é o
+  que aponta o rótulo duplicado e o placeholder `(s)` sem julgamento estético. A tela Segurança
+  (maior densidade medida: 1.842 chars, 7 cabeçalhos) rendeu cinco cortes sem perder um controle.
+- **2026-12-05 · P2-4: parte do ruído de texto nasce no Rust.** As frases de
+  `checks[].summary` do módulo Segurança chegam prontas do backend com `(s)`
+  (`1 componente(s) interno(s) do WSLg`), então limpar a copy da tela não limpa a do cartão de
+  verificação. `NetworkSecurity.tsx` tem o mesmo padrão no próprio front (`N porta(s) em escuta`).
+  Candidato a item quando o P2-4 chegar nessas telas: padronizar contagem com plural real nos dois
+  lados, com teste de texto.
+- **2026-12-05 · P2-1: medir memória/CPU não cabe no ciclo com o Pulse Shell ativo.** O item pede
+  WorkingSet e CPU com cada módulo aberto, e isso exige o app rodando. Com `customDock` +
+  `dockHideNativeTaskbar` ligados, subir o app pela sessão do cron substitui a barra de tarefas do
+  Windows — o custo de errar é a sessão do Lucas, não o cron. Medição fica para sessão manual.
