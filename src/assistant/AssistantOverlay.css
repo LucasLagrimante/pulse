@@ -1022,8 +1022,10 @@ html[data-os="linux"] .assistant-card {
   color: var(--neu-text-muted);
 }
 
-.meeting-ov-input:focus {
+.meeting-ov-input:focus-visible {
+  outline: none;
   border-color: var(--neu-accent);
+  box-shadow: var(--neu-shadow-focus);
 }
 
 .meeting-ov-opt {

@@ -45,6 +45,7 @@ import { PulseLoading } from "./Identity";
 import { DiskCleanup } from "./lazyModules";
 import { useIsStandardUser } from "./PrivilegeIndicator";
 import { usePlatformCopy } from "./platform";
+import { useDialogA11y } from "./ui/dialogA11y";
 import "./DiskFlow.css";
 
 type DrillSelection =
@@ -73,6 +74,54 @@ const TONE_CLASS: Record<FlowTone, string> = {
   warning: "tone-warning",
   muted: "tone-muted",
 };
+
+/**
+ * Confirmação de limpeza do fluxo. É um modal (`aria-modal`): o fundo não pode
+ * ser usado enquanto decide, então Tab fica preso e Esc cancela — salvo enquanto
+ * a limpeza corre, quando o diálogo não pode sumir no meio da operação.
+ */
+function DiskFlowConfirmDialog({ categories, selectedCount, selectedBytes, busy, onConfirm, onCancel }: {
+  categories: { id: string; name: string; availableBytes: number }[];
+  selectedCount: number;
+  selectedBytes: number;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  useDialogA11y(ref, { onClose: onCancel, busy, initialFocus: cancelRef });
+  return (
+    <div className="cleanup-dialog-backdrop">
+      <div className="cleanup-dialog panel" role="dialog" aria-modal="true" aria-labelledby="disk-flow-confirm-title" ref={ref}>
+        <span className="eyebrow">CONFIRMAÇÃO OBRIGATÓRIA</span>
+        <h3 id="disk-flow-confirm-title">
+          Liberar até {formatFlowBytes(selectedBytes)}?
+        </h3>
+        <p>
+          Os itens das {selectedCount} categorias selecionadas serão removidos
+          permanentemente. Arquivos em uso ou protegidos pelo sistema serão ignorados.
+        </p>
+        <ul className="cleanup-dialog-list">
+          {categories.map(cat => (
+            <li key={cat.id}>
+              <span>{cat.name}</span>
+              <b>{formatFlowBytes(cat.availableBytes)}</b>
+            </li>
+          ))}
+        </ul>
+        <div>
+          <button type="button" className="btn-primary disk-scan-btn cleanup-clean-btn" onClick={onConfirm}>
+            CONFIRMAR LIMPEZA
+          </button>
+          <button type="button" className="disk-scan-btn cleanup-secondary-btn" onClick={onCancel} ref={cancelRef}>
+            CANCELAR
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function DiskFlow({
   overviewDiskUsedGb,
@@ -679,47 +728,14 @@ export function DiskFlow({
         </footer>
 
         {confirming && (
-          <div className="cleanup-dialog-backdrop">
-            <div
-              className="cleanup-dialog panel"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="disk-flow-confirm-title"
-            >
-              <span className="eyebrow">CONFIRMAÇÃO OBRIGATÓRIA</span>
-              <h3 id="disk-flow-confirm-title">
-                Liberar até {formatFlowBytes(selectedDrillBytes)}?
-              </h3>
-              <p>
-                Os itens das {selectedCategories.size} categorias selecionadas serão removidos
-                permanentemente. Arquivos em uso ou protegidos pelo sistema serão ignorados.
-              </p>
-              <ul className="cleanup-dialog-list">
-                {selectedDrillCategoriesList.map(cat => (
-                  <li key={cat.id}>
-                    <span>{cat.name}</span>
-                    <b>{formatFlowBytes(cat.availableBytes)}</b>
-                  </li>
-                ))}
-              </ul>
-              <div>
-                <button
-                  type="button"
-                  className="btn-primary disk-scan-btn cleanup-clean-btn"
-                  onClick={() => void runClean()}
-                >
-                  CONFIRMAR LIMPEZA
-                </button>
-                <button
-                  type="button"
-                  className="disk-scan-btn cleanup-secondary-btn"
-                  onClick={() => setConfirming(false)}
-                >
-                  CANCELAR
-                </button>
-              </div>
-            </div>
-          </div>
+          <DiskFlowConfirmDialog
+            categories={selectedDrillCategoriesList}
+            selectedCount={selectedCategories.size}
+            selectedBytes={selectedDrillBytes}
+            busy={cleaning}
+            onConfirm={() => void runClean()}
+            onCancel={() => setConfirming(false)}
+          />
         )}
       </section>
     );

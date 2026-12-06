@@ -377,6 +377,9 @@ export function moduleCopyFor(area: string, pc: PlatformCopy): ModuleCopy {
   if (area === "Inicialização e segurança") return { ...base, intro: pc.startupIntro };
   if (area === "Serviços e atualizações") return { ...base, intro: pc.servicesIntro };
   if (area === "Informações") return { ...base, intro: pc.aboutIntro };
+  if (area === "Desinstalar programas") return { ...base, intro: pc.uninstallIntro };
+  if (area === "Segurança") return { ...base, intro: pc.securityIntro };
+  if (area === "Arquivos") return { ...base, title: pc.filesTitle };
   return base;
 }
 

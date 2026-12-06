@@ -8,7 +8,6 @@ import App, {
   ProcessList,
   ScanFoldersBar,
   ToastNotification,
-  TrayFlyout,
   formatByteRate,
   formatCapacity,
   formatFileDate,
@@ -19,6 +18,7 @@ import App, {
 } from "./App";
 import { DiskAnalyzer, extractTopFiles, formatElapsedSince, getFileExtension } from "./DiskAnalyzer";
 import { DiskCleanup } from "./DiskCleanup";
+import { TrayFlyout } from "./TrayFlyout";
 import { resetDiskCleanupStateForTests } from "./diskCleanupStore";
 import { resetDiskAnalyzerStateForTests } from "./diskScanStore";
 
@@ -1671,9 +1671,13 @@ describe("Pulse application shell", () => {
       "aria-current",
       "page",
     );
-    expect(
-      screen.getByRole("heading", { name: "Desempenho — recursos em uso" }),
-    ).toBeInTheDocument();
+    // O painel de Desempenho é lazy (P2-3): espera o chunk resolver antes de medir o DOM.
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: "Desempenho — recursos em uso" }),
+      ).toBeInTheDocument();
+      expect(screen.getByText("NVIDIA GeForce RTX 4070", { selector: ".gpu-name" })).toBeInTheDocument();
+    });
     // O nome também aparece na lista de sensores térmicos; ancora no painel da GPU.
     const gpuName = screen.getByText("NVIDIA GeForce RTX 4070", { selector: ".gpu-name" });
     expect(gpuName).toHaveClass("gpu-name");

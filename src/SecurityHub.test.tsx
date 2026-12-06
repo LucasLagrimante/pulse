@@ -196,4 +196,82 @@ describe("SecurityHub", () => {
     fireEvent.click(screen.getByRole("button", { name: "Revisar serviços" }));
     expect(onNavigate).toHaveBeenCalledWith("Serviços e atualizações");
   });
+
+  it("contagens dos KPIs usam plural real em vez do placeholder \"(s)\"", async () => {
+    const audit = makeWslgOnlyAudit();
+    audit.sessions = [
+      {
+        sessionName: "console",
+        username: "lucas",
+        sessionId: 1,
+        state: "Active",
+        isRemote: false,
+        isActiveRemote: false,
+      },
+      {
+        sessionName: "rdp-tcp#0",
+        username: "lucas",
+        sessionId: 2,
+        state: "Active",
+        isRemote: true,
+        isActiveRemote: false,
+      },
+      {
+        sessionName: "rdp-tcp#1",
+        username: "lucas",
+        sessionId: 3,
+        state: "Disconnected",
+        isRemote: true,
+        isActiveRemote: false,
+      },
+    ];
+    audit.connections = [
+      {
+        protocol: "TCP",
+        direction: "listening_rdp",
+        localAddress: "0.0.0.0",
+        localPort: 3389,
+        remoteAddress: null,
+        remotePort: null,
+        isLoopback: false,
+        isPublicBind: true,
+        pid: 900,
+        processName: "svchost.exe",
+        executablePath: null,
+        reason: "Porta RDP em escuta",
+      },
+      {
+        protocol: "TCP",
+        direction: "listening_remote_port",
+        localAddress: "0.0.0.0",
+        localPort: 5985,
+        remoteAddress: null,
+        remotePort: null,
+        isLoopback: false,
+        isPublicBind: true,
+        pid: 901,
+        processName: "winrm.exe",
+        executablePath: null,
+        reason: "Porta de acesso remoto em escuta",
+      },
+    ];
+
+    mockedInvoke.mockResolvedValueOnce(audit);
+
+    render(<SecurityHub />);
+
+    await waitFor(() => {
+      expect(screen.getByText("de 3 sessões listadas")).toBeInTheDocument();
+    });
+    expect(screen.getByText("2 portas remotas em escuta")).toBeInTheDocument();
+    expect(screen.getByText("1 componente WSLg")).toBeInTheDocument();
+
+    const hints = Array.from(
+      document.querySelectorAll(".sec-metric-hint, .sec-item-meta")
+    );
+    expect(hints.length).toBeGreaterThan(0);
+    for (const el of hints) {
+      expect(el.textContent).not.toMatch(/\((s)\)/);
+    }
+  });
 });

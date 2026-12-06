@@ -17,6 +17,7 @@ import {
   Thermometer,
 } from "lucide-react";
 import { DetailedResourceChart, HardwareGaugeBar, MiniCapacityBar, SparklineChart } from "./Charts";
+import { currentPlatformCopy } from "./platform";
 import {
   DEFAULT_CARD_ORDER,
   MAX_TRAY_METRICS,
@@ -30,6 +31,7 @@ import {
   type TelemetryMetric,
   type TelemetryPreferences,
 } from "./telemetry";
+import { StatePanel } from "./ui/StatePanel";
 import "./PerformanceModule.css";
 
 type CapabilityLike<T> = {
@@ -599,9 +601,12 @@ export function PerformanceModule({
                 );
               })}
               {groupMetrics.length === 0 && (
-                <p className="perf-empty-hint">
-                  Nenhuma métrica adicional foi reportada pelo hardware ou driver para este subsistema.
-                </p>
+                <StatePanel
+                  kind="empty"
+                  className="perf-empty-hint"
+                  description="Nenhuma métrica adicional foi reportada pelo hardware ou driver para este subsistema."
+                  icon={null}
+                />
               )}
             </div>
           </section>
@@ -962,7 +967,7 @@ export function PerformanceModule({
                   <div className="perf-fan-empty-title">
                     <strong>Nenhuma ventoinha detectada no momento</strong>
                     <small>
-                      O Windows não expõe sensores RPM da placa-mãe nativamente em user-mode.
+                      {currentPlatformCopy().fanSensorHint}
                     </small>
                   </div>
                   <span className="perf-fan-mode-badge">100% USER-MODE</span>
@@ -1032,9 +1037,12 @@ export function PerformanceModule({
                 );
               })}
               {filteredSensorList.length === 0 && !showFanDiagnosticCard && (
-                <p className="perf-empty-hint">
-                  Nenhum sensor desta categoria respondeu neste hardware.
-                </p>
+                <StatePanel
+                  kind="empty"
+                  className="perf-empty-hint"
+                  description="Nenhum sensor desta categoria respondeu neste hardware."
+                  icon={null}
+                />
               )}
             </div>
           </section>

@@ -2,6 +2,7 @@
 import { debugCategoryLabel, debugOperationLabel } from "../appShared";
 import type { DebugAuditInfo, DebugEntry, DebugEventGroup } from "../appShared";
 import type { DebugStats } from "./viewTypes";
+import { StatePanel } from "../ui/StatePanel";
 
 export type DebugViewProps = {
   activeArea: string;
@@ -164,10 +165,22 @@ export function DebugView({ activeArea, clearDebugAudit, copyDebugAudit, debugAu
                     </article>
                   );
                 }) : (
-                  <div className="debug-empty">
-                    <strong>{debugLog.length ? "Nenhum evento corresponde aos filtros." : "Nenhum evento registrado nesta execução."}</strong>
-                    <span>{debugEnabled ? "Use o Pulse normalmente e atualize esta trilha para ver as operações instrumentadas." : "Ative a auditoria para registrar as próximas operações."}</span>
-                  </div>
+                <StatePanel
+                  kind="empty"
+                  className="debug-empty"
+                  title={
+                    <strong>
+                      {debugLog.length
+                        ? "Nenhum evento corresponde aos filtros."
+                        : "Nenhum evento registrado nesta execução."}
+                    </strong>
+                  }
+                  description={
+                    debugEnabled
+                      ? "Use o Pulse normalmente e atualize esta trilha para ver as operações instrumentadas."
+                      : "Ative a auditoria para registrar as próximas operações."
+                  }
+                />
                 )}
               </div>
             </section>

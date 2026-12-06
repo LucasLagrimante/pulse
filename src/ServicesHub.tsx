@@ -17,6 +17,7 @@ import {
   subscribeUpgradeJobs,
 } from "./upgradeJobsStore";
 import { currentPlatformCopy, usePlatformCopy } from "./platform";
+import { StatePanel } from "./ui/StatePanel";
 
 export type { UpdateJob } from "./upgradeJobsStore";
 
@@ -667,9 +668,12 @@ export function ServicesHub() {
           </div>
 
           {servicesUnavailable && (
-            <p className="sh-unavailable" role="alert">
-              {services?.unavailableReason}
-            </p>
+            <StatePanel
+              kind="denied"
+              className="sh-unavailable"
+              icon={null}
+              description={services?.unavailableReason}
+            />
           )}
           {servicesError && (
             <p className="sh-error" role="alert">
@@ -721,14 +725,18 @@ export function ServicesHub() {
               {servicesState === "loading" && services == null ? (
                 skeletonRows("serviços")
               ) : services == null ? null : visibleServices.length === 0 ? (
-                <div className="dt-empty" role="status">
-                  <p>Nenhum serviço corresponde aos filtros aplicados.</p>
-                  {query.trim() && (
-                    <button type="button" className="dt-empty-reset" onClick={() => setQuery("")}>
-                      Limpar busca
-                    </button>
-                  )}
-                </div>
+                <StatePanel
+                  kind="empty"
+                  className="dt-empty"
+                  description="Nenhum serviço corresponde aos filtros aplicados."
+                  actions={
+                    query.trim() ? (
+                      <button type="button" className="dt-empty-reset" onClick={() => setQuery("")}>
+                        Limpar busca
+                      </button>
+                    ) : undefined
+                  }
+                />
               ) : (
                 <ul className="dt-list" role="list">
                   {visibleServices.map(service => {
@@ -882,9 +890,12 @@ export function ServicesHub() {
           )}
 
           {updatesUnavailable && (
-            <p className="sh-unavailable" role="alert">
-              {updates?.unavailableReason}
-            </p>
+            <StatePanel
+              kind="error"
+              className="sh-unavailable"
+              icon={null}
+              description={updates?.unavailableReason}
+            />
           )}
           {(updatesError || batchError) && (
             <p className="sh-error" role="alert">
@@ -955,16 +966,22 @@ export function ServicesHub() {
               {updatesState === "loading" && updates == null ? (
                 skeletonRows("atualizações")
               ) : updates == null ? null : updates.updates.length === 0 ? (
-                <div className="dt-empty" role="status">
-                  <p>Nenhuma atualização pendente no momento.</p>
-                </div>
+                <StatePanel
+                  kind="empty"
+                  className="dt-empty"
+                  description="Nenhuma atualização pendente no momento."
+                />
               ) : visibleUpdates.length === 0 ? (
-                <div className="dt-empty" role="status">
-                  <p>Nenhum aplicativo corresponde aos filtros aplicados.</p>
-                  <button type="button" className="dt-empty-reset" onClick={() => setUpdatesQuery("")}>
-                    Limpar busca
-                  </button>
-                </div>
+                <StatePanel
+                  kind="empty"
+                  className="dt-empty"
+                  description="Nenhum aplicativo corresponde aos filtros aplicados."
+                  actions={
+                    <button type="button" className="dt-empty-reset" onClick={() => setUpdatesQuery("")}>
+                      Limpar busca
+                    </button>
+                  }
+                />
               ) : (
                 <ul className="dt-list" role="list">
                   {visibleUpdates.map(update => {

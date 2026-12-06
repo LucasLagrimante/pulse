@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ProcessFallbackIcon } from "./Identity";
+import { usePlatformCopy } from "./platform";
 
 export type ResourceKind = "cpu" | "ram" | "gpu" | "network";
 
@@ -51,7 +52,7 @@ const copy: Record<ResourceKind, { title: string; hint: string; value: (process:
   },
   network: {
     title: "REDE",
-    hint: "Apps com mais conexões ativas. O Windows não expõe bytes por app sem elevação.",
+    hint: "Apps com mais conexões ativas.",
     value: process => formatConnections(process.networkConnections),
   },
 };
@@ -150,7 +151,9 @@ export function ResourceProcessPanel({
     };
   }, [isForeground, load, refreshToken]);
 
+  const pc = usePlatformCopy();
   const info = copy[kind];
+  const hint = kind === "network" ? pc.activityNetworkHint : info.hint;
   const processes = ranking?.processes ?? [];
   const emptyMessage = !ranking
     ? "Carregando aplicativos…"
@@ -170,7 +173,7 @@ export function ResourceProcessPanel({
         <div>
           <span className="flyout-resource-eyebrow">AO VIVO · ATUALIZA A CADA 2 S</span>
           <h3>{info.title}</h3>
-          <p>{info.hint}</p>
+          <p>{hint}</p>
         </div>
         <button
           type="button"

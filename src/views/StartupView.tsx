@@ -3,6 +3,7 @@ import { formatStartupDuration } from "../appComponents";
 import { Search } from "lucide-react";
 
 import type { StartupItem } from "../appShared";
+import { StatePanel } from "../ui/StatePanel";
 import type { PlatformCopy } from "../platform";
 import type { StartupSort, StartupStats } from "./viewTypes";
 
@@ -112,29 +113,35 @@ export function StartupView({ activeArea, filteredStartupItems, handleToggleStar
                 </div>
 
                 {startupLoadError && !startupItemsLoaded ? (
-                  <div className="dt-empty" role="alert">
-                    <p>Não foi possível ler os itens de inicialização: {startupLoadError}</p>
-                    <button type="button" className="dt-empty-reset" onClick={() => void loadStartupItems()}>
-                      Tentar de novo
-                    </button>
-                  </div>
+                  <StatePanel
+                    kind="error"
+                    className="dt-empty"
+                    description={<>Não foi possível ler os itens de inicialização: {startupLoadError}</>}
+                    actions={
+                      <button type="button" className="dt-empty-reset" onClick={() => void loadStartupItems()}>
+                        Tentar de novo
+                      </button>
+                    }
+                  />
                 ) : !startupItemsLoaded ? (
-                  <div className="dt-empty" role="status">
-                    <p>{pc.startupReading}</p>
-                  </div>
+                  <StatePanel kind="loading" className="dt-empty" description={pc.startupReading} />
                 ) : filteredStartupItems.length === 0 ? (
-                  <div className="dt-empty" role="status">
-                    {startupSearch.trim() ? (
-                      <>
-                        <p>Nenhum item corresponde a “{startupSearch.trim()}”.</p>
+                  <StatePanel
+                    kind="empty"
+                    className="dt-empty"
+                    description={
+                      startupSearch.trim()
+                        ? <>Nenhum item corresponde a “{startupSearch.trim()}”.</>
+                        : "Nenhum item de inicialização encontrado."
+                    }
+                    actions={
+                      startupSearch.trim() ? (
                         <button type="button" className="dt-empty-reset" onClick={() => setStartupSearch("")}>
                           Limpar filtro
                         </button>
-                      </>
-                    ) : (
-                      <p>Nenhum item de inicialização encontrado.</p>
-                    )}
-                  </div>
+                      ) : undefined
+                    }
+                  />
                 ) : (
                   <ul className="dt-list" role="list">
                     {filteredStartupItems.map(item => {

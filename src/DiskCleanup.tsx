@@ -12,6 +12,7 @@ import {
 } from "./diskCleanupStore";
 import { useIsStandardUser } from "./PrivilegeIndicator";
 import { usePlatformCopy } from "./platform";
+import { useDialogA11y } from "./ui/dialogA11y";
 
 export type { CleanupCategory, CleanupItem, GuidedInsight };
 
@@ -96,6 +97,41 @@ function GuidedInsightCard({ insight }: { insight: GuidedInsight }) {
         </button>
       </details>
     </article>
+  );
+}
+
+/** Confirmação da limpeza: foco inicial em CANCELAR e Esc cancela, exceto enquanto limpa. */
+function CleanupConfirmDialog({ categories, selectedCount, selectedBytes, busy, onConfirm, onCancel }: {
+  categories: CleanupCategory[];
+  selectedCount: number;
+  selectedBytes: number;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const cancelRef = useRef<HTMLButtonElement | null>(null);
+  useDialogA11y(ref, { onClose: onCancel, busy, initialFocus: cancelRef });
+  return (
+    <div className="cleanup-dialog-backdrop">
+      <div className="cleanup-dialog panel" role="dialog" aria-modal="true" aria-labelledby="cleanup-confirm-title" ref={ref}>
+        <span className="eyebrow">CONFIRMAÇÃO OBRIGATÓRIA</span>
+        <h3 id="cleanup-confirm-title">Liberar até {formatCleanupSize(selectedBytes)}?</h3>
+        <p>Os itens das {selectedCount} categorias marcadas serão removidos permanentemente. Arquivos bloqueados ou protegidos serão ignorados.</p>
+        <ul className="cleanup-dialog-list">
+          {categories.map(category => (
+            <li key={category.id}>
+              <span>{category.name}</span>
+              <b>{formatCleanupSize(category.availableBytes)}</b>
+            </li>
+          ))}
+        </ul>
+        <div>
+          <button type="button" className="btn-primary disk-scan-btn cleanup-clean-btn" onClick={onConfirm}>CONFIRMAR LIMPEZA</button>
+          <button type="button" className="disk-scan-btn cleanup-secondary-btn" onClick={onCancel} ref={cancelRef}>CANCELAR</button>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -295,25 +331,14 @@ export function DiskCleanup() {
       </div>
 
       {confirming && (
-        <div className="cleanup-dialog-backdrop">
-          <div className="cleanup-dialog panel" role="dialog" aria-modal="true" aria-labelledby="cleanup-confirm-title">
-            <span className="eyebrow">CONFIRMAÇÃO OBRIGATÓRIA</span>
-            <h3 id="cleanup-confirm-title">Liberar até {formatCleanupSize(selectedBytes)}?</h3>
-            <p>Os itens das {selected.size} categorias marcadas serão removidos permanentemente. Arquivos bloqueados ou protegidos serão ignorados.</p>
-            <ul className="cleanup-dialog-list">
-              {selectedCategories.map(category => (
-                <li key={category.id}>
-                  <span>{category.name}</span>
-                  <b>{formatCleanupSize(category.availableBytes)}</b>
-                </li>
-              ))}
-            </ul>
-            <div>
-              <button type="button" className="btn-primary disk-scan-btn cleanup-clean-btn" onClick={() => void clean()}>CONFIRMAR LIMPEZA</button>
-              <button type="button" className="disk-scan-btn cleanup-secondary-btn" onClick={() => setConfirming(false)}>CANCELAR</button>
-            </div>
-          </div>
-        </div>
+        <CleanupConfirmDialog
+          categories={selectedCategories}
+          selectedCount={selected.size}
+          selectedBytes={selectedBytes}
+          busy={cleaning}
+          onConfirm={() => void clean()}
+          onCancel={() => setConfirming(false)}
+        />
       )}
     </section>
   );

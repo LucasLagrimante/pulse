@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AI_PROVIDERS,
   CLEANUP_PLAN_POLL_MS,
@@ -9,6 +9,7 @@ import {
 } from "./AiDiskAdvisorModal";
 import { ProviderIcon } from "./ProviderIcon";
 import { usePlatformCopy } from "./platform";
+import { useDialogA11y } from "./ui/dialogA11y";
 
 /** Espelha `ServiceSummary` do Rust (`ai_services_advisor.rs`). */
 export type AiServiceSummary = {
@@ -52,13 +53,23 @@ const errorText = (err: unknown, fallback: string) => (typeof err === "string" ?
  * Revisão de segurança dos serviços ativos com IA via CLI. Mesmo molde do
  * assistente de disco: o Pulse só gera o relatório e o pré-prompt e abre o
  * terminal — nada é parado, desativado ou removido daqui.
+ *
+ * Só monta o diálogo quando aberto: assim o foco volta ao gatilho ao fechar e
+ * nenhum listener global fica ativo com o modal fechado.
  */
-export function AiServicesAdvisorModal({
+export function AiServicesAdvisorModal(props: AiServicesAdvisorModalProps) {
+  if (!props.isOpen) return null;
+  return <AiServicesAdvisorDialog {...props} />;
+}
+
+function AiServicesAdvisorDialog({
   isOpen,
   onClose,
   initialProvider = "antigravity",
 }: AiServicesAdvisorModalProps) {
   const pc = usePlatformCopy();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
   const [selectedProvider, setSelectedProvider] = useState<SupportedAiProvider>(initialProvider);
   const [preview, setPreview] = useState<AiServicesAnalysisPreview | null>(null);
   const [loading, setLoading] = useState(false);
@@ -69,6 +80,13 @@ export function AiServicesAdvisorModal({
   const [launchResult, setLaunchResult] = useState<AiTerminalLaunchResult | null>(null);
   const [copiedType, setCopiedType] = useState<"command" | "prompt" | null>(null);
   const [reviewStatus, setReviewStatus] = useState<AiCleanupPlanStatus | null>(null);
+
+  // Esc/foco/Tab do contrato comum; "ocupado" = abrindo o terminal.
+  useDialogA11y(dialogRef, {
+    onClose,
+    busy: launching,
+    initialFocus: closeBtnRef,
+  });
 
   // A IA grava o parecer no próprio ritmo: checa ao abrir e periodicamente
   useEffect(() => {
@@ -129,8 +147,6 @@ export function AiServicesAdvisorModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, selectedProvider, isEditingPrompt]);
 
-  if (!isOpen) return null;
-
   const handleProviderSelect = (providerId: SupportedAiProvider) => {
     setSelectedProvider(providerId);
     setIsEditingPrompt(false);
@@ -185,6 +201,7 @@ export function AiServicesAdvisorModal({
   return (
     <div
       className="modal-backdrop disk-ai-modal-backdrop"
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-labelledby="services-ai-modal-title"
@@ -201,7 +218,13 @@ export function AiServicesAdvisorModal({
               só gera o relatório e o prompt: a IA é instruída a apenas investigar, sem parar nem alterar nada.
             </p>
           </div>
-          <button type="button" className="disk-ai-close-btn" onClick={onClose} aria-label="Fechar diálogo">
+          <button
+            type="button"
+            ref={closeBtnRef}
+            className="disk-ai-close-btn"
+            onClick={onClose}
+            aria-label="Fechar diálogo"
+          >
             ✕
           </button>
         </header>

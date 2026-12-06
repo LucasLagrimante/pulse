@@ -25,7 +25,19 @@ button, input, select {
   font-family: inherit;
 }
 
-button:focus-visible, input:focus-visible, select:focus-visible {
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--neu-accent);
+  outline-offset: 2px;
+}
+
+/* Links, divs clicáveis (role=button), qualquer elemento focável por tabindex e
+   summary não tinham indicador: só button/input/select eram cobertos. O :where()
+   zera a especificidade para que o anel global nunca sobreponha o foco próprio de
+   um componente (ex.: o resizer do disco usa ::after em vez de outline). */
+:where(a[href], [role="button"], [tabindex], summary):focus-visible {
   outline: 2px solid var(--neu-accent);
   outline-offset: 2px;
 }
@@ -462,6 +474,15 @@ button:disabled {
   vertical-align: middle;
   flex-shrink: 0;
   margin: 0;
+}
+
+/* O toggle tem `appearance: none` e outline removido: devolve o anel de foco
+   com os mesmos tokens do controle global. */
+.header-toggle input[type="checkbox"]:focus-visible,
+.debug-switch input[type="checkbox"]:focus-visible,
+.startup-toggle-cell input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--neu-accent);
+  outline-offset: 2px;
 }
 
 .header-toggle input[type="checkbox"]::before,
