@@ -94,6 +94,49 @@ Cortes:
 Teste: `PerformanceModule.test.tsx` ("mantém a densidade da tela") trava ausência de `(s)`,
 plural real, os quatro rótulos redundantes e o formato da dica.
 
+## Tela 3 — Armazenamento (2026-12-06)
+
+1.146 → **945** caracteres, 77 → **69** nós de texto, com os mesmos 33 botões,
+3 cabeçalhos e 1 badge. `overflowX` = 0 e `crash: false` nos dois temas (1440×900 e 1180×780);
+detector de sombra com `clipped: []` e 0 overflow.
+
+Cortes:
+
+1. **"Não escaneado" em cada uma das cinco origens.** O estado do disco agora aparece uma vez,
+   no cabeçalho do fluxo ("Disco não escaneado"), e o `<small>` de cada origem só existe quando
+   há medida (`bytes > 0` ou varredura feita). O estado não se perde para leitor de tela: cada
+   nó sem medida leva `aria-label="<origem> — disco não escaneado"`.
+2. **Dica de rodapé que repetia o botão.** "O fluxo mostra agora as categorias de limpeza
+   detectadas. Clique em **Escanear disco** para…" saiu junto com a regra `.disk-flow-hint`; o
+   que não é óbvio (a varredura mapeia pastas, jogos e mídia além das categorias) virou `title`
+   do próprio botão "Escanear disco".
+3. **"Aguardando varredura" não é estado, é espera.** O metadado do cabeçalho dizia o que estava
+   por vir; passou a dizer o que é — "Disco não escaneado" — e só mostra a última varredura
+   quando ela existe.
+
+Teste: `DiskFlow.test.tsx` trava as três coisas (uma única ocorrência do estado, zero
+`Não escaneado` visível, `aria-label` por origem e `title` no botão).
+
+## Tela 4 — Rede e segurança (2026-12-06)
+
+1.013 → **979** caracteres, 62 → **56** nós de texto, com os mesmos 21 botões, 4 cabeçalhos e
+`overflowX` = 0. A queda é pequena porque o fixture não traz processos: o grosso desta tela é
+contagem, não parágrafo.
+
+Cortes:
+
+1. **Dica de métrica que repetia o zero.** "de 0 estabelecidas" e "de 0 em escuta" só aparecem
+   quando existe base (`establishedTotal`/`listeningTotal` > 0); antes da coleta a dica mostrava
+   o placeholder "de — estabelecidas".
+2. **"0 não medidos" → `quantia()`.** Zero vira "todos medidos" e 1 vira "não medido" (o plural
+   agora é real, não um `(s)`).
+3. **Placeholder `(s)` no nome acessível das linhas.** `3 conexão(ões) de saída`, `N porta(s) em
+   escuta`, `N socket(s) UDP` passaram por `quantia()` com as formas zero ("nenhuma conexão de
+   saída", "nenhum socket UDP"). É o resíduo que a tela 2 tinha anotado.
+
+Teste: `NetworkSecurity.test.tsx` trava o nome acessível completo das duas linhas do fixture e a
+ausência das dicas zeradas com "todos medidos" no lugar.
+
 ## Resíduo conhecido (não é desta tela)
 
 - **O mesmo processo aparece em duas seções.** "Processos detectados" mostra
@@ -103,15 +146,17 @@ plural real, os quatro rótulos redundantes e o formato da dica.
 - **Copy do backend com `(s)`.** As frases de `checks[].summary` e algumas
   `explanation` chegam prontas do Rust (`1 componente(s) interno(s) do WSLg`) e o front
   só renderiza; cortar exige tocar `src-tauri`.
-- **`(s)` em outras telas.** `NetworkSecurity.tsx` monta `N porta(s) em escuta` no
-  próprio front — mesma correção, outra tela.
+- **`(s)` em outras telas.** Corrigido em Rede e segurança (2026-12-06) no nome acessível das
+  linhas; o que sobra é copy do backend (`checks[].summary`, `explanation`) e frases montadas no
+  Rust.
 - **Barra de comando do shell.** A segunda linha do topo tem dois controles alinhados à
   direita e o resto vazio; é chrome do shell (vale para todas as telas), não da aba.
 
 ## Próximas telas (ordem por densidade medida)
 
-Armazenamento, Rede e segurança, Desinstalar programas, Visão geral,
-Cotas de IA, Serviços e atualizações, Atividade, Inicialização e segurança.
+Armazenamento e Rede e segurança fechadas em 2026-12-06. Restam, nesta ordem:
+Desinstalar programas, Visão geral, Cotas de IA, Serviços e atualizações, Atividade,
+Inicialização e segurança.
 
 ## Regras que a rodada fixou
 

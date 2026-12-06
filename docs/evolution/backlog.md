@@ -211,8 +211,10 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   Uma tela por rodada: remover ruído, agrupar ações, hierarquia tipográfica, alinhamento à grade.
   **Feitas:** Segurança (2026-12-05 — 1.842 → 1.766 caracteres, 97 → 95 nós de texto, mesmos 23
   controles); Desempenho (2026-12-06 — 1.400 → 1.163 caracteres, 104 → 93 nós, mesmos 28
-  controles). Método, panorama por tela e resíduos conhecidos em `docs/evolution/visual-density.md`;
-  faltam 8 telas, na ordem de densidade medida lá.
+  controles); Armazenamento (2026-12-06 — 1.146 → 945 caracteres, 77 → 69 nós, mesmos 33
+  controles); Rede e segurança (2026-12-06 — 1.013 → 979 caracteres, 62 → 56 nós, plural real e
+  dicas sem zero). Método, panorama por tela e resíduos conhecidos em
+  `docs/evolution/visual-density.md`; faltam 6 telas, na ordem de densidade medida lá.
 - [x] **P2-5 · Paridade de plataforma.** (39450cf, 4c2d4d7)
   Auditar textos de `platformCopy()` e ações Windows-only (ocultar ou marcar indisponível).
   Fechado em 2026-12-05: auditoria do contrato em `docs/evolution/platform-parity.md` —
