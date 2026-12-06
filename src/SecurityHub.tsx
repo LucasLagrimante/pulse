@@ -132,6 +132,12 @@ const PROCESS_CLASS_LABEL: Record<ProcessClassification, string> = {
   remote_agent: "Agente remoto",
 };
 
+/** Contagem com plural real e forma de zero; evita o placeholder "(s)". */
+function quantia(n: number, one: string, many: string, zero?: string): string {
+  if (n === 0 && zero) return zero;
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 function formatTime(unixMs: number): string {
   if (!Number.isFinite(unixMs) || unixMs <= 0) return "";
   try {
@@ -310,7 +316,6 @@ export function SecurityHub({
               {renderVerdictIcon(audit.verdict)}
             </span>
             <div className="sec-verdict-copy">
-              <span className="sec-verdict-eyebrow">DIAGNÓSTICO DETERMINÍSTICO · ACESSO REMOTO</span>
               <h3>{audit.verdictTitle}</h3>
               <p>{audit.verdictSummary}</p>
             </div>
@@ -369,7 +374,7 @@ export function SecurityHub({
             {audit?.sessionsUnavailableReason != null
               ? "não medido"
               : audit
-                ? `de ${audit.sessions.length} sessão(ões) listada(s)`
+                ? `de ${quantia(audit.sessions.length, "sessão listada", "sessões listadas")}`
                 : "coletando"}
           </span>
         </article>
@@ -386,7 +391,12 @@ export function SecurityHub({
             {audit?.connectionsUnavailableReason != null
               ? "tabela indisponível"
               : summary
-                ? `${summary.listeningConns} porta(s) remota(s) em escuta`
+                ? quantia(
+                    summary.listeningConns,
+                    "porta remota em escuta",
+                    "portas remotas em escuta",
+                    "nenhuma porta remota em escuta",
+                  )
                 : "coletando"}
           </span>
         </article>
@@ -404,7 +414,7 @@ export function SecurityHub({
               ? "não medido"
               : summary
                 ? summary.wslgComponents > 0
-                  ? `${summary.wslgComponents} componente(s) WSLg`
+                  ? quantia(summary.wslgComponents, "componente WSLg", "componentes WSLg")
                   : "nenhum agente ativo"
                 : "coletando"}
           </span>
@@ -417,8 +427,8 @@ export function SecurityHub({
           <ShieldCheck size={14} aria-hidden="true" /> Verificações determinísticas
         </h3>
         {audit && !audit.elevated ? (
-          <span className="sec-hint-pill">
-            <ShieldAlert size={12} aria-hidden="true" /> sem elevação (caminhos de processos protegidos podem ficar ocultos)
+          <span className="sec-elevation-note">
+            <ShieldAlert size={12} aria-hidden="true" /> sem elevação — caminhos de processos protegidos podem ficar ocultos
           </span>
         ) : null}
       </header>
@@ -454,14 +464,14 @@ export function SecurityHub({
       {/* ---------------- Processos detectados ---------------- */}
       <header className="sec-section-head">
         <h3>
-          <Terminal size={14} aria-hidden="true" /> Processos de acesso remoto e WSLg
+          <Terminal size={14} aria-hidden="true" /> Processos detectados
         </h3>
       </header>
 
       {audit?.processesUnavailableReason ? (
         <p className="sec-empty">{audit.processesUnavailableReason}</p>
       ) : audit && audit.processes.length > 0 ? (
-        <div className="sec-list" aria-label="Processos de acesso remoto e WSLg">
+        <div className="sec-list" aria-label="Processos detectados: acesso remoto e WSLg">
           {audit.processes.map(proc => (
             <article key={proc.pid} className="sec-item">
               <div className="sec-item-top">
@@ -480,7 +490,12 @@ export function SecurityHub({
                   {proc.executablePath ?? "Caminho protegido pelo sistema"}
                 </span>
                 <span className="sec-mono">
-                  {proc.externalConnections} externa(s)
+                  {quantia(
+                    proc.externalConnections,
+                    "conexão externa",
+                    "conexões externas",
+                    "nenhuma conexão externa",
+                  )}
                   {proc.listeningPorts.length > 0
                     ? ` · escuta: ${proc.listeningPorts.join(", ")}`
                     : ""}
@@ -498,7 +513,7 @@ export function SecurityHub({
       {/* ---------------- Conexões relevantes ---------------- */}
       <header className="sec-section-head">
         <h3>
-          <Network size={14} aria-hidden="true" /> Conexões e portas de acesso remoto
+          <Network size={14} aria-hidden="true" /> Conexões e portas
         </h3>
       </header>
 

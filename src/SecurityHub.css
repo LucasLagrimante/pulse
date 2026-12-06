@@ -108,13 +108,6 @@
   min-width: 0;
 }
 
-.sec-verdict-eyebrow {
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: .58rem;
-  letter-spacing: .06em;
-  color: var(--neu-text-secondary);
-}
-
 .sec-verdict-copy h3 {
   margin: 0;
   font-size: .95rem;
@@ -241,15 +234,13 @@
   color: var(--neu-text-title);
 }
 
-.sec-hint-pill {
+/* Nota de contexto, não é ação nem estado: texto secundário sem moldura. */
+.sec-elevation-note {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 3px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--neu-divider);
-  background: var(--neu-surface-sunken);
   font-size: .64rem;
+  line-height: 1.35;
   color: var(--neu-text-secondary);
 }
 
@@ -260,6 +251,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   flex-shrink: 0;
+}
+
+/* Contagem ímpar (1 ou 3 verificações): o último card fecha a linha, em vez de
+   deixar metade da grade vazia quando só a primeira coluna é ocupada. */
+.sec-checks > .sec-check:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .sec-check {
