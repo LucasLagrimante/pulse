@@ -12,6 +12,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { quantia } from "./appShared";
 import { usePlatformCopy } from "./platform";
 import { StatePanel } from "./ui/StatePanel";
 import "./NetworkSecurity.css";
@@ -186,9 +187,9 @@ export function NetworkSecurity() {
             <Network size={13} aria-hidden="true" /> Conexões externas
           </span>
           <strong className="ns-metric-value">{network?.establishedExternal ?? "—"}</strong>
-          <span className="ns-metric-hint">
-            de {network?.establishedTotal ?? "—"} estabelecidas
-          </span>
+          {network && network.establishedTotal > 0 ? (
+            <span className="ns-metric-hint">de {network.establishedTotal} estabelecidas</span>
+          ) : null}
         </article>
         <article className="ns-metric">
           <span className="ns-metric-label">
@@ -202,9 +203,9 @@ export function NetworkSecurity() {
             <Globe size={13} aria-hidden="true" /> Portas expostas
           </span>
           <strong className="ns-metric-value">{network?.listeningPublicTotal ?? "—"}</strong>
-          <span className="ns-metric-hint">
-            de {network?.listeningTotal ?? "—"} em escuta
-          </span>
+          {network && network.listeningTotal > 0 ? (
+            <span className="ns-metric-hint">de {network.listeningTotal} em escuta</span>
+          ) : null}
         </article>
         <article className="ns-metric">
           <span className="ns-metric-label">
@@ -212,7 +213,9 @@ export function NetworkSecurity() {
           </span>
           <strong className="ns-metric-value">{posture?.attentionCount ?? "—"}</strong>
           <span className="ns-metric-hint">
-            {posture ? `${posture.unavailableCount} não medidos` : "coletando"}
+            {posture
+              ? quantia(posture.unavailableCount, "não medido", "não medidos", "todos medidos")
+              : "coletando"}
           </span>
         </article>
       </div>
@@ -343,10 +346,10 @@ export function NetworkSecurity() {
             const isOpen = expanded === process.pid;
             const rotulo =
               `${process.processName}, PID ${process.pid}: ` +
-              `${process.externalTotal} conexão(ões) de saída, ` +
-              `${process.listeningCount} porta(s) em escuta` +
+              `${quantia(process.externalTotal, "conexão de saída", "conexões de saída", "nenhuma conexão de saída")}, ` +
+              `${quantia(process.listeningCount, "porta em escuta", "portas em escuta", "nenhuma porta em escuta")}` +
               `${process.listensOnAllInterfaces ? " (exposta na rede local)" : ""}, ` +
-              `${process.udpSocketCount} socket(s) UDP`;
+              `${quantia(process.udpSocketCount, "socket UDP", "sockets UDP", "nenhum socket UDP")}`;
             return (
               <div key={process.pid} className="ns-row-group">
                 <button

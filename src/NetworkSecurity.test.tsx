@@ -101,6 +101,49 @@ describe("NetworkSecurity", () => {
     expect(within(portas as HTMLElement).getByText("de 1 em escuta")).toBeInTheDocument();
   });
 
+  it("não repete zero nas dicas de métrica e diz 'todos medidos' quando nada falhou", async () => {
+    invoke.mockImplementation((command: string) => {
+      if (command === "get_network_connections") {
+        return Promise.resolve(
+          snapshot({
+            processes: [],
+            establishedTotal: 0,
+            establishedExternal: 0,
+            listeningTotal: 0,
+            listeningPublicTotal: 0,
+          }),
+        );
+      }
+      if (command === "get_security_posture") return Promise.resolve(posture({ unavailableCount: 0 }));
+      return Promise.reject(new Error(`comando inesperado: ${command}`));
+    });
+
+    render(<NetworkSecurity />);
+
+    expect(await screen.findByText(/Nenhum processo/)).toBeInTheDocument();
+    expect(screen.queryByText("de 0 estabelecidas")).not.toBeInTheDocument();
+    expect(screen.queryByText("de 0 em escuta")).not.toBeInTheDocument();
+    expect(screen.getByText("todos medidos")).toBeInTheDocument();
+  });
+
+  it("nomeia cada linha no plural certo, sem placeholder (s)", async () => {
+    render(<NetworkSecurity />);
+    await screen.findByText("agente.exe");
+
+    expect(
+      screen.getByRole("button", {
+        name: "agente.exe, PID 4242: 3 conexões de saída, nenhuma porta em escuta, nenhum socket UDP",
+      }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Todos" }));
+    expect(
+      await screen.findByRole("button", {
+        name: "Processo protegido (PID 5151), PID 5151: nenhuma conexão de saída, 1 porta em escuta (exposta na rede local), 2 sockets UDP",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("renderiza a tabela com os processos retornados pelo backend", async () => {
     render(<NetworkSecurity />);
 
