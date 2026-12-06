@@ -62,6 +62,81 @@ Cortes (todos no DOM; nenhum estado, ação ou dado removido):
 Teste: `SecurityHub.test.tsx` trava as contagens no plural e a ausência de `(s)` nas
 dicas e metadados. Não cobre o texto que vem do backend (ver resíduo abaixo).
 
+## Tela 2 — Desempenho (2026-12-06)
+
+1.400 → **1.163** caracteres, 104 → **93** nós de texto, com os mesmos 28 botões,
+2 cabeçalhos e 6 badges. `overflowX` = 0 e `crash: false` nos dois temas (1440×900 e 1180×780),
+`clipped: []` no detector de sombra.
+
+Cortes:
+
+1. **Dica da grade virava parágrafo.** "Clique em qualquer card para expandir detalhes,
+   arraste para reordenar · Tray (4/8)" explicava no texto o que o card já anuncia
+   (`role="button"` + `aria-label="Expandir detalhes de …"` + chevron). Ficou
+   "Arraste para reordenar · 4 de 8 no tray": o que não é óbvio permanece, a instrução de
+   clique foi para `title` (tooltip), e o contador virou uma única interpolação.
+2. **Rodapé de card repetindo o título do card.** `GPU` → "CONTROLADORA GRÁFICA DO SISTEMA",
+   `REDE` → "ADAPTADORES DE REDE DO SISTEMA", `ARMAZENAMENTO FÍSICO` → "VOLUMES E DISCOS
+   FÍSICOS DO SISTEMA", `CPU AGORA` → "CARGA MÉDIA DE PROCESSAMENTO". Eram fallbacks (sem
+   sensor, sem dado) que só diziam em maiúsculas o que o `p` do card já diz. Agora o `<small>`
+   só existe quando há informação (temperatura, modelo, motivo real de indisponibilidade).
+3. **Mesmo número três vezes no card de RAM.** O `<strong>` mostrava `20,8 GB / 31,9 GB`, o
+   `subValue` do gráfico repetia "20,8 GB em uso de 31,9 GB" e o rodapé "65% em utilização",
+   com o `ATUAL: 65%` logo abaixo. Saíram `subValue` e rodapé; o `ATUAL/PICO/MÉDIA` do gráfico
+   continua sendo a fonte do percentual.
+4. **`(s)` de debug na contagem.** `2 volume(s) · 5 disco(s) físico(s)` virou plural real por
+   `quantia()`, agora exportada de `appShared.ts` (o helper era local em `SecurityHub.tsx`;
+   foi promovido para as duas telas usarem o mesmo contrato). Rede: "1 adaptador ativo" /
+   "2 de 3 adaptadores ativos".
+5. **Rótulo dentro do medidor.** `statusText="Memória dedicada"` repetia o `label="VRAM
+   DEDICADA"` do mesmo medidor (o ramo moderno mostra a fonte real, `DXGI`).
+
+Teste: `PerformanceModule.test.tsx` ("mantém a densidade da tela") trava ausência de `(s)`,
+plural real, os quatro rótulos redundantes e o formato da dica.
+
+## Tela 3 — Armazenamento (2026-12-06)
+
+1.146 → **945** caracteres, 77 → **69** nós de texto, com os mesmos 33 botões,
+3 cabeçalhos e 1 badge. `overflowX` = 0 e `crash: false` nos dois temas (1440×900 e 1180×780);
+detector de sombra com `clipped: []` e 0 overflow.
+
+Cortes:
+
+1. **"Não escaneado" em cada uma das cinco origens.** O estado do disco agora aparece uma vez,
+   no cabeçalho do fluxo ("Disco não escaneado"), e o `<small>` de cada origem só existe quando
+   há medida (`bytes > 0` ou varredura feita). O estado não se perde para leitor de tela: cada
+   nó sem medida leva `aria-label="<origem> — disco não escaneado"`.
+2. **Dica de rodapé que repetia o botão.** "O fluxo mostra agora as categorias de limpeza
+   detectadas. Clique em **Escanear disco** para…" saiu junto com a regra `.disk-flow-hint`; o
+   que não é óbvio (a varredura mapeia pastas, jogos e mídia além das categorias) virou `title`
+   do próprio botão "Escanear disco".
+3. **"Aguardando varredura" não é estado, é espera.** O metadado do cabeçalho dizia o que estava
+   por vir; passou a dizer o que é — "Disco não escaneado" — e só mostra a última varredura
+   quando ela existe.
+
+Teste: `DiskFlow.test.tsx` trava as três coisas (uma única ocorrência do estado, zero
+`Não escaneado` visível, `aria-label` por origem e `title` no botão).
+
+## Tela 4 — Rede e segurança (2026-12-06)
+
+1.013 → **979** caracteres, 62 → **56** nós de texto, com os mesmos 21 botões, 4 cabeçalhos e
+`overflowX` = 0. A queda é pequena porque o fixture não traz processos: o grosso desta tela é
+contagem, não parágrafo.
+
+Cortes:
+
+1. **Dica de métrica que repetia o zero.** "de 0 estabelecidas" e "de 0 em escuta" só aparecem
+   quando existe base (`establishedTotal`/`listeningTotal` > 0); antes da coleta a dica mostrava
+   o placeholder "de — estabelecidas".
+2. **"0 não medidos" → `quantia()`.** Zero vira "todos medidos" e 1 vira "não medido" (o plural
+   agora é real, não um `(s)`).
+3. **Placeholder `(s)` no nome acessível das linhas.** `3 conexão(ões) de saída`, `N porta(s) em
+   escuta`, `N socket(s) UDP` passaram por `quantia()` com as formas zero ("nenhuma conexão de
+   saída", "nenhum socket UDP"). É o resíduo que a tela 2 tinha anotado.
+
+Teste: `NetworkSecurity.test.tsx` trava o nome acessível completo das duas linhas do fixture e a
+ausência das dicas zeradas com "todos medidos" no lugar.
+
 ## Resíduo conhecido (não é desta tela)
 
 - **O mesmo processo aparece em duas seções.** "Processos detectados" mostra
@@ -71,19 +146,27 @@ dicas e metadados. Não cobre o texto que vem do backend (ver resíduo abaixo).
 - **Copy do backend com `(s)`.** As frases de `checks[].summary` e algumas
   `explanation` chegam prontas do Rust (`1 componente(s) interno(s) do WSLg`) e o front
   só renderiza; cortar exige tocar `src-tauri`.
-- **`(s)` em outras telas.** `NetworkSecurity.tsx` monta `N porta(s) em escuta` no
-  próprio front — mesma correção, outra tela.
+- **`(s)` em outras telas.** Corrigido em Rede e segurança (2026-12-06) no nome acessível das
+  linhas; o que sobra é copy do backend (`checks[].summary`, `explanation`) e frases montadas no
+  Rust.
 - **Barra de comando do shell.** A segunda linha do topo tem dois controles alinhados à
   direita e o resto vazio; é chrome do shell (vale para todas as telas), não da aba.
 
 ## Próximas telas (ordem por densidade medida)
 
-Desempenho, Armazenamento, Rede e segurança, Desinstalar programas, Visão geral,
-Cotas de IA, Serviços e atualizações, Atividade, Inicialização e segurança.
+Armazenamento e Rede e segurança fechadas em 2026-12-06. Restam, nesta ordem:
+Desinstalar programas, Visão geral, Cotas de IA, Serviços e atualizações, Atividade,
+Inicialização e segurança.
 
 ## Regras que a rodada fixou
 
 - Corte **rótulo**, não informação: o dado continua na tela, sai a repetição.
+- **Rótulo que repete o título do card** (mesmo em maiúsculas, no rodapé do card) é ruído:
+  se o slot só existe para preencher, ele some quando não há dado real.
+- **Número duplicado no mesmo card** conta uma vez: headline, subtítulo do gráfico e rodapé
+  não podem repetir a mesma medida.
+- Instrução de interação que o próprio elemento já anuncia (role + `aria-label` + ícone) sai da
+  linha visível e sobrevive em `title`.
 - Pílula é ação ou estado; nota de contexto é texto secundário, sem moldura.
 - Título de seção não repete o nome da tela — o cabeçalho do módulo já diz qual é.
 - Contagem sempre com plural real; `(s)` é placeholder de debug, não copy.

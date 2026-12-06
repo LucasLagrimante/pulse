@@ -210,8 +210,11 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 - [ ] **P2-4 · Densidade e despoluição visual.**
   Uma tela por rodada: remover ruído, agrupar ações, hierarquia tipográfica, alinhamento à grade.
   **Feitas:** Segurança (2026-12-05 — 1.842 → 1.766 caracteres, 97 → 95 nós de texto, mesmos 23
-  controles). Método, panorama por tela e resíduos conhecidos em `docs/evolution/visual-density.md`;
-  faltam 9 telas, na ordem de densidade medida lá.
+  controles); Desempenho (2026-12-06 — 1.400 → 1.163 caracteres, 104 → 93 nós, mesmos 28
+  controles); Armazenamento (2026-12-06 — 1.146 → 945 caracteres, 77 → 69 nós, mesmos 33
+  controles); Rede e segurança (2026-12-06 — 1.013 → 979 caracteres, 62 → 56 nós, plural real e
+  dicas sem zero). Método, panorama por tela e resíduos conhecidos em
+  `docs/evolution/visual-density.md`; faltam 6 telas, na ordem de densidade medida lá.
 - [x] **P2-5 · Paridade de plataforma.** (39450cf, 4c2d4d7)
   Auditar textos de `platformCopy()` e ações Windows-only (ocultar ou marcar indisponível).
   Fechado em 2026-12-05: auditoria do contrato em `docs/evolution/platform-parity.md` —
@@ -245,6 +248,18 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   `switch` — o texto errado em si é revisão humana.
 
 (itens novos entram aqui com data, evidência e impacto estimado; não promova sozinho)
+
+- **2026-12-06 · P2-4: o detector mede o estado vazio, e isso decide o corte.** O fixture de IPC
+  não devolve sensores, adaptadores nem discos, então o que ele mede são os *fallbacks* de cada
+  card ("Adaptadores de rede do sistema", "Nenhum disco físico reportado"). Daí o corte mais
+  rendoso do Desempenho ter sido justamente os rótulos que só existem para preencher slot vazio
+  — com dado real eles dão lugar a temperatura/modelo/motivo. Números de densidade de uma tela
+  com estado vazio não são comparáveis com os de uma tela que carrega lista de verdade.
+- **2026-12-06 · P2-4: o cabeçalho do shell repete o nome da tela em todas as abas.**
+  `ShellHeading.tsx` renderiza `eyebrow` ("DESEMPENHO / 03") e logo abaixo o `h2`
+  ("Desempenho — recursos em uso"): em toda tela o nome aparece três vezes na mesma dobra
+  (nav + eyebrow + título). Vale ~11 caracteres e 1 nó por tela, mas é chrome compartilhado —
+  cortar no `ShellHeading` muda as dez abas de uma vez, então é item próprio, não fatia de tela.
 
 - **2026-12-05 · P2-2: o teto do `requestIdleCallback` é o ritmo da fila, não uma folga.**
   Com `{ timeout: 400 }` cada tarefa de boot caía exatamente 400 ms depois da anterior no Chrome

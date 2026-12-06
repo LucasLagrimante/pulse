@@ -17,6 +17,7 @@ import {
   Thermometer,
 } from "lucide-react";
 import { DetailedResourceChart, HardwareGaugeBar, MiniCapacityBar, SparklineChart } from "./Charts";
+import { quantia } from "./appShared";
 import { currentPlatformCopy } from "./platform";
 import {
   DEFAULT_CARD_ORDER,
@@ -1134,11 +1135,13 @@ export function PerformanceModule({
               loading={cpuChartLoading}
             />
             {renderCardSubMetrics("cpu")}
-            <small>
-              {cpuSensor
-                ? `${metricFmt(cpuSensor.celsius)} °C · ${cpuSensor.label}`
-                : hardwareTelemetry?.cpu?.model || "Carga média de processamento"}
-            </small>
+            {(cpuSensor || hardwareTelemetry?.cpu?.model) && (
+              <small>
+                {cpuSensor
+                  ? `${metricFmt(cpuSensor.celsius)} °C · ${cpuSensor.label}`
+                  : hardwareTelemetry?.cpu?.model}
+              </small>
+            )}
           </section>
         );
 
@@ -1153,19 +1156,11 @@ export function PerformanceModule({
               title="ALOCAÇÃO DE MEMÓRIA RAM"
               history={ramHistory}
               currentValue={memoryPercent !== undefined ? `${memoryPercent}%` : "—"}
-              subValue={
-                overview
-                  ? `${metricFmt(overview.memoryUsedGb, " GB")} em uso de ${metricFmt(overview.memoryTotalGb, " GB")}`
-                  : undefined
-              }
               color="var(--neu-signal-secondary)"
               ariaLabel="Gráfico detalhado de Memória RAM"
               loading={ramChartLoading}
             />
             {renderCardSubMetrics("ram")}
-            <small>
-              {memoryPercent !== undefined ? `${memoryPercent}% em utilização` : "Telemetria de memória"}
-            </small>
           </section>
         );
 
@@ -1203,16 +1198,17 @@ export function PerformanceModule({
                 label="VRAM DEDICADA"
                 valueText={metricFmt(legacyVramBytes / (1024 * 1024), " MB")}
                 percent={null}
-                statusText="Memória dedicada"
                 type="vram"
               />
             ) : null}
             {renderCardSubMetrics("gpu")}
-            <small>
-              {gpuSensor
-                ? `${metricFmt(gpuSensor.celsius)} °C · ${gpuSensor.label}`
-                : performance?.gpu?.unavailableReason || "Controladora gráfica do sistema"}
-            </small>
+            {(gpuSensor || performance?.gpu?.unavailableReason) && (
+              <small>
+                {gpuSensor
+                  ? `${metricFmt(gpuSensor.celsius)} °C · ${gpuSensor.label}`
+                  : performance?.gpu?.unavailableReason}
+              </small>
+            )}
             {otherSensors.length > 0 && (
               <ul className="thermal-sensor-list" aria-label="Outros sensores térmicos">
                 {otherSensors.map(sensor => (
@@ -1280,11 +1276,13 @@ export function PerformanceModule({
                 </li>
               )}
             </ul>
-            <small>
-              {networkAdapters.length > 0
-                ? `${activeAdapterCount} de ${networkAdapters.length} adaptadores ativos`
-                : "Adaptadores de rede do sistema"}
-            </small>
+            {networkAdapters.length > 0 && (
+              <small>
+                {activeAdapterCount === networkAdapters.length
+                  ? quantia(networkAdapters.length, "adaptador ativo", "adaptadores ativos")
+                  : `${activeAdapterCount} de ${quantia(networkAdapters.length, "adaptador", "adaptadores")} ativos`}
+              </small>
+            )}
           </section>
         );
 
@@ -1380,11 +1378,12 @@ export function PerformanceModule({
                 </ul>
               </div>
             </div>
-            <small>
-              {physicalDisks.length > 0
-                ? `${volumes.length} volume(s) · ${physicalDisks.length} disco(s) físico(s)`
-                : "Volumes e discos físicos do sistema"}
-            </small>
+            {(volumes.length > 0 || physicalDisks.length > 0) && (
+              <small>
+                {quantia(volumes.length, "volume", "volumes")} ·{" "}
+                {quantia(physicalDisks.length, "disco físico", "discos físicos")}
+              </small>
+            )}
           </section>
         );
       }
@@ -1394,8 +1393,11 @@ export function PerformanceModule({
   return (
     <section className="module-dashboard">
       <div className="perf-overview-toolbar">
-        <span className="perf-overview-hint">
-          Clique em qualquer card para expandir detalhes, arraste para reordenar · Tray ({preferences.trayMetrics.length}/{MAX_TRAY_METRICS})
+        <span
+          className="perf-overview-hint"
+          title="Clique em qualquer card para expandir os detalhes; arraste para reordenar"
+        >
+          {`Arraste para reordenar · ${preferences.trayMetrics.length} de ${MAX_TRAY_METRICS} no tray`}
         </span>
         <button
           type="button"

@@ -522,3 +522,12 @@ export function diskCapacityColor(health: DiskCapacityHealth): string {
   if (health === "warning") return "var(--neu-warning)";
   return "var(--neu-signal-secondary)";
 }
+
+/**
+ * Plural real para contagens na UI: `1 sessão listada` / `3 sessões listadas`.
+ * `(s)` é placeholder de debug, não copy — toda contagem visível passa por aqui.
+ */
+export function quantia(n: number, one: string, many: string, zero?: string): string {
+  if (n === 0 && zero) return zero;
+  return `${n} ${n === 1 ? one : many}`;
+}

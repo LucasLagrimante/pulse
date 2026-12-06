@@ -364,4 +364,25 @@ describe("PerformanceModule", () => {
     ]);
     expect(clean.cardOrder).toEqual(["storage", "cpu", "ram", "gpu", "network"]);
   });
+
+  it("mantém a densidade da tela: sem rótulo que repete o card e plural real", () => {
+    const { container } = render(<Harness />);
+    const text = container.textContent ?? "";
+
+    // O `(s)` de debug não volta para a copy da tela.
+    expect(text).not.toMatch(/\(s\)/);
+    // Contagem com plural real, sem repetir o título do card.
+    expect(screen.getByText("1 volume · 1 disco físico")).toBeInTheDocument();
+    expect(screen.getByText("1 adaptador ativo")).toBeInTheDocument();
+    for (const redundante of [
+      "Adaptadores de rede do sistema",
+      "Volumes e discos físicos do sistema",
+      "Controladora gráfica do sistema",
+      "Carga média de processamento",
+    ]) {
+      expect(screen.queryByText(redundante)).not.toBeInTheDocument();
+    }
+    // Instrução de clique saiu da linha visível (o card já anuncia) e sobrevive no tooltip.
+    expect(screen.getByText(/^Arraste para reordenar · \d+ de \d+ no tray$/)).toBeInTheDocument();
+  });
 });

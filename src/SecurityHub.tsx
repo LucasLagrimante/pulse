@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { NavigationItem } from "./App";
+import { quantia } from "./appShared";
 import { StatePanel } from "./ui/StatePanel";
 import "./SecurityHub.css";
 
@@ -131,12 +132,6 @@ const PROCESS_CLASS_LABEL: Record<ProcessClassification, string> = {
   rdp_client: "Cliente de saída",
   remote_agent: "Agente remoto",
 };
-
-/** Contagem com plural real e forma de zero; evita o placeholder "(s)". */
-function quantia(n: number, one: string, many: string, zero?: string): string {
-  if (n === 0 && zero) return zero;
-  return `${n} ${n === 1 ? one : many}`;
-}
 
 function formatTime(unixMs: number): string {
   if (!Number.isFinite(unixMs) || unixMs <= 0) return "";
