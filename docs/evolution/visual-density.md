@@ -62,6 +62,38 @@ Cortes (todos no DOM; nenhum estado, ação ou dado removido):
 Teste: `SecurityHub.test.tsx` trava as contagens no plural e a ausência de `(s)` nas
 dicas e metadados. Não cobre o texto que vem do backend (ver resíduo abaixo).
 
+## Tela 2 — Desempenho (2026-12-06)
+
+1.400 → **1.163** caracteres, 104 → **93** nós de texto, com os mesmos 28 botões,
+2 cabeçalhos e 6 badges. `overflowX` = 0 e `crash: false` nos dois temas (1440×900 e 1180×780),
+`clipped: []` no detector de sombra.
+
+Cortes:
+
+1. **Dica da grade virava parágrafo.** "Clique em qualquer card para expandir detalhes,
+   arraste para reordenar · Tray (4/8)" explicava no texto o que o card já anuncia
+   (`role="button"` + `aria-label="Expandir detalhes de …"` + chevron). Ficou
+   "Arraste para reordenar · 4 de 8 no tray": o que não é óbvio permanece, a instrução de
+   clique foi para `title` (tooltip), e o contador virou uma única interpolação.
+2. **Rodapé de card repetindo o título do card.** `GPU` → "CONTROLADORA GRÁFICA DO SISTEMA",
+   `REDE` → "ADAPTADORES DE REDE DO SISTEMA", `ARMAZENAMENTO FÍSICO` → "VOLUMES E DISCOS
+   FÍSICOS DO SISTEMA", `CPU AGORA` → "CARGA MÉDIA DE PROCESSAMENTO". Eram fallbacks (sem
+   sensor, sem dado) que só diziam em maiúsculas o que o `p` do card já diz. Agora o `<small>`
+   só existe quando há informação (temperatura, modelo, motivo real de indisponibilidade).
+3. **Mesmo número três vezes no card de RAM.** O `<strong>` mostrava `20,8 GB / 31,9 GB`, o
+   `subValue` do gráfico repetia "20,8 GB em uso de 31,9 GB" e o rodapé "65% em utilização",
+   com o `ATUAL: 65%` logo abaixo. Saíram `subValue` e rodapé; o `ATUAL/PICO/MÉDIA` do gráfico
+   continua sendo a fonte do percentual.
+4. **`(s)` de debug na contagem.** `2 volume(s) · 5 disco(s) físico(s)` virou plural real por
+   `quantia()`, agora exportada de `appShared.ts` (o helper era local em `SecurityHub.tsx`;
+   foi promovido para as duas telas usarem o mesmo contrato). Rede: "1 adaptador ativo" /
+   "2 de 3 adaptadores ativos".
+5. **Rótulo dentro do medidor.** `statusText="Memória dedicada"` repetia o `label="VRAM
+   DEDICADA"` do mesmo medidor (o ramo moderno mostra a fonte real, `DXGI`).
+
+Teste: `PerformanceModule.test.tsx` ("mantém a densidade da tela") trava ausência de `(s)`,
+plural real, os quatro rótulos redundantes e o formato da dica.
+
 ## Resíduo conhecido (não é desta tela)
 
 - **O mesmo processo aparece em duas seções.** "Processos detectados" mostra
@@ -78,12 +110,18 @@ dicas e metadados. Não cobre o texto que vem do backend (ver resíduo abaixo).
 
 ## Próximas telas (ordem por densidade medida)
 
-Desempenho, Armazenamento, Rede e segurança, Desinstalar programas, Visão geral,
+Armazenamento, Rede e segurança, Desinstalar programas, Visão geral,
 Cotas de IA, Serviços e atualizações, Atividade, Inicialização e segurança.
 
 ## Regras que a rodada fixou
 
 - Corte **rótulo**, não informação: o dado continua na tela, sai a repetição.
+- **Rótulo que repete o título do card** (mesmo em maiúsculas, no rodapé do card) é ruído:
+  se o slot só existe para preencher, ele some quando não há dado real.
+- **Número duplicado no mesmo card** conta uma vez: headline, subtítulo do gráfico e rodapé
+  não podem repetir a mesma medida.
+- Instrução de interação que o próprio elemento já anuncia (role + `aria-label` + ícone) sai da
+  linha visível e sobrevive em `title`.
 - Pílula é ação ou estado; nota de contexto é texto secundário, sem moldura.
 - Título de seção não repete o nome da tela — o cabeçalho do módulo já diz qual é.
 - Contagem sempre com plural real; `(s)` é placeholder de debug, não copy.
