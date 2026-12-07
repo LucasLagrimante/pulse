@@ -2,6 +2,7 @@ import {
   Copy,
   ExternalLink,
   FolderOpen,
+  KeyRound,
   Pencil,
   Pin,
   Terminal,
@@ -21,6 +22,10 @@ type Props = {
   onRename: (entry: ExplorerEntry) => void;
   onTrash: (entry: ExplorerEntry) => void;
   onClose: () => void;
+  /** Lista virtual de rede: sem terminal, renomear nem lixeira. */
+  virtualLocation?: boolean;
+  /** Presente para locais `smb://`: esquece a senha salva do servidor/compartilhamento. */
+  onForgetPassword?: (path: string) => void;
 };
 
 export function ExplorerContextMenu(props: Props) {
@@ -34,6 +39,8 @@ export function ExplorerContextMenu(props: Props) {
     onRename,
     onTrash,
     onClose,
+    virtualLocation = false,
+    onForgetPassword,
   } = props;
 
   return (
@@ -74,19 +81,21 @@ export function ExplorerContextMenu(props: Props) {
               <span>Abrir no gerenciador do sistema</span>
             </button>
           )}
-          <button
-            type="button"
-            role="menuitem"
-            className="fe-context-item"
-            onClick={() => {
-              const target = contextMenu.entry;
-              onClose();
-              void onOpenInTerminal(target.path);
-            }}
-          >
-            <Terminal size={14} aria-hidden="true" />
-            <span>Abrir no Terminal</span>
-          </button>
+          {!virtualLocation && (
+            <button
+              type="button"
+              role="menuitem"
+              className="fe-context-item"
+              onClick={() => {
+                const target = contextMenu.entry;
+                onClose();
+                void onOpenInTerminal(target.path);
+              }}
+            >
+              <Terminal size={14} aria-hidden="true" />
+              <span>Abrir no Terminal</span>
+            </button>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -119,33 +128,52 @@ export function ExplorerContextMenu(props: Props) {
               </span>
             </button>
           )}
-          <div className="fe-context-divider" role="separator" />
-          <button
-            type="button"
-            role="menuitem"
-            className="fe-context-item"
-            onClick={() => {
-              const target = contextMenu.entry;
-              onClose();
-              onRename(target);
-            }}
-          >
-            <Pencil size={14} aria-hidden="true" />
-            <span>Renomear</span>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="fe-context-item is-danger"
-            onClick={() => {
-              const target = contextMenu.entry;
-              onClose();
-              onTrash(target);
-            }}
-          >
-            <Trash2 size={14} aria-hidden="true" />
-            <span>Mover para Lixeira</span>
-          </button>
+          {onForgetPassword && contextMenu.entry.isDir && (
+            <button
+              type="button"
+              role="menuitem"
+              className="fe-context-item"
+              onClick={() => {
+                const target = contextMenu.entry;
+                onClose();
+                onForgetPassword(target.path);
+              }}
+            >
+              <KeyRound size={14} aria-hidden="true" />
+              <span>Esquecer senha salva</span>
+            </button>
+          )}
+          {!virtualLocation && (
+            <>
+              <div className="fe-context-divider" role="separator" />
+              <button
+                type="button"
+                role="menuitem"
+                className="fe-context-item"
+                onClick={() => {
+                  const target = contextMenu.entry;
+                  onClose();
+                  onRename(target);
+                }}
+              >
+                <Pencil size={14} aria-hidden="true" />
+                <span>Renomear</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="fe-context-item is-danger"
+                onClick={() => {
+                  const target = contextMenu.entry;
+                  onClose();
+                  onTrash(target);
+                }}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                <span>Mover para Lixeira</span>
+              </button>
+            </>
+          )}
         </div>
       )}
     </>

@@ -12,6 +12,7 @@ pub mod dev_ports;
 pub mod disk_analyzer;
 pub mod disk_cleanup;
 pub mod domain;
+pub mod explorer_network;
 pub mod file_explorer;
 pub mod hardware_telemetry;
 pub mod launcher;
@@ -381,6 +382,9 @@ pub fn run() {
             custom_dock::get_shell_brightness,
             custom_dock::shell_dock_set_layout,
             file_explorer::explorer_get_quick_access,
+            explorer_network::explorer_get_network,
+            explorer_network::explorer_network_login,
+            explorer_network::explorer_network_forget,
             file_explorer::explorer_list_directory,
             file_explorer::explorer_search_in_dir,
             file_explorer::explorer_preview_file,

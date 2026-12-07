@@ -42,6 +42,7 @@ sysinfo = "0.37"
 # código compile no Linux (e futuramente no macOS) com backends próprios.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61.2", features = [
+    "Win32_NetworkManagement_WNet",
     "Win32_System_Power",
     "Win32_System_SystemInformation",
     "Win32_UI_Input_KeyboardAndMouse",

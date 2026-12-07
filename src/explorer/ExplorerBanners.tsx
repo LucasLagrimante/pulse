@@ -13,10 +13,16 @@ export function ExplorerBanners({ activeTab, banner, onClearSearch, onDismissBan
   return (
     <>
           {activeTab.searchResults !== null && (
-            <div className="fe-banner is-info">
+            <div className={`fe-banner ${activeTab.searchPartial ? "is-warn" : "is-info"}`}>
               <span>
-                Busca em subpastas para <strong>"{activeTab.searchQueryApplied}"</strong>:{" "}
-                {activeTab.searchResults.length} resultado(s).
+                Nomes contendo <strong>"{activeTab.searchQueryApplied}"</strong> nesta pasta e nas
+                subpastas: {activeTab.searchTotal}{" "}
+                {activeTab.searchTotal === 1 ? "resultado" : "resultados"}
+                {activeTab.searchTotal > activeTab.searchResults.length &&
+                  ` (exibindo os ${activeTab.searchResults.length} mais relevantes)`}
+                .
+                {activeTab.searchPartial &&
+                  " Busca parcial: a pasta é grande demais para varrer inteira a tempo. Entre numa subpasta para refinar."}
               </span>
               <button type="button" className="fe-pill-btn" onClick={onClearSearch}>
                 Voltar à pasta

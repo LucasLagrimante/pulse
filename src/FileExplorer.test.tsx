@@ -298,14 +298,19 @@ describe("FileExplorer component", () => {
         return Promise.resolve(listings[path] ?? listings["C:\\Users\\dev"]) as never;
       }
       if (command === "explorer_search_in_dir") {
-        return Promise.resolve([
-          makeEntry({
-            name: "main.rs",
-            path: "C:\\Users\\dev\\Projetos\\main.rs",
-            sizeBytes: 4096,
-            extension: "rs",
-          }),
-        ]) as never;
+        return Promise.resolve({
+          entries: [
+            makeEntry({
+              name: "Relatório_main.rs",
+              path: "C:\\Users\\dev\\Projetos\\Relatório_main.rs",
+              sizeBytes: 4096,
+              extension: "rs",
+            }),
+          ],
+          totalMatches: 1,
+          partial: false,
+          scanned: 42,
+        }) as never;
       }
       return Promise.resolve(null) as never;
     });
@@ -316,21 +321,27 @@ describe("FileExplorer component", () => {
       expect(screen.getByText("notas.md")).toBeInTheDocument();
     });
 
-    // Filtro instantâneo
-    const searchInput = screen.getByLabelText("Filtrar itens ou pesquisar");
-    fireEvent.change(searchInput, { target: { value: "main" } });
+    // Busca em destaque: filtra na hora e consulta as subpastas ao digitar
+    // (parte do nome, sem acento), sem precisar de botão.
+    const searchInput = screen.getByLabelText("Buscar arquivos e pastas");
+    fireEvent.change(searchInput, { target: { value: "relat" } });
     expect(screen.queryByText("notas.md")).not.toBeInTheDocument();
-
-    // Busca nas subpastas
-    fireEvent.click(screen.getByRole("button", { name: /Buscar nas subpastas/i }));
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("explorer_search_in_dir", {
         root: "C:\\Users\\dev",
-        query: "main",
-        maxResults: 200,
+        query: "relat",
+        maxResults: 300,
+        includeHidden: false,
       });
     });
-    expect(screen.getByText("main.rs")).toBeInTheDocument();
+    expect(await screen.findByText("Relatório_main.rs")).toBeInTheDocument();
+    expect(screen.getByText("1 resultado")).toBeInTheDocument();
+
+    // "Só esta pasta" volta ao filtro local, sem consultar subpastas
+    fireEvent.click(screen.getByRole("button", { name: /Só esta pasta/i }));
+    expect(screen.queryByText("Relatório_main.rs")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Subpastas/i }));
+    expect(await screen.findByText("Relatório_main.rs")).toBeInTheDocument();
 
     // Volta à pasta e alterna para grade
     fireEvent.click(screen.getByRole("button", { name: "Voltar à pasta" }));
@@ -515,5 +526,199 @@ describe("FileExplorer component", () => {
     await waitFor(() => {
       expect(within(screen.getByRole("table")).queryByText("final.txt")).not.toBeInTheDocument();
     });
+  });
+});
+
+describe("FileExplorer network locations", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lists network servers in the sidebar and browses shares read-only", async () => {
+    const home: DirectoryListing = {
+      path: "/home/dev",
+      parentPath: "/home",
+      breadcrumbs: [{ name: "dev", path: "/home/dev" }],
+      entries: [makeEntry({ name: "notas.md", path: "/home/dev/notas.md", extension: "md" })],
+      truncated: false,
+      totalSeen: 1,
+      dirCount: 0,
+      fileCount: 1,
+    };
+    const dc: DirectoryListing = {
+      path: "smb://DC",
+      parentPath: "smb://",
+      breadcrumbs: [
+        { name: "Rede", path: "smb://" },
+        { name: "DC", path: "smb://DC" },
+      ],
+      entries: [
+        makeEntry({
+          name: "Publico",
+          path: "smb://DC/Publico",
+          isDir: true,
+          sizeBytes: null,
+          extension: null,
+          readonly: true,
+        }),
+      ],
+      truncated: false,
+      totalSeen: 1,
+      dirCount: 1,
+      fileCount: 0,
+      isVirtual: true,
+    };
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "explorer_get_quick_access") {
+        return Promise.resolve({ ...makeQuickAccess(), defaultPath: "/home/dev" }) as never;
+      }
+      if (command === "explorer_get_network") {
+        return Promise.resolve({
+          discoveryAvailable: true,
+          unavailableReason: null,
+          locations: [{ path: "smb://DC", label: "DC", kind: "host", detail: "192.168.1.125" }],
+        }) as never;
+      }
+      if (command === "explorer_list_directory") {
+        const { path } = args as { path: string };
+        return Promise.resolve(path === "smb://DC" ? dc : home) as never;
+      }
+      if (command === "explorer_preview_file") {
+        return Promise.reject("sem prévia") as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+
+    render(<FileExplorer />);
+
+    const host = await screen.findByRole("button", { name: /DC\s*192\.168\.1\.125/ });
+    expect(screen.getByRole("button", { name: /Rede local/ })).toBeInTheDocument();
+    fireEvent.click(host);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("explorer_list_directory", {
+        path: "smb://DC",
+        showHidden: false,
+      });
+    });
+    expect(await screen.findByText("Publico")).toBeInTheDocument();
+
+    // Lista virtual: sem criar pasta nem busca recursiva; seleção sem lixeira/renomear.
+    expect(screen.getByRole("button", { name: /Nova pasta/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Subpastas/ })).toBeDisabled();
+    fireEvent.click(screen.getByText("Publico"));
+    expect(screen.queryByRole("button", { name: /^Lixeira$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Renomear$/ })).not.toBeInTheDocument();
+  });
+
+  it("asks for credentials when a share requires a password and opens it after login", async () => {
+    const home: DirectoryListing = {
+      path: "/home/dev",
+      parentPath: "/home",
+      breadcrumbs: [{ name: "dev", path: "/home/dev" }],
+      entries: [],
+      truncated: false,
+      totalSeen: 0,
+      dirCount: 0,
+      fileCount: 0,
+    };
+    const mounted: DirectoryListing = {
+      path: "/run/user/1000/gvfs/smb-share:server=192.168.1.125,share=diretoria",
+      parentPath: "smb://DC",
+      breadcrumbs: [
+        { name: "Rede", path: "smb://" },
+        { name: "DC", path: "smb://DC" },
+        {
+          name: "Diretoria",
+          path: "/run/user/1000/gvfs/smb-share:server=192.168.1.125,share=diretoria",
+        },
+      ],
+      entries: [
+        makeEntry({
+          name: "ata.pdf",
+          path: "/run/user/1000/gvfs/smb-share:server=192.168.1.125,share=diretoria/ata.pdf",
+          extension: "pdf",
+        }),
+      ],
+      truncated: false,
+      totalSeen: 1,
+      dirCount: 0,
+      fileCount: 1,
+    };
+    let loggedIn = false;
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "explorer_get_quick_access") {
+        return Promise.resolve({ ...makeQuickAccess(), defaultPath: "/home/dev" }) as never;
+      }
+      if (command === "explorer_get_network") {
+        return Promise.resolve({
+          discoveryAvailable: true,
+          unavailableReason: null,
+          locations: [],
+        }) as never;
+      }
+      if (command === "explorer_list_directory") {
+        const { path } = args as { path: string };
+        if (path !== "smb://DC/Diretoria") return Promise.resolve(home) as never;
+        if (loggedIn) return Promise.resolve(mounted) as never;
+        return Promise.reject(
+          `PULSE_SMB_AUTH:${JSON.stringify({
+            path: "smb://DC/Diretoria",
+            host: "DC",
+            share: "Diretoria",
+            mode: "form",
+            message: "\\\\DC\\Diretoria exige usuário e senha.",
+            savedRejected: false,
+            username: null,
+            domain: null,
+          })}`,
+        ) as never;
+      }
+      if (command === "explorer_network_login") {
+        loggedIn = true;
+        return Promise.resolve({
+          path: "smb://DC/Diretoria",
+          remembered: true,
+          note: null,
+        }) as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+
+    render(<FileExplorer />);
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("explorer_list_directory", {
+        path: "/home/dev",
+        showHidden: false,
+      });
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Editar caminho" }));
+    const pathInput = screen.getByRole("textbox", { name: "Caminho da pasta" });
+    fireEvent.change(pathInput, { target: { value: "smb://DC/Diretoria" } });
+    fireEvent.keyDown(pathInput, { key: "Enter" });
+
+    const dialog = await screen.findByRole("dialog", { name: /Entrar em \\\\DC\\Diretoria/ });
+    expect(within(dialog).getByText(/exige usuário e senha/)).toBeInTheDocument();
+    const enter = within(dialog).getByRole("button", { name: "Entrar" });
+    expect(enter).toBeDisabled();
+
+    fireEvent.change(within(dialog).getByLabelText("Usuário"), { target: { value: "ana" } });
+    fireEvent.change(within(dialog).getByLabelText("Domínio"), { target: { value: "EMPRESA" } });
+    fireEvent.change(within(dialog).getByLabelText("Senha"), { target: { value: "segredo" } });
+    fireEvent.click(enter);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("explorer_network_login", {
+        path: "smb://DC/Diretoria",
+        username: "ana",
+        domain: "EMPRESA",
+        password: "segredo",
+        remember: true,
+      });
+    });
+    expect(await screen.findByText("ata.pdf")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByText(/senha ficou guardada no cofre/)).toBeInTheDocument();
   });
 });
