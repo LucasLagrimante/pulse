@@ -352,6 +352,43 @@ describe("lista de instalados", () => {
     expect(screen.queryByText("0 B")).not.toBeInTheDocument();
   });
 
+  it("só mostra estatística de medição quando existe medição", async () => {
+    render(<UninstallHub />);
+    await screen.findByText("Foto Studio");
+    // Sem pasta medida, todas as linhas trazem a origem do tamanho: "0 de 2" é ruído.
+    expect(screen.queryByText("Medidos no disco")).not.toBeInTheDocument();
+    // Metodologia vive no title da estatística, não como parágrafo fixo na tela.
+    expect(screen.queryByText(/Tamanho medido pelo Pulse no disco/)).not.toBeInTheDocument();
+  });
+
+  it("mostra quantos programas foram medidos quando há medição", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string, args?: unknown) => {
+      if (cmd === "measure_installed_app_sizes") {
+        return Promise.resolve(
+          (args as { appIds: string[] }).appIds.map(appId => ({ appId, measuredBytes: 1024, complete: true, fileCount: 1 })),
+        );
+      }
+      return Promise.resolve(defaultInvoke(cmd));
+    });
+    render(<UninstallHub />);
+    expect(await screen.findByText("Medidos no disco")).toBeInTheDocument();
+    expect(screen.getByText("2 de 2")).toBeInTheDocument();
+  });
+
+  it("linha sem fabricante e sem versão não inventa rótulo", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      Promise.resolve(
+        cmd === "list_installed_apps"
+          ? snapshot({ apps: [app({ publisher: null, version: null })], totalCount: 1 })
+          : defaultInvoke(cmd),
+      ),
+    );
+    render(<UninstallHub />);
+    const row = (await screen.findByText("Foto Studio")).closest(".dt-row") as HTMLElement;
+    expect(row.querySelector(".dt-name small")).toBeNull();
+    expect(screen.queryByText(/Fabricante indisponível/)).not.toBeInTheDocument();
+  });
+
   it("declara leitura parcial em vez de fingir lista completa", async () => {
     vi.mocked(invoke).mockImplementation((cmd: string) =>
       Promise.resolve(
@@ -509,7 +546,7 @@ describe("varredura em segundo plano", () => {
     expect(screen.queryByText(/Exibindo a última varredura/)).not.toBeInTheDocument();
     // A lista volta só pela leitura nova do registro.
     expect(await screen.findByText("Foto Studio")).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByText(/de 2$/)).toBeInTheDocument());
+    await waitFor(() => expect(vi.mocked(invoke)).toHaveBeenCalledWith("list_installed_apps", expect.anything()));
   });
 });
 

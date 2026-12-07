@@ -137,6 +137,28 @@ Cortes:
 Teste: `NetworkSecurity.test.tsx` trava o nome acessível completo das duas linhas do fixture e a
 ausência das dicas zeradas com "todos medidos" no lugar.
 
+## Tela 5 — Desinstalar programas (2026-12-06)
+
+963 → **751** caracteres, 63 → **60** nós de texto, com os mesmos 23 botões, 2 cabeçalhos e 2
+seções. `overflowX` = 0 e `crash: false` nos dois temas (1440×900 e 1180×780); `noiseClasses`
+passou de `["dt-note"]` para vazio e o detector de sombra segue `total: 0`, `errors: []`.
+
+Cortes:
+
+1. **Parágrafo de metodologia fixo na tela (187 chars).** "Tamanho medido pelo Pulse no disco:
+   pasta do programa… Sem pasta, vale a estimativa do instalador." saiu do corpo e virou `title`
+   da estatística "Medidos no disco". O `dt-note` só aparece agora quando existe leitura parcial
+   (estado real, não aula).
+2. **Estatística de zero.** "Medidos no disco 0 de 2" só aparece com base: enquanto nada foi
+   medido, a origem do número já está na badge de cada linha ("estimado", "medido").
+3. **"Fabricante indisponível" em cada linha.** O `<small>` do nome só existe quando há dado
+   (fabricante, versão ou Windows Installer); ausência de dado não vira rótulo.
+
+Teste: `UninstallHub.test.tsx` ganhou três casos (estatística ausente sem medição e sem o
+parágrafo de método, estatística "2 de 2" quando há medição, linha sem fabricante sem `<small>`
+nem "Fabricante indisponível"). O teste de cache vencido usava "de 2" como sinal de leitura nova
+e passou a verificar a chamada `list_installed_apps`.
+
 ## Resíduo conhecido (não é desta tela)
 
 - **O mesmo processo aparece em duas seções.** "Processos detectados" mostra
@@ -154,8 +176,8 @@ ausência das dicas zeradas com "todos medidos" no lugar.
 
 ## Próximas telas (ordem por densidade medida)
 
-Armazenamento e Rede e segurança fechadas em 2026-12-06. Restam, nesta ordem:
-Desinstalar programas, Visão geral, Cotas de IA, Serviços e atualizações, Atividade,
+Armazenamento e Rede e segurança fechadas em 2026-12-06; Desinstalar programas fechada em
+2026-12-06. Restam, nesta ordem: Visão geral, Cotas de IA, Serviços e atualizações, Atividade,
 Inicialização e segurança.
 
 ## Regras que a rodada fixou
