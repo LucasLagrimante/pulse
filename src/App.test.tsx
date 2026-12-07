@@ -2451,6 +2451,37 @@ describe("Pulse application shell", () => {
     expect(names()).toEqual(["Slow", "Quick", "Off"]);
   });
 
+  it("mantém comando e metodologia fora da dobra da Inicialização (P2-4)", async () => {
+    const command = "C:\\Program Files\\7-Zip\\7zFM.exe";
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "list_startup_items") {
+        return Promise.resolve([
+          { name: "7-Zip", command, origin: "Startup (Usuário)", enabled: true, canChange: true, impact: "Baixo impacto", startupTimeMs: 120 },
+        ]) as never;
+      }
+      return Promise.resolve([]) as never;
+    });
+
+    render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: /Inicialização e segurança/ }));
+    const origin = await screen.findByText("Startup (Usuário)");
+
+    // A linha visível mostra só a origem; o comando fica no title e no texto para leitor de tela.
+    expect(origin.textContent).toBe("Startup (Usuário)");
+    const identity = origin.closest(".dt-identity");
+    expect(identity?.getAttribute("title")).toBe(command);
+    expect(origin.parentElement?.querySelector(".sr-only")?.textContent).toBe(command);
+
+    // Metodologia sai da dobra e vira ajuda com nome acessível.
+    expect(document.querySelector(".dt-note")).toBeNull();
+    const info = screen.getByRole("img", { name: /StartupApproved|Autostart/ });
+    expect(info.getAttribute("title")).toBe(info.getAttribute("aria-label"));
+
+    // Sem item de alto impacto, o aviso não ocupa espaço.
+    const section = document.querySelector(".st-hub") as HTMLElement;
+    expect(within(section).queryByRole("note")).toBeNull();
+  });
+
   it("shows the structured diagnostic of a failed event and the log folder", async () => {
     vi.mocked(invoke).mockImplementation((command: string) => {
       if (command === "get_debug_mode") return Promise.resolve(true) as never;
