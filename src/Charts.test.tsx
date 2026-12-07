@@ -114,6 +114,15 @@ describe("MiniCapacityBar component", () => {
     expect(screen.getByText(/USADO —/)).toBeInTheDocument();
     expect(screen.getByText(/LIVRE —/)).toBeInTheDocument();
   });
+
+  it("omite o rótulo USADO quando o card já mostra o valor", () => {
+    render(
+      <MiniCapacityBar usedGb={150} totalGb={500} percent={30} ariaLabel="Uso de disco" showUsedLabel={false} />,
+    );
+
+    expect(screen.queryByText(/USADO/)).not.toBeInTheDocument();
+    expect(screen.getByText(/LIVRE 350 GB/)).toBeInTheDocument();
+  });
 });
 
 describe("DetailedResourceChart component", () => {

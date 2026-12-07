@@ -225,7 +225,6 @@ export function ScanFoldersBar({
     <section className="panel scan-folders-panel" aria-labelledby="scan-folders-title">
       <div className="panel-title">
         <div>
-          <p className="eyebrow">ESCOPO DE VARREDURA</p>
           <h3 id="scan-folders-title">Pastas monitoradas ({6 + customFolders.length})</h3>
         </div>
         <button
@@ -241,10 +240,12 @@ export function ScanFoldersBar({
       {showConfig && (
         <div className="scan-folders-body">
           <div className="scan-folders-list">
-            <div className="scan-folder-chip default-chip" title={pc.defaultFoldersTitle}>
+            <div
+              className="scan-folder-chip default-chip"
+              title={`${pc.defaultFoldersTitle}: Downloads, Documentos, Desktop, Imagens, Vídeos, Músicas`}
+            >
               <FileIcon folder />
-              <span className="folder-name">Padrão do Usuário (Downloads, Documentos, Desktop, Imagens, Vídeos, Músicas)</span>
-              <span className="folder-badge">PADRÃO</span>
+              <span className="folder-name">Padrão do Usuário</span>
             </div>
 
             {customFolders.map(folder => (
@@ -471,7 +472,6 @@ export function FileList({
     <section className="panel recent-panel" aria-labelledby="recent-title">
       <div className="panel-title">
         <div>
-          <p className="eyebrow">ESCOPO LOCAL</p>
           <h3 id="recent-title">Arquivos recentes</h3>
         </div>
         <button className="text-button" onClick={onRefresh} disabled={busy}>

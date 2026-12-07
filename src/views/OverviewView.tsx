@@ -102,6 +102,7 @@ export function OverviewView({ activeArea, busy, cpuChartLoading, cpuHistory, cu
                   color={diskCapacityColor(diskHealth)}
                   ariaLabel="Gráfico de ocupação de disco"
                   loading={overviewLoading}
+                  showUsedLabel={false}
                 />
               </button>
               <button
@@ -135,7 +136,6 @@ export function OverviewView({ activeArea, busy, cpuChartLoading, cpuHistory, cu
               <section className="panel process-panel">
                 <div className="panel-title">
                   <h3>Processos com mais RAM</h3>
-                  <span className="live-dot">AO VIVO</span>
                 </div>
                 <ProcessList processes={processes} />
               </section>
