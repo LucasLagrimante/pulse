@@ -24,6 +24,8 @@ pub mod linux_apps;
 #[cfg(target_os = "linux")]
 pub mod linux_controls;
 #[cfg(target_os = "linux")]
+mod linux_display;
+#[cfg(target_os = "linux")]
 pub mod linux_dock;
 #[cfg(target_os = "linux")]
 pub mod linux_menu;
@@ -171,6 +173,9 @@ pub fn init(app: AppHandle) {
                 if let Err(err) = apply_config(&config) {
                     crate::debug::record("custom_dock_init", 0, Err(&err));
                 }
+                // Autostart: o KScreen e o plasmashell ainda podem estar assentando.
+                #[cfg(target_os = "linux")]
+                linux_display::schedule_boot_rechecks();
             });
     } else {
         #[cfg(windows)]
@@ -470,6 +475,10 @@ pub fn apply_config(config: &BetaFeaturesConfig) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 fn apply_linux_shell(app: &AppHandle, config: &BetaFeaturesConfig) -> Result<(), String> {
     linux_topbar::apply_config(app, config)?;
+    if config.custom_dock {
+        // Troca de monitor/resolução reaplica a geometria (o `WM_DISPLAYCHANGE` do Windows).
+        linux_display::watch(app);
+    }
     if let Err(err) = linux_dock::apply_config(app, config) {
         crate::debug::record("custom_dock_dock", 0, Err(&err));
     }
