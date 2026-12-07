@@ -164,9 +164,8 @@ describe("helpers puros", () => {
     expect(formatCount(Number.NaN)).toBe("Indisponível");
   });
 
-  it("formatPid só mostra PID para serviço em execução", () => {
+  it("formatPid devolve o PID ou a ausência dele", () => {
     expect(formatPid(service({ processId: 77 }))).toBe("PID 77");
-    expect(formatPid(service({ state: "Parado", processId: null }))).toBe("Processo inativo");
     expect(formatPid(service({ processId: null }))).toBe("PID indisponível");
   });
 
@@ -287,10 +286,11 @@ describe("Aba de serviços", () => {
     await waitFor(() => expect(screen.getByText("Audio do Windows")).toBeTruthy());
     expect(screen.getByText("Fila de Impressao")).toBeTruthy();
     const resumo = within(screen.getByLabelText("Resumo dos serviços"));
-    expect(within(resumo.getByText("Total").parentElement as HTMLElement).getByText("3")).toBeTruthy();
     expect(within(resumo.getByText("Em execução").parentElement as HTMLElement).getByText("1")).toBeTruthy();
     expect(resumo.getByText("Parados")).toBeTruthy();
     expect(resumo.getByText("Pausados")).toBeTruthy();
+    // O total vive no badge da aba e no chip "Todos": repetir aqui era a terceira cópia.
+    expect(resumo.queryByText("Total")).toBeNull();
   });
 
   it("mostra PID apenas do serviço em execução", async () => {
@@ -298,7 +298,29 @@ describe("Aba de serviços", () => {
     await abrirAbaServicos();
     await waitFor(() => expect(screen.getByText("Audio do Windows")).toBeTruthy());
     expect(screen.getByText("PID 900")).toBeTruthy();
-    expect(screen.getAllByText("Processo inativo")).toHaveLength(2);
+    // Serviço parado não anuncia a ausência do PID: o estado ao lado já diz que parou.
+    expect(screen.queryByText("Processo inativo")).toBeNull();
+  });
+
+  it("não inventa executável quando o serviço não informa o caminho", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) =>
+      Promise.resolve(
+        cmd === "list_windows_services"
+          ? servicesSnapshot({
+              services: [
+                service({ name: "SemCaminho", displayName: "Servico sem caminho", executablePath: null }),
+              ],
+              runningCount: 1,
+              totalCount: 1,
+            })
+          : defaultInvoke(cmd),
+      ),
+    );
+    render(<ServicesHub />);
+    await abrirAbaServicos();
+    await waitFor(() => expect(screen.getByText("Servico sem caminho")).toBeTruthy());
+    expect(screen.queryByText(/Executável indisponível/)).toBeNull();
+    expect(screen.getByText("SemCaminho")).toBeTruthy();
   });
 
   it("filtra por estado através do select", async () => {
