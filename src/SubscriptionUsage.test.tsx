@@ -80,6 +80,28 @@ describe("SubscriptionUsage", () => {
     expect(screen.queryByText("0% restante")).not.toBeInTheDocument();
   });
 
+  it("mantém a densidade da tela de Cotas sem repetir a afirmação de privacidade", async () => {
+    vi.mocked(invoke).mockResolvedValue(report as never);
+    render(<SubscriptionUsage />);
+
+    expect(await screen.findByRole("heading", { name: "Provedores monitorados" })).toBeInTheDocument();
+    // o cabeçalho do módulo já nomeia a tela: sem eyebrow nem título repetido no painel
+    expect(screen.queryByText("ASSINATURAS DE IA")).not.toBeInTheDocument();
+    expect(screen.queryByText("Limites e Cotas")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Leitura local e oficial de cotas/)).not.toBeInTheDocument();
+    // a nota de privacidade sai uma vez só, com o texto que vem do backend
+    expect(screen.queryByText("Leitura privada e segura.")).not.toBeInTheDocument();
+    expect(screen.getByText(report.privacyNote)).toBeInTheDocument();
+  });
+
+  it("anuncia o carregamento uma vez no painel", () => {
+    vi.mocked(invoke).mockReturnValue(new Promise(() => {}) as never);
+    render(<SubscriptionUsage />);
+
+    expect(screen.getByText("CARREGANDO COTAS LOCAIS")).toBeInTheDocument();
+    expect(screen.queryByText(/Consultando fontes oficiais e credenciais locais/)).not.toBeInTheDocument();
+  });
+
   it("forces a provider refresh without hiding the current report", async () => {
     vi.mocked(invoke).mockResolvedValue(report as never);
     render(<SubscriptionUsage />);
