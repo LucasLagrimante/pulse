@@ -227,7 +227,7 @@ describe("ShellTopBar", () => {
       if (command === "get_shell_topbar_snapshot") {
         return Promise.resolve({
           ...snapshot,
-          widgets: ["network"],
+          widgets: ["network", "brightness"],
           netKind: "ethernet",
           netInterface: "enp4s0",
           brightnessPercent: 30,
@@ -244,6 +244,24 @@ describe("ShellTopBar", () => {
 
     fireEvent.wheel(brightness, { deltaY: -100 });
     expect(invoke).toHaveBeenCalledWith("shell_set_brightness", { percent: 35 });
+  });
+
+  it("respeita a posição configurada de brilho e bateria", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_topbar_snapshot") {
+        return Promise.resolve({
+          ...snapshot,
+          widgets: ["battery", "brightness", "cpu"],
+          brightnessPercent: 30,
+          battery: { percent: 80, charging: false },
+        }) as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+    render(<ShellTopBar />);
+    await screen.findByText("30%");
+    const order = Array.from(document.querySelectorAll("[data-widget]")).map(el => el.getAttribute("data-widget"));
+    expect(order).toEqual(["battery", "brightness", "cpu"]);
   });
 
   it("abre o popup do widget e o Desempenho no duplo clique", async () => {

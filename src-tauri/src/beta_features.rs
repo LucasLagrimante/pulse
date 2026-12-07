@@ -12,7 +12,7 @@ pub const MIN_DOCK_ICON_SIZE: u32 = 32;
 pub const MAX_DOCK_ICON_SIZE: u32 = 64;
 const MAX_PINNED_APPS: usize = 24;
 
-pub const ALL_TOP_BAR_WIDGETS: [&str; 9] = [
+pub const ALL_TOP_BAR_WIDGETS: [&str; 11] = [
     "cpu",
     "ram",
     "gpu",
@@ -21,6 +21,8 @@ pub const ALL_TOP_BAR_WIDGETS: [&str; 9] = [
     "quotas",
     "tray",
     "volume",
+    "brightness",
+    "battery",
     "clock",
 ];
 
@@ -34,6 +36,8 @@ pub fn default_top_bar_widgets() -> Vec<String> {
         "tray".to_owned(),
         "volume".to_owned(),
         "clock".to_owned(),
+        "brightness".to_owned(),
+        "battery".to_owned(),
     ]
 }
 
@@ -581,7 +585,9 @@ mod tests {
                 "quotas",
                 "tray",
                 "volume",
-                "clock"
+                "clock",
+                "brightness",
+                "battery"
             ]
         );
     }
