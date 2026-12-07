@@ -289,11 +289,43 @@ Resíduos desta tela (não são ruído de rótulo):
   localizado (`security_audit.rs` mapeia `SERVICE_RUNNING` → `Em execução`), então não é copy do
   front.
 
+## Tela 9 — Atividade (2026-12-07)
+
+757 → **685** caracteres, 64 → **63** nós de texto, mesmos 21 controles, 3 cabeçalhos e 3 seções.
+`overflowX` = 0 e `crash: false` em escuro 1440×900, claro 1440×900 e escuro 1180×780.
+
+Cortes:
+
+1. **`Grupos de aplicativos em execução` repetia o título do módulo** (`Atividade — processos em
+   execução`): terceira cópia das mesmas palavras na mesma dobra. Virou `Grupos monitorados`.
+2. **Instrução de hover saiu da linha visível.** "passe o mouse sobre uma linha para ver a ação
+   dela" é affordance do próprio componente (`.row-hl`/`.row-action` acendem no hover e no
+   `focus-within`); sobrevive como `title` do cabeçalho do painel.
+3. **Detalhe da linha repetia o nome do grupo.** Com `displayName` igual a `name` (ou sem
+   `displayName`), o `<small>` imprimia o mesmo texto do `<strong>`. Agora o nome é excluído do
+   detalhe quando coincide com o rótulo; o fallback `PID <n>` mantém a identidade honesta e o
+   `title` da identidade continua com nome, editor e caminho completos.
+
+Testes: `ActivityProcessTable.test.tsx` ganhou o caso "não repete o nome do grupo" e o teste de
+linha por botão passou a esperar `Google LLC` sozinho; `App.test.tsx` atualizou o título da aba.
+
+Resíduos desta tela (não são ruído de rótulo):
+
+- **`AO VIVO`** é estado da coleta, não rótulo decorativo.
+- **Resumo × linha** (`Grupos 1`, `RAM somada 256 MB`) repetem a medida da tabela quando há um só
+  grupo — são escalas diferentes (agregado × item) e o resumo sobrevive ao filtro.
+- **`GPU —` no cabeçalho** só aparece quando o driver não expõe contadores; o `title` explica a
+  ausência e as células mantêm `—` em vez de zero falso.
+- **Intro do módulo** (87 chars) é chrome do `ShellHeading`, como nas outras abas.
+
 ## Próximas telas (ordem por densidade medida)
 
 Armazenamento e Rede e segurança fechadas em 2026-12-06; Desinstalar programas fechada em
 2026-12-06; Visão geral fechada em 2026-12-07; Cotas de IA fechada em 2026-12-07; Serviços e
-atualizações fechada em 2026-12-07. Restam, nesta ordem: Atividade, Inicialização e segurança.
+atualizações fechada em 2026-12-07; Atividade fechada em 2026-12-07. Resta: Inicialização e
+segurança — o fixture não entrega itens de inicialização, então a tela é medida no estado vazio
+(`statePanels: 1`, resumo todo em `—`); o corte precisa de fixture com itens reais para ser
+comparável.
 
 ## Regras que a rodada fixou
 
