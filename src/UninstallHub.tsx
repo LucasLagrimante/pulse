@@ -674,19 +674,19 @@ export function UninstallHub() {
                 {knownTotals.length ? formatBytes(totalKnownBytes) : "—"}
               </dd>
             </div>
-            <div>
-              <dt>Medidos no disco</dt>
-              <dd title="Programas cuja pasta de instalação foi medida pelo Pulse; os demais usam a estimativa do instalador">
-                {measuring ? `${measuredCount}…` : `${measuredCount} de ${apps.length}`}
-              </dd>
-            </div>
+            {(measuring || measuredCount > 0) && (
+              <div>
+                <dt>Medidos no disco</dt>
+                <dd title="Programa + dados (AppData/ProgramData) medidos pelo Pulse; sem pasta, vale a estimativa do instalador. As linhas mostram a origem do número.">
+                  {measuring ? `${measuredCount}…` : `${measuredCount} de ${apps.length}`}
+                </dd>
+              </div>
+            )}
           </dl>
         </div>
-        <p className="dt-note">
-          {snapshot?.partialReason
-            ? `Leitura parcial: ${snapshot.partialReason}`
-            : "Tamanho medido pelo Pulse no disco: pasta do programa (deduzida quando o instalador não a informa) e, à parte, os dados em AppData/ProgramData. Sem pasta, vale a estimativa do instalador."}
-        </p>
+        {snapshot?.partialReason && (
+          <p className="dt-note">Leitura parcial: {snapshot.partialReason}</p>
+        )}
         {cachedAt != null && (
           <p className="dt-note un-cache-note" role="status">
             {`Exibindo a última varredura (${formatScanTime(cachedAt)}); conferindo no disco em segundo plano`}
@@ -752,7 +752,7 @@ export function UninstallHub() {
                 const badge = size ? sizeBadge(size, footprint) : null;
                 const fullBusy = fullMeasuringId === item.id;
                 const details = [
-                  item.publisher ?? `Fabricante ${UNAVAILABLE.toLowerCase()}`,
+                  item.publisher,
                   item.version ? `v${item.version}` : null,
                   item.isMsi ? "Windows Installer" : null,
                 ]
@@ -767,7 +767,7 @@ export function UninstallHub() {
                       </span>
                       <span className="dt-name">
                         <strong>{item.displayName}</strong>
-                        <small>{details}</small>
+                        {details && <small>{details}</small>}
                       </span>
                     </div>
                     <span
