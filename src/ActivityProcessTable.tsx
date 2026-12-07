@@ -187,7 +187,10 @@ export function ActivityProcessTable({
               const count = process.processCount ?? 1;
               const isClosing = terminatingId === process.id;
               const isProtected = isProtectedProcess(process);
-              const details = [process.name, process.publisher].filter(Boolean).join(" · ") || `PID ${process.id}`;
+              const labelKey = String(label).toLocaleLowerCase("pt-BR");
+              const details = [process.name, process.publisher]
+                .filter(part => part && part.toLocaleLowerCase("pt-BR") !== labelKey)
+                .join(" · ") || `PID ${process.id}`;
               return (
                 <li
                   key={`${process.id}-${process.name}`}

@@ -2963,7 +2963,7 @@ describe("Pulse application shell", () => {
   it("renders every primary module with valid native payloads", async () => {
     render(<App />);
     for (const [buttonName, heading] of [
-      [/Atividade/, "Grupos de aplicativos em execução"],
+      [/Atividade/, "Grupos monitorados"],
       [/Desempenho/, "GPU"],
       [/Armazenamento/, "ANÁLISE DE DISCO (TREE SIZE)"],
       [/Inicialização e segurança/, "Desativados"],
