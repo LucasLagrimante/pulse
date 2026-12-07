@@ -217,8 +217,11 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   23 controles, metodologia no `title` e estatística de zero fora); Visão geral (2026-12-07 — 939 →
   819 caracteres, 72 → 66 nós, mesmos 24 controles, selos e eyebrows redundantes fora); Cotas de IA
   (2026-12-07 — 867 → 685 caracteres, 47 → 43 nós, mesmos 20 controles; eyebrow/h3 duplicados fora
-  e três cópias da afirmação de privacidade reduzidas a uma). Método,
-  panorama por tela e resíduos conhecidos em `docs/evolution/visual-density.md`; faltam 3 telas, na
+  e três cópias da afirmação de privacidade reduzidas a uma); Serviços e atualizações (2026-12-07 —
+  Atualizações 757 → 738 caracteres e 62 → 60 nós; Serviços 1.029 → 975 e 88 → 81; mesmos 22 e 32
+  controles; `Total` do resumo, PID e caminho ausentes, `Em segundo plano` e o sufixo `NO TERMINAL`
+  fora). Método,
+  panorama por tela e resíduos conhecidos em `docs/evolution/visual-density.md`; faltam 2 telas, na
   ordem de densidade medida lá.
 - [x] **P2-5 · Paridade de plataforma.** (39450cf, 4c2d4d7)
   Auditar textos de `platformCopy()` e ações Windows-only (ocultar ou marcar indisponível).
