@@ -207,7 +207,7 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   import) e `PerformanceModule` lazy dentro da PerformanceView. Entry
   454,4 → 348,9 kB (gzip 135,2 → 105,8 kB, −23,2%); CSS do entry
   243,6 → 222,4 kB. Nenhum arquivo órfão em `src` (96 arquivos conferidos).
-- [ ] **P2-4 · Densidade e despoluição visual.**
+- [x] **P2-4 · Densidade e despoluição visual.** (fechado em 2026-12-07; último commit 696bf13)
   Uma tela por rodada: remover ruído, agrupar ações, hierarquia tipográfica, alinhamento à grade.
   **Feitas:** Segurança (2026-12-05 — 1.842 → 1.766 caracteres, 97 → 95 nós de texto, mesmos 23
   controles); Desempenho (2026-12-06 — 1.400 → 1.163 caracteres, 104 → 93 nós, mesmos 28
@@ -222,10 +222,10 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   controles; `Total` do resumo, PID e caminho ausentes, `Em segundo plano` e o sufixo `NO TERMINAL`
   fora). Atividade (2026-12-07 — 757 → 685 caracteres, 64 → 63 nós, mesmos 21 controles; título
   do painel sem repetir o módulo, dica de hover no `title` e detalhe da linha sem repetir o nome
-  do grupo). Método,
-  panorama por tela e resíduos conhecidos em `docs/evolution/visual-density.md`; falta 1 tela
-  (Inicialização e segurança), que depende de fixture com itens reais — no estado vazio do
-  `browser-fixture.js` o resumo inteiro é `—` e qualquer corte seria cego.
+  do grupo). Inicialização e segurança (2026-12-07 — 1.349 → 920 caracteres, 85 → 73 nós, mesmos
+  20 controles; `browser-fixture.js` passou a devolver itens, metodologia foi para o `title` de um
+  ícone de ajuda e o comando completo da linha virou `title` + `sr-only`). Método, panorama por
+  tela e resíduos conhecidos em `docs/evolution/visual-density.md`.
 - [x] **P2-5 · Paridade de plataforma.** (39450cf, 4c2d4d7)
   Auditar textos de `platformCopy()` e ações Windows-only (ocultar ou marcar indisponível).
   Fechado em 2026-12-05: auditoria do contrato em `docs/evolution/platform-parity.md` —

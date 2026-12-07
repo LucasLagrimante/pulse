@@ -318,14 +318,34 @@ Resíduos desta tela (não são ruído de rótulo):
   ausência e as células mantêm `—` em vez de zero falso.
 - **Intro do módulo** (87 chars) é chrome do `ShellHeading`, como nas outras abas.
 
+## Tela 10 — Inicialização e segurança (2026-12-07)
+
+O `browser-fixture.js` não devolvia `list_startup_items`, então a tela só existia no estado vazio
+(`statePanels: 1`, resumo todo em `—`) e qualquer corte seria cego. A fatia começou acrescentando
+quatro itens ao fixture (alto/médio/baixo impacto, um desativado e um somente leitura) e só então
+mediu.
+
+Antes/depois (escuro, 1440×900, fixture com itens): `textChars` 1.349 → 920, `textNodes` 85 → 73,
+`buttons` 20 → 20, `badges` 9 → 8 e `noiseClasses` `["dt-note"]` → `[]`. Claro e 1180×780 com os
+mesmos números e `overflowX` = 0; `shadow-clipping-audit` nas 10 abas: `total: 0`,
+`overflowing: 0`, `errors: []`.
+
+- **Metodologia da coleta** (registro HKCU/HKLM, StartupApproved, log de boot) era um parágrafo fixo
+  de 210 caracteres no Windows (100 no Linux) acima da tabela; virou ícone de ajuda com `title` e
+  `aria-label` — continua no nome acessível e sai da dobra.
+- **Selo `AVISO DE DESEMPENHO`** repetia o que a própria frase do aviso já diz. O aviso manteve a
+  contagem em negrito (o teste de plural continua válido) e uma instrução curta.
+- **Linha mostrava `origem · comando completo`**: o comando é diagnóstico, não identidade da linha
+  (o do Edge, com 82 caracteres, dominava a coluna). Ficou a origem visível; o comando vai para o
+  `title` da linha e para um `sr-only`, então hover e leitor de tela não perdem o dado.
+- **Resumo (`Itens/Ativados/Desativados/Alto impacto`) e a coluna `Iniciar`** ficaram: são estado e
+  ação, não repetição.
+
 ## Próximas telas (ordem por densidade medida)
 
-Armazenamento e Rede e segurança fechadas em 2026-12-06; Desinstalar programas fechada em
-2026-12-06; Visão geral fechada em 2026-12-07; Cotas de IA fechada em 2026-12-07; Serviços e
-atualizações fechada em 2026-12-07; Atividade fechada em 2026-12-07. Resta: Inicialização e
-segurança — o fixture não entrega itens de inicialização, então a tela é medida no estado vazio
-(`statePanels: 1`, resumo todo em `—`); o corte precisa de fixture com itens reais para ser
-comparável.
+As dez abas estão fechadas: Armazenamento e Rede e segurança (2026-12-06); Desinstalar programas
+(2026-12-06); Visão geral, Cotas de IA, Serviços e atualizações e Atividade (2026-12-07);
+Inicialização e segurança (2026-12-07, já com fixture de itens). P2-4 fechado.
 
 ## Regras que a rodada fixou
 
