@@ -69,6 +69,26 @@ pub struct PanelState {
     pub min_length: u32,
     #[serde(default)]
     pub max_length: u32,
+    /// Comprimento da tela do painel (largura em cima/embaixo, altura nas
+    /// laterais) quando o estado foi lido; 0 = desconhecido. Os comprimentos são
+    /// px absolutos: sem esta referência, restaurar depois de trocar de monitor
+    /// (3440 → 1920) deixava o painel maior que a tela, vazando pela direita.
+    #[serde(default)]
+    pub screen_length: u32,
+}
+
+/// Comprimento a reaplicar num painel salvo com `saved` px numa tela de
+/// `saved_screen` px, agora numa tela de `current_screen` px. Painel que ocupava
+/// a tela inteira continua ocupando a tela inteira; o resto nunca passa da tela.
+/// 0 = não mexer (medida desconhecida). Espelhado em `FIT_JS`.
+pub fn fit_length(saved: u32, saved_screen: u32, current_screen: u32) -> u32 {
+    if saved == 0 || current_screen == 0 {
+        return saved;
+    }
+    if saved_screen > 0 && saved >= saved_screen {
+        return current_screen;
+    }
+    saved.min(current_screen)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -157,9 +177,16 @@ pub fn is_valid_hiding(value: &str) -> bool {
     !value.is_empty() && value.len() <= 32 && value.chars().all(|c| c.is_ascii_alphabetic())
 }
 
-const REPORT_JS: &str = "var __o=[];var __p=panels();for(var __i=0;__i<__p.length;__i++){var __q=__p[__i];__o.push(__q.id+\"|\"+__q.location+\"|\"+__q.hiding+\"|\"+__q.height+\"|\"+__q.minimumLength+\"|\"+__q.maximumLength);}print(__o.join(\"\\n\"));";
+/// Espelho de [`fit_length`] no script do Plasma.
+const FIT_JS: &str =
+    "function __fit(v,s,L){if(v<=0||L<=0)return v;if(s>0&&v>=s)return L;return Math.min(v,L);}";
 
-/// Só lê: `id|location|hiding|height|minLength|maxLength` por linha.
+/// Relatório de todos os painéis. Declara `__sl(p)`, o comprimento atual da tela
+/// do painel (0 se o Plasma não informar); a declaração é içada, então os
+/// scripts que terminam com este relatório podem usá-la antes dele.
+const REPORT_JS: &str = "function __sl(p){if(p.screen<0)return 0;var g=screenGeometry(p.screen);if(!g)return 0;var v=(p.location==\"left\"||p.location==\"right\");return Math.round(v?g.height:g.width)||0;}var __o=[];var __p=panels();for(var __i=0;__i<__p.length;__i++){var __q=__p[__i];__o.push(__q.id+\"|\"+__q.location+\"|\"+__q.hiding+\"|\"+__q.height+\"|\"+__q.minimumLength+\"|\"+__q.maximumLength+\"|\"+__sl(__q));}print(__o.join(\"\\n\"));";
+
+/// Só lê: `id|location|hiding|height|minLength|maxLength|screenLength` por linha.
 pub fn build_read_script() -> String {
     REPORT_JS.to_owned()
 }
@@ -208,30 +235,32 @@ pub fn build_repair_script() -> String {
     )
 }
 
-/// Devolve cada painel ao `hiding` salvo (por id) e relata o resultado.
+/// Devolve cada painel ao `hiding` salvo (por id) e relata o resultado. Os
+/// comprimentos passam por `__fit` contra a tela atual (ver [`fit_length`]).
 pub fn build_restore_script(states: &[PanelState]) -> String {
     let map = states
         .iter()
         .filter(|s| is_valid_hiding(&s.hiding))
         .map(|s| {
             format!(
-                "\"{}\":[\"{}\",{},{},{}]",
-                s.id, s.hiding, s.height, s.max_length, s.min_length
+                "\"{}\":[\"{}\",{},{},{},{}]",
+                s.id, s.hiding, s.height, s.max_length, s.min_length, s.screen_length
             )
         })
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "var __m={{{map}}};var __a=panels();for(var __j=0;__j<__a.length;__j++){{var __h=__m[String(__a[__j].id)];if(__h!==undefined){{__a[__j].hiding=__h[0];if(__h[1]>0){{__a[__j].height=__h[1];}}if(__h[2]>0){{__a[__j].maximumLength=__h[2];}}if(__h[3]>0){{__a[__j].minimumLength=__h[3];}}}}}}{REPORT_JS}"
+        "{FIT_JS}var __m={{{map}}};var __a=panels();for(var __j=0;__j<__a.length;__j++){{var __h=__m[String(__a[__j].id)];if(__h!==undefined){{var __L=__sl(__a[__j]);__a[__j].hiding=__h[0];if(__h[1]>0){{__a[__j].height=__h[1];}}if(__h[2]>0){{__a[__j].maximumLength=__fit(__h[2],__h[4],__L);}}if(__h[3]>0){{__a[__j].minimumLength=__fit(__h[3],__h[4],__L);}}}}}}{REPORT_JS}"
     )
 }
 
-/// Lê as linhas `id|location|hiding[|height]`; ignora o que não for desse formato.
+/// Lê as linhas `id|location|hiding[|height|min|max|screen]`; ignora o que não
+/// for desse formato. Campos numéricos ausentes viram 0 (desconhecido).
 pub fn parse_report(output: &str) -> Vec<PanelState> {
     output
         .lines()
         .filter_map(|line| {
-            let mut parts = line.trim().splitn(6, '|');
+            let mut parts = line.trim().splitn(7, '|');
             let id = parts.next()?.trim().parse::<u32>().ok()?;
             let location = parts.next()?.trim().to_owned();
             let hiding = parts.next()?.trim().to_owned();
@@ -244,6 +273,7 @@ pub fn parse_report(output: &str) -> Vec<PanelState> {
             let height = num();
             let min_length = num();
             let max_length = num();
+            let screen_length = num();
             (is_valid_hiding(&hiding) && !location.is_empty()).then_some(PanelState {
                 id,
                 location,
@@ -251,6 +281,7 @@ pub fn parse_report(output: &str) -> Vec<PanelState> {
                 height,
                 min_length,
                 max_length,
+                screen_length,
             })
         })
         .collect()
@@ -267,13 +298,15 @@ pub fn verify_hidden(report: &[PanelState], saved: &[PanelState]) -> bool {
         })
 }
 
-/// Cada painel do estado salvo voltou ao `hiding` e à espessura originais.
+/// Cada painel do estado salvo voltou ao `hiding`, à espessura originais e ao
+/// comprimento ajustado à tela atual (`p.screen_length`, ver [`fit_length`]).
 pub fn verify_restored(report: &[PanelState], saved: &[PanelState]) -> bool {
     saved.iter().all(|s| {
         report.iter().find(|p| p.id == s.id).is_none_or(|p| {
             p.hiding == s.hiding
                 && (s.height == 0 || p.height == s.height)
-                && (s.max_length == 0 || p.max_length == s.max_length)
+                && (s.max_length == 0
+                    || p.max_length == fit_length(s.max_length, s.screen_length, p.screen_length))
         })
     })
 }
@@ -721,6 +754,7 @@ mod tests {
             height: 56,
             min_length: 3440,
             max_length: 3440,
+            screen_length: 3440,
         }
     }
 
@@ -752,7 +786,7 @@ mod tests {
 
     #[test]
     fn parses_panel_report_and_skips_garbage() {
-        let out = "3|bottom|none|56|3440|3440\nlixo\n4|top|autohide\n5||none\nx|top|none\n7|left|bad value\n";
+        let out = "3|bottom|none|56|3440|3440|3440\nlixo\n4|top|autohide\n5||none\nx|top|none\n7|left|bad value\n";
         assert_eq!(
             parse_report(out),
             vec![
@@ -764,6 +798,7 @@ mod tests {
                     height: 0,
                     min_length: 0,
                     max_length: 0,
+                    screen_length: 0,
                 }
             ]
         );
@@ -773,13 +808,17 @@ mod tests {
     #[test]
     fn restore_script_maps_original_hiding_by_panel_id() {
         let script = build_restore_script(&[state(3, "none"), state(9, "dodgewindows")]);
-        assert!(script
-            .contains("{\"3\":[\"none\",56,3440,3440],\"9\":[\"dodgewindows\",56,3440,3440]}"));
+        assert!(script.contains(
+            "{\"3\":[\"none\",56,3440,3440,3440],\"9\":[\"dodgewindows\",56,3440,3440,3440]}"
+        ));
         assert!(script.contains("__a[__j].hiding=__h[0]"));
         assert!(script.contains("__a[__j].height=__h[1]"));
-        // Ordem do mapa: [hiding, height, max, min].
-        assert!(script.contains("maximumLength=__h[2]"));
-        assert!(script.contains("minimumLength=__h[3]"));
+        // Ordem do mapa: [hiding, height, max, min, tela]; o comprimento passa
+        // pelo ajuste à tela atual.
+        assert!(script.contains("maximumLength=__fit(__h[2],__h[4],__L)"));
+        assert!(script.contains("minimumLength=__fit(__h[3],__h[4],__L)"));
+        assert!(script.contains("function __fit("));
+        assert!(script.contains("function __sl("));
         // Valor inválido nunca entra no script.
         let unsafe_script = build_restore_script(&[state(1, "x\"+evil+\"")]);
         assert!(unsafe_script.contains("var __m={}"));
@@ -841,6 +880,44 @@ mod tests {
             ..state(3, "none")
         };
         assert!(!verify_restored(&[short], &saved));
+    }
+
+    #[test]
+    fn restored_length_follows_the_current_screen() {
+        // Painel de tela inteira salvo no ultrawide volta inteiro no Full HD.
+        assert_eq!(fit_length(3440, 3440, 1920), 1920);
+        // E volta inteiro também numa tela maior.
+        assert_eq!(fit_length(1920, 1920, 3440), 3440);
+        // Painel parcial mantém o tamanho, mas nunca passa da tela.
+        assert_eq!(fit_length(800, 3440, 1920), 800);
+        assert_eq!(fit_length(2400, 3440, 1920), 1920);
+        // Estado antigo sem a tela salva: só limita ao tamanho atual.
+        assert_eq!(fit_length(3440, 0, 1920), 1920);
+        // Medida desconhecida não é inventada.
+        assert_eq!(fit_length(0, 3440, 1920), 0);
+        assert_eq!(fit_length(3440, 3440, 0), 3440);
+
+        // A verificação aceita o comprimento ajustado, não o px antigo.
+        let saved = [state(3, "none")];
+        let on_full_hd = PanelState {
+            min_length: 1920,
+            max_length: 1920,
+            screen_length: 1920,
+            ..state(3, "none")
+        };
+        assert!(verify_restored(std::slice::from_ref(&on_full_hd), &saved));
+        let overflowing = PanelState {
+            min_length: 3440,
+            max_length: 3440,
+            ..on_full_hd
+        };
+        assert!(!verify_restored(&[overflowing], &saved));
+    }
+
+    #[test]
+    fn report_includes_the_screen_length() {
+        assert!(build_read_script().contains("+\"|\"+__sl(__q)"));
+        assert!(build_hide_script().contains("function __sl("));
     }
 
     #[test]
