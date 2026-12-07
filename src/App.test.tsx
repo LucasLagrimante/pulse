@@ -1592,6 +1592,32 @@ describe("Pulse application shell", () => {
     });
   });
 
+  it("mantém a densidade da Visão geral sem perder estado", async () => {
+    render(<App />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Processos com mais RAM")).toBeInTheDocument();
+    });
+
+    // Selo "AO VIVO" do painel saiu: o cartão de CPU/RAM já anuncia o estado ao vivo.
+    const processPanel = screen.getByText("Processos com mais RAM").closest("section");
+    expect(processPanel).not.toBeNull();
+    expect(within(processPanel as HTMLElement).queryByText("AO VIVO")).not.toBeInTheDocument();
+
+    // Eyebrows de seção só repetiam o título de cada painel.
+    expect(screen.queryByText("ESCOPO DE VARREDURA")).not.toBeInTheDocument();
+    expect(screen.queryByText("ESCOPO LOCAL")).not.toBeInTheDocument();
+
+    // Chip padrão: rótulo curto, lista de pastas no title, sem badge que repete "Padrão".
+    const defaultFolder = screen.getByText("Padrão do Usuário");
+    const chip = defaultFolder.closest(".scan-folder-chip") as HTMLElement;
+    expect(chip.getAttribute("title")).toContain("Downloads");
+    expect(within(chip).queryByText("PADRÃO")).not.toBeInTheDocument();
+
+    // Disco: o cartão do painel já mostra o GB usado, então o medidor não repete o valor.
+    // (O rótulo tem cobertura unitária em Charts.test.tsx.)
+  });
+
   it("shows discreet authorship details and opens official contact links", async () => {
     render(<App />);
 

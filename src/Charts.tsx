@@ -536,6 +536,8 @@ export type MiniCapacityBarProps = {
   color?: string;
   ariaLabel?: string;
   loading?: boolean;
+  /** Rótulo "USADO" duplicando o número já exibido no card: desligue no card do painel. */
+  showUsedLabel?: boolean;
 };
 
 /**
@@ -548,6 +550,7 @@ export const MiniCapacityBar = memo(function MiniCapacityBar({
   color = "var(--neu-accent)",
   ariaLabel = "Capacidade de armazenamento",
   loading = false,
+  showUsedLabel = true,
 }: MiniCapacityBarProps) {
   const safePercent =
     typeof percent === "number" && !Number.isNaN(percent)
@@ -582,7 +585,7 @@ export const MiniCapacityBar = memo(function MiniCapacityBar({
             />
           </div>
           <div className="mini-capacity-labels">
-            <span>USADO {metric(usedGb, " GB")}</span>
+            {showUsedLabel ? <span>USADO {metric(usedGb, " GB")}</span> : null}
             <span>LIVRE {metric(freeGb, " GB")}</span>
           </div>
         </>

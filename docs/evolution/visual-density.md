@@ -159,6 +159,43 @@ parágrafo de método, estatística "2 de 2" quando há medição, linha sem fab
 nem "Fabricante indisponível"). O teste de cache vencido usava "de 2" como sinal de leitura nova
 e passou a verificar a chamada `list_installed_apps`.
 
+## Tela 6 — Visão geral (2026-12-07)
+
+939 → **819** caracteres, 72 → **66** nós de texto, com os mesmos 24 botões, 6 cabeçalhos e 5
+seções (badges 5 → 4). `overflowX` = 0 e `crash: false` nos dois temas (1440×900 e 1180×780);
+detector de sombra `total: 0`, `clipped: []` em todas as abas, `errors: []`.
+
+Cortes:
+
+1. **Eyebrows de seção que só repetiam o título do painel.** "ESCOPO DE VARREDURA" sobre
+   "Pastas monitoradas" e "ESCOPO LOCAL" sobre "Arquivos recentes" saíram; o `h3` já nomeia o
+   painel e os dois componentes só existem nesta tela.
+2. **Selo "AO VIVO" do painel de processos.** O selo já está nos cartões de CPU e RAM, que são a
+   fonte dos mesmos dados; o painel repete o estado pela terceira vez na mesma dobra.
+3. **Chip de pasta padrão com a lista inteira no rótulo.** "Padrão do Usuário (Downloads,
+   Documentos, Desktop, Imagens, Vídeos, Músicas)" virou "Padrão do Usuário", com a enumeração no
+   `title` (junto de `pc.defaultFoldersTitle`); o badge "PADRÃO" saiu porque o próprio rótulo já
+   diz "Padrão".
+4. **"USADO" duplicando o número do cartão de disco.** O cartão mostra o GB usado no `strong` e o
+   `MiniCapacityBar` repetia "USADO 860 GB" abaixo; o medidor ganhou `showUsedLabel` (padrão
+   `true`, desligado só no painel) e segue mostrando o livre.
+
+Testes: `App.test.tsx` ganhou "mantém a densidade da Visão geral sem perder estado" (selo ausente,
+eyebrows ausentes, chip curto com lista no `title`, sem badge "PADRÃO") e `Charts.test.tsx` cobre
+`showUsedLabel={false}`.
+
+Resíduos desta tela (não são ruído de rótulo):
+
+- **Cabeçalho do módulo** (`eyebrow` "VISÃO GERAL / 01" + `h2` "Estado da máquina." + `intro`)
+  é chrome compartilhado do `ShellHeading` — item próprio, não fatia de uma tela. A `intro` da
+  Visão geral (79 chars) é a maior frase da tela, mas carrega a afirmação de produto ("telemetria
+  local") e sai em todas as abas se mexer nela.
+- **"Pastas monitoradas (6)" + um chip "Padrão do Usuário":** são o mesmo dado (as seis pastas
+  padrão são um grupo só); a contagem e o agrupamento continuam visíveis e a enumeração está no
+  `title`.
+- **Rodapé de plataforma do cartão de inicialização** ("Itens detectados no Linux") diz a origem
+  do número e é coberto por teste; o cartão mantém `strong` + badge de ativos.
+
 ## Resíduo conhecido (não é desta tela)
 
 - **O mesmo processo aparece em duas seções.** "Processos detectados" mostra
@@ -177,8 +214,8 @@ e passou a verificar a chamada `list_installed_apps`.
 ## Próximas telas (ordem por densidade medida)
 
 Armazenamento e Rede e segurança fechadas em 2026-12-06; Desinstalar programas fechada em
-2026-12-06. Restam, nesta ordem: Visão geral, Cotas de IA, Serviços e atualizações, Atividade,
-Inicialização e segurança.
+2026-12-06; Visão geral fechada em 2026-12-07. Restam, nesta ordem: Cotas de IA, Serviços e
+atualizações, Atividade, Inicialização e segurança.
 
 ## Regras que a rodada fixou
 
