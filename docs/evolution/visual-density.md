@@ -196,6 +196,42 @@ Resíduos desta tela (não são ruído de rótulo):
 - **Rodapé de plataforma do cartão de inicialização** ("Itens detectados no Linux") diz a origem
   do número e é coberto por teste; o cartão mantém `strong` + badge de ativos.
 
+## Tela 7 — Cotas de IA (2026-12-07)
+
+867 → **685** caracteres, 47 → **43** nós de texto, com os mesmos 20 botões, 3 cabeçalhos e 3
+seções. `overflowX` = 0 e `crash: false` em escuro e claro (1440×900) e em 1180×780; detector de
+sombra `total: 0`, `clipped: []` nas 10 abas nos dois temas, `errors: []`.
+
+Cortes:
+
+1. **Eyebrow "ASSINATURAS DE IA" + h3 "Limites e Cotas".** O `h2` do módulo ("Assinatura —
+   limites disponíveis") e o `eyebrow` "COTAS DE IA / 011" já diziam o mesmo duas vezes; o painel
+   ficou com um título só, **"Provedores monitorados"**, que descreve o que está dentro dele
+   (os cartões são provedores).
+2. **Descrição do painel** ("Leitura local e oficial de cotas, tokens e créditos sem abrir
+   terminais nem expor credenciais.", 94 chars) — era a terceira cópia da mesma afirmação, junto
+   da intro do módulo e da nota de privacidade. A regra `.quota-toolbar p:not(.eyebrow)` ficou
+   morta e saiu junto.
+3. **Rótulo "Leitura privada e segura."** da nota de privacidade: o texto que importa é o que vem
+   do backend (`report.privacyNote`), e ele continua na tela uma vez só. A regra
+   `.quota-privacy-note strong` saiu com o `<strong>`.
+4. **Frase do estado de carregamento** ("Consultando fontes oficiais e credenciais locais…", 49
+   chars): o `aria-label` "Consultando cotas locais" e a headline "CARREGANDO COTAS LOCAIS" já
+   anunciavam o mesmo estado pela segunda e terceira vez.
+
+Testes: `SubscriptionUsage.test.tsx` ganhou "mantém a densidade da tela de Cotas sem repetir a
+afirmação de privacidade" (h3 novo, eyebrow/título/descrição antigos ausentes, `privacyNote` do
+backend presente uma vez) e "anuncia o carregamento uma vez no painel".
+
+Resíduos desta tela (não são ruído de rótulo):
+
+- **Intro do módulo** ("Cotas registradas localmente pelas ferramentas de IA, sem expor
+  credenciais.", 76 chars) é chrome do `ShellHeading`, como a das outras abas — sai em item
+  próprio, não numa fatia de tela.
+- **Estado de carregamento sem esqueleto de linhas:** `QuotaLoading` usa o `disk-panel-loading`
+  (ícone + headline + linha animada). Com a frase redundante fora, a área fica só com headline e
+  a linha; um esqueleto de cartões seria feature, não despoluição.
+
 ## Resíduo conhecido (não é desta tela)
 
 - **O mesmo processo aparece em duas seções.** "Processos detectados" mostra
@@ -214,8 +250,8 @@ Resíduos desta tela (não são ruído de rótulo):
 ## Próximas telas (ordem por densidade medida)
 
 Armazenamento e Rede e segurança fechadas em 2026-12-06; Desinstalar programas fechada em
-2026-12-06; Visão geral fechada em 2026-12-07. Restam, nesta ordem: Cotas de IA, Serviços e
-atualizações, Atividade, Inicialização e segurança.
+2026-12-06; Visão geral fechada em 2026-12-07; Cotas de IA fechada em 2026-12-07. Restam, nesta
+ordem: Serviços e atualizações, Atividade, Inicialização e segurança.
 
 ## Regras que a rodada fixou
 
