@@ -247,11 +247,53 @@ Resíduos desta tela (não são ruído de rótulo):
 - **Barra de comando do shell.** A segunda linha do topo tem dois controles alinhados à
   direita e o resto vazio; é chrome do shell (vale para todas as telas), não da aba.
 
+## Tela 8 — Serviços e atualizações (2026-12-07)
+
+Duas abas na mesma tela. Aba Atualizações: 757 → **738** caracteres, 62 → **60** nós de texto.
+Aba Serviços: 1.029 → **975** caracteres, 88 → **81** nós. Controles intactos (22 e 32 botões),
+2 cabeçalhos, 2 seções, 2 badges; `overflowX` = 0 e `crash: false` em escuro 1440×900 e claro
+1180×780. Detector de sombra: `total: 0`, `clipped: []` e `overflowing: 0` nas 10 abas nos dois
+temas, `errors: []`.
+
+Cortes:
+
+1. **`Total` no resumo dos serviços.** O mesmo número já aparecia no badge da aba (`SERVIÇOS 2`)
+   e no chip `Todos 2` — terceira cópia na mesma dobra. O teste do resumo passou a travar a
+   ausência.
+2. **`Processo inativo` em toda linha parada.** O estado ao lado (`stopped`) já diz que o processo
+   não está rodando; o `<small>` só existia para preencher slot vazio. `formatPid` devolve só o
+   PID (ou `PID indisponível`) e o render só mostra a linha quando o serviço está em execução.
+3. **`Executável indisponível` como fallback do caminho.** Mesma regra: caminho ausente não vira
+   frase — o nome interno do serviço continua na linha. Teste novo cobre o caso.
+4. **`Em segundo plano` no resumo das atualizações.** Com lote em andamento, o bloco de progresso
+   (`role="status"`) e a nota "N atualizações em segundo plano" já anunciam o mesmo; parado, era
+   um zero de enfeite.
+5. **`NO TERMINAL` no gatilho de IA.** Ficou "REVISAR SEGURANÇA COM <provedor>", na mesma forma do
+   "ANALISAR COM <provedor>" do Armazenamento; `aria-label` composto e `purpose` do modal seguem
+   completos.
+
+Testes: `ServicesHub.test.tsx` atualizado em três pontos (resumo sem `Total`, PID ausente não
+anunciado, `formatPid` sem frase de estado) e um teste novo para serviço sem caminho.
+
+Resíduos desta tela (não são ruído de rótulo):
+
+- **Badge da aba ativa repete a contagem do corpo** (`ATUALIZAÇÕES 1` × `Pendentes 1`,
+  `SERVIÇOS 2` × `Todos 2`). Esconder só o badge da aba ativa faz o contador piscar a cada troca
+  de aba; o par é affordance de navegação, não rótulo — item próprio.
+- **`Repositório winget` no resumo × `Origem: winget` na linha.** Mesmo dado em escalas
+  diferentes: o resumo diz quais repositórios são consultados (e sobrevive quando não há linha
+  nenhuma) e a linha diz de onde veio aquele pacote (importa quando as fontes se misturam).
+- **Intro do módulo** (126 chars nesta plataforma) é chrome do `ShellHeading`, como nas outras
+  abas.
+- **Estados crus do backend** (`running`, `auto`) vêm do fixture de IPC; o Rust entrega rótulo
+  localizado (`security_audit.rs` mapeia `SERVICE_RUNNING` → `Em execução`), então não é copy do
+  front.
+
 ## Próximas telas (ordem por densidade medida)
 
 Armazenamento e Rede e segurança fechadas em 2026-12-06; Desinstalar programas fechada em
-2026-12-06; Visão geral fechada em 2026-12-07; Cotas de IA fechada em 2026-12-07. Restam, nesta
-ordem: Serviços e atualizações, Atividade, Inicialização e segurança.
+2026-12-06; Visão geral fechada em 2026-12-07; Cotas de IA fechada em 2026-12-07; Serviços e
+atualizações fechada em 2026-12-07. Restam, nesta ordem: Atividade, Inicialização e segurança.
 
 ## Regras que a rodada fixou
 
