@@ -938,6 +938,13 @@ pub fn frontend_ready(app: AppHandle) -> Result<bool, String> {
 #[tauri::command]
 pub fn boot_complete(app: AppHandle) -> Result<(), String> {
     if crate::splash::is_expected() {
+        // Linux: espera o traço da marca terminar (ver `splash::defer_reveal`).
+        let handle = app.clone();
+        if crate::splash::defer_reveal(move || {
+            let _ = show_main_internal(&handle);
+        }) {
+            return Ok(());
+        }
         show_main_internal(&app)?;
     }
     Ok(())

@@ -236,6 +236,7 @@ pub fn run() {
             tray::open_legacy_audio_panel,
             tray::frontend_ready,
             tray::boot_complete,
+            splash::splash_drawn,
             tray::toggle_tray_flyout,
             tray::resize_tray_flyout,
             tray::hide_tray_flyout,

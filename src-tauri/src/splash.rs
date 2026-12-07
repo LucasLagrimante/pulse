@@ -965,7 +965,22 @@ mod win {
 pub use win::{dismiss, is_active, show};
 
 #[cfg(target_os = "linux")]
-pub use linux::{dismiss, is_active, show};
+pub use linux::{defer_reveal, dismiss, is_active, mark_drawn, show};
+
+/// Fora do Linux a splash não depende da thread da `main`: revela na hora.
+#[cfg(not(target_os = "linux"))]
+pub fn defer_reveal(_reveal: impl FnOnce() + Send + 'static) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "linux"))]
+pub fn mark_drawn() {}
+
+/// A splash do Linux terminou de desenhar o sinal (`animationend`).
+#[tauri::command]
+pub fn splash_drawn() {
+    mark_drawn();
+}
 
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn is_active() -> bool {
@@ -992,7 +1007,7 @@ pub fn show(
 #[cfg(target_os = "linux")]
 mod linux {
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::OnceLock;
+    use std::sync::{Mutex, OnceLock};
     use std::thread;
     use std::time::Duration;
 
@@ -1009,15 +1024,78 @@ mod linux {
     /// Lado da janela quadrada (a marca tem 176 px com folga para o brilho).
     const SIZE: f64 = 250.0;
 
+    /// Teto da espera pelo fim do traço (`LinuxSplash.css`: 250 ms de atraso +
+    /// 800 ms de traço, contados da montagem) antes de revelar a `main` mesmo
+    /// sem o aviso do frontend.
+    const DRAW_CAP_MS: u64 = 1_400;
+    /// Atraso do fade depois de revelar a `main`: mapear a janela maximizada
+    /// ocupa a thread do GTK, e um fade iniciado junto sairia aos saltos.
+    const FADE_DELAY_MS: u64 = 120;
+
     static ACTIVE: AtomicBool = AtomicBool::new(false);
     static APP: OnceLock<AppHandle> = OnceLock::new();
+    /// O frontend avisou que o traço do sinal terminou (`splash_drawn`).
+    static DRAWN: AtomicBool = AtomicBool::new(false);
+
+    type Reveal = Box<dyn FnOnce() + Send + 'static>;
+    static PENDING: Mutex<Option<Reveal>> = Mutex::new(None);
 
     pub fn is_active() -> bool {
         ACTIVE.load(Ordering::SeqCst)
     }
 
+    /// Adia a revelação da `main` até o traço da marca terminar.
+    ///
+    /// No Linux a splash é uma WebView: quem apresenta os quadros dela é a thread
+    /// principal do GTK, a mesma que mapeia a `main` (restaurar o estado,
+    /// maximizar, primeira pintura). Revelada no meio do traço, a marca congelava
+    /// até a `main` subir. No Windows a splash tem thread própria e não sofre
+    /// isso. `true` = adiado: `reveal` roda no aviso do frontend ou no teto.
+    pub fn defer_reveal(reveal: impl FnOnce() + Send + 'static) -> bool {
+        if !is_active() || DRAWN.load(Ordering::SeqCst) {
+            return false;
+        }
+        match PENDING.lock() {
+            Ok(mut slot) => *slot = Some(Box::new(reveal)),
+            Err(_) => return false,
+        }
+        // O aviso pode ter chegado entre a checagem e o registro.
+        if DRAWN.load(Ordering::SeqCst) {
+            run_pending();
+            return true;
+        }
+        let spawned = thread::Builder::new()
+            .name("pulse-splash-reveal".into())
+            .spawn(|| {
+                thread::sleep(Duration::from_millis(DRAW_CAP_MS));
+                run_pending();
+            });
+        if spawned.is_err() {
+            run_pending();
+        }
+        true
+    }
+
+    /// O traço terminou: libera uma revelação adiada (ou as próximas na hora).
+    pub fn mark_drawn() {
+        DRAWN.store(true, Ordering::SeqCst);
+        run_pending();
+    }
+
+    /// Executa a revelação pendente no máximo uma vez, fora do lock.
+    fn run_pending() {
+        let reveal = PENDING.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(reveal) = reveal {
+            reveal();
+        }
+    }
+
     pub fn dismiss() {
         super::clear_expected();
+        // Outro caminho abriu a `main` (tray, watchdog): a revelação adiada perde o sentido.
+        if let Ok(mut slot) = PENDING.lock() {
+            slot.take();
+        }
         if !ACTIVE.swap(false, Ordering::SeqCst) {
             return;
         }
@@ -1025,8 +1103,9 @@ mod linux {
             return;
         };
         if let Some(window) = app.get_webview_window(LABEL) {
-            let _ = window.emit(FADE_EVENT, ());
             thread::spawn(move || {
+                thread::sleep(Duration::from_millis(FADE_DELAY_MS));
+                let _ = window.emit(FADE_EVENT, ());
                 thread::sleep(Duration::from_millis(FADE_MS));
                 let _ = window.close();
             });
