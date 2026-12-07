@@ -39,7 +39,6 @@
 .quota-toolbar { justify-content: space-between; gap: 22px; }
 .quota-toolbar > div:first-child { max-width: 650px; }
 .quota-toolbar h3 { margin: 2px 0 5px; font-size: clamp(1.25rem, 2vw, 1.7rem); }
-.quota-toolbar p:not(.eyebrow) { margin: 0; color: var(--neu-text-secondary); font-size: .78rem; line-height: 1.45; }
 .quota-toolbar-actions { flex-shrink: 0; gap: 12px; }
 .quota-toolbar-actions > span { color: var(--neu-text-secondary); font: .65rem "Cascadia Mono", Consolas, monospace; white-space: nowrap; }
 .quota-toolbar-actions > span b { color: var(--neu-text-primary); }
@@ -223,7 +222,6 @@
 .quota-loading-region .disk-panel-loading { position: relative; inset: auto; flex: 1; min-height: 220px; border: 1px solid var(--neu-line); border-radius: 12px; }
 
 .quota-privacy-note { display: flex; gap: 8px; padding: 11px 15px; border: 1px solid var(--neu-line-strong); color: var(--neu-text-secondary); background: var(--neu-surface); font-size: .69rem; }
-.quota-privacy-note strong { color: var(--neu-text-primary); }
 .quota-privacy-note small { margin-left: auto; color: var(--neu-text-muted); }
 .quota-header-end {
   display: flex;

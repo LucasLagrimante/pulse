@@ -511,7 +511,6 @@ function QuotaLoading() {
         <span className="disk-panel-loading-mark"><ModuleIcon index={6} /></span>
         <div>
           <strong>CARREGANDO COTAS LOCAIS</strong>
-          <span>Consultando fontes oficiais e credenciais locais…</span>
         </div>
         <i className="disk-panel-loading-line" />
       </div>
@@ -819,9 +818,7 @@ export function SubscriptionUsage() {
       <section className="panel quota-summary-panel">
         <div className="quota-toolbar">
           <div>
-            <p className="eyebrow">ASSINATURAS DE IA</p>
-            <h3>Limites e Cotas</h3>
-            <p>Leitura local e oficial de cotas, tokens e créditos sem abrir terminais nem expor credenciais.</p>
+            <h3>Provedores monitorados</h3>
           </div>
           <div className="quota-toolbar-actions">
             {!loading && report && <span><b>{summary.available}</b> de {summary.total} disponíveis</span>}
@@ -893,7 +890,6 @@ export function SubscriptionUsage() {
         ) : null}
 
         <aside className="quota-privacy-note">
-          <strong>Leitura privada e segura.</strong>
           <span>{report?.privacyNote || "O Pulse consulta as fontes locais e oficiais diretamente; tokens nunca são trafegados no DOM."}</span>
           {report && <small>{report.scanStatus === "running" ? "Leitura em andamento…" : `Consulta concluída em ${(report.durationMs / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}s.`}</small>}
         </aside>
