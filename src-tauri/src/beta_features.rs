@@ -189,6 +189,15 @@ impl BetaFeaturesConfig {
                 unique_widgets.insert(insert_at + 1, "volume".to_owned());
             }
         }
+        // Retrocompatibilidade: `brightness` e `battery` passaram a ser widgets
+        // configuráveis (no Linux antes eram desenhados fixos). Config salva por
+        // uma versão anterior não traz os dois ids e os chips sumiriam depois do
+        // update — anexa na ordem do default o que faltar.
+        for id in ["brightness", "battery"] {
+            if !unique_widgets.iter().any(|w| w == id) {
+                unique_widgets.push(id.to_owned());
+            }
+        }
         self.top_bar_widgets = unique_widgets;
 
         let mut unique_quotas = Vec::new();
@@ -647,7 +656,9 @@ mod tests {
                 "quotas".to_owned(),
                 "network".to_owned(),
                 "tray".to_owned(),
-                "volume".to_owned()
+                "volume".to_owned(),
+                "brightness".to_owned(),
+                "battery".to_owned()
             ]
         );
         assert_eq!(
@@ -669,6 +680,39 @@ mod tests {
         assert!(clean.custom_dock);
         assert_eq!(clean.dock_hide_native_taskbar, !cfg!(target_os = "linux"));
         assert_eq!(clean.top_bar_widgets, default_top_bar_widgets());
+    }
+
+    #[test]
+    fn sanitized_appends_brightness_and_battery_to_saved_config_without_them() {
+        // Config salva por uma versão anterior à Barra Superior configurável:
+        // `brightness` e `battery` eram desenhados fixos e não estão na lista.
+        let legacy = r#"{"topBarWidgets":["ram","gpu","cpu","peripherals","quotas","tray","network","volume","clock"]}"#;
+        let parsed: BetaFeaturesConfig = serde_json::from_str(legacy).unwrap();
+        let clean = parsed.sanitized();
+        assert_eq!(
+            clean.top_bar_widgets,
+            vec![
+                "ram".to_owned(),
+                "gpu".to_owned(),
+                "cpu".to_owned(),
+                "peripherals".to_owned(),
+                "quotas".to_owned(),
+                "tray".to_owned(),
+                "network".to_owned(),
+                "volume".to_owned(),
+                "clock".to_owned(),
+                "brightness".to_owned(),
+                "battery".to_owned()
+            ]
+        );
+
+        // Segunda passada não duplica nem reordena o que já existe.
+        let again = BetaFeaturesConfig {
+            top_bar_widgets: clean.top_bar_widgets.clone(),
+            ..BetaFeaturesConfig::default()
+        }
+        .sanitized();
+        assert_eq!(again.top_bar_widgets, clean.top_bar_widgets);
     }
 }
 
