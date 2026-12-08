@@ -6,6 +6,7 @@ import {
   formatErrorMessage,
   formatExplorerSize,
   isPathPinned,
+  parseNetworkAuthRequest,
   pathsEqual,
   sortExplorerEntries,
 } from "./model";
@@ -115,5 +116,36 @@ describe("explorer model — rótulos e mensagens", () => {
     expect(formatErrorMessage(new Error("sem permissão"), "fallback")).toBe("sem permissão");
     expect(formatErrorMessage({ codigo: 1 }, "fallback")).toBe("fallback");
     expect(formatErrorMessage("   ", "fallback")).toBe("fallback");
+  });
+});
+
+describe("parseNetworkAuthRequest", () => {
+  it("reads the credential request embedded in a backend error", () => {
+    const err = `PULSE_SMB_AUTH:${JSON.stringify({
+      path: "smb://DC/Diretoria",
+      host: "DC",
+      share: "Diretoria",
+      mode: "native",
+      message: "exige senha",
+      savedRejected: true,
+      username: "ana",
+      domain: null,
+    })}`;
+    expect(parseNetworkAuthRequest(err)).toEqual({
+      path: "smb://DC/Diretoria",
+      host: "DC",
+      share: "Diretoria",
+      mode: "native",
+      message: "exige senha",
+      savedRejected: true,
+      username: "ana",
+      domain: null,
+    });
+  });
+
+  it("ignores ordinary and malformed errors", () => {
+    expect(parseNetworkAuthRequest("Permissão negada ao listar '/x'.")).toBeNull();
+    expect(parseNetworkAuthRequest("PULSE_SMB_AUTH:{quebrado")).toBeNull();
+    expect(parseNetworkAuthRequest(new Error("PULSE_SMB_AUTH:{}"))).toBeNull();
   });
 });

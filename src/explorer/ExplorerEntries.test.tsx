@@ -47,6 +47,8 @@ function makeTab(overrides: Partial<ExplorerTab> = {}): ExplorerTab {
     searchResults: null,
     searchLoading: false,
     searchQueryApplied: null,
+    searchTotal: 0,
+    searchPartial: false,
     ...overrides,
   };
 }

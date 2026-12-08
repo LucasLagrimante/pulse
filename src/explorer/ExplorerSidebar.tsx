@@ -1,17 +1,38 @@
-import { HardDrive, Pin, PinOff } from "lucide-react";
+import { FolderOpen, Globe, HardDrive, Network, Pin, PinOff, RefreshCw, Server } from "lucide-react";
 
 import { QuickFolderIcon } from "./icons";
-import { formatExplorerSize, pathsEqual } from "./model";
-import type { QuickAccessData } from "./types";
+import { NETWORK_ROOT, formatExplorerSize, pathsEqual } from "./model";
+import type { NetworkLocation, NetworkOverview, QuickAccessData } from "./types";
 
 type Props = {
   quickAccess: QuickAccessData | null;
+  network: NetworkOverview | null;
+  networkLoading: boolean;
   currentPath: string;
   onNavigate: (path: string) => void;
   onTogglePin: (path: string) => void;
+  onRefreshNetwork: () => void;
 };
 
-export function ExplorerSidebar({ quickAccess, currentPath, onNavigate, onTogglePin }: Props) {
+function NetworkIcon({ kind }: { kind: NetworkLocation["kind"] }) {
+  if (kind === "host") return <Server size={14} aria-hidden="true" />;
+  if (kind === "share") return <FolderOpen size={14} aria-hidden="true" />;
+  return <Network size={14} aria-hidden="true" />;
+}
+
+export function ExplorerSidebar({
+  quickAccess,
+  network,
+  networkLoading,
+  currentPath,
+  onNavigate,
+  onTogglePin,
+  onRefreshNetwork,
+}: Props) {
+  const locations = network?.locations ?? [];
+  const hosts = locations.filter(l => l.kind === "host");
+  const mounted = locations.filter(l => l.kind !== "host");
+  const showNetworkRoot = network?.discoveryAvailable === true;
   return (
         <aside className="fe-sidebar" aria-label="Acesso rápido e unidades">
           <div className="fe-side-section">
@@ -106,6 +127,65 @@ export function ExplorerSidebar({ quickAccess, currentPath, onNavigate, onToggle
                 </button>
               );
             })}
+          </div>
+
+          <div className="fe-side-section" aria-busy={networkLoading}>
+            <div className="fe-side-title-row">
+              <h3 className="fe-side-title">Rede</h3>
+              <button
+                type="button"
+                className="fe-side-refresh"
+                aria-label="Procurar servidores na rede novamente"
+                title="Procurar servidores na rede novamente"
+                disabled={networkLoading}
+                onClick={onRefreshNetwork}
+              >
+                <RefreshCw size={12} className={networkLoading ? "fe-spin" : undefined} aria-hidden="true" />
+              </button>
+            </div>
+
+            {showNetworkRoot && (
+              <button
+                type="button"
+                className={`fe-side-item${pathsEqual(currentPath, NETWORK_ROOT) ? " is-active" : ""}`}
+                title="Servidores anunciados na rede local (SMB)"
+                onClick={() => onNavigate(NETWORK_ROOT)}
+              >
+                <Globe size={14} aria-hidden="true" />
+                <span className="fe-side-item-label">Rede local</span>
+              </button>
+            )}
+
+            {[...hosts, ...mounted].map(location => {
+              const active =
+                pathsEqual(currentPath, location.path) ||
+                (location.kind !== "host" && currentPath.startsWith(location.path));
+              return (
+                <button
+                  key={`${location.kind}:${location.path}`}
+                  type="button"
+                  className={`fe-side-item fe-net-item${location.kind === "host" ? " is-host" : ""}${active ? " is-active" : ""}`}
+                  title={location.detail ? `${location.label} — ${location.detail}` : location.label}
+                  onClick={() => onNavigate(location.path)}
+                >
+                  <NetworkIcon kind={location.kind} />
+                  <span className="fe-net-text">
+                    <span className="fe-side-item-label">{location.label}</span>
+                    {location.detail && <span className="fe-net-detail">{location.detail}</span>}
+                  </span>
+                </button>
+              );
+            })}
+
+            {networkLoading && locations.length === 0 && (
+              <p className="fe-side-empty">Procurando servidores na rede…</p>
+            )}
+            {!networkLoading && network && locations.length === 0 && network.discoveryAvailable && (
+              <p className="fe-side-empty">Nenhum servidor anunciado na rede local.</p>
+            )}
+            {!networkLoading && network && !network.discoveryAvailable && network.unavailableReason && (
+              <p className="fe-side-empty">{network.unavailableReason}</p>
+            )}
           </div>
         </aside>
   );

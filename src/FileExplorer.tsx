@@ -8,12 +8,23 @@ import { ExplorerBanners } from "./explorer/ExplorerBanners";
 import { ExplorerContextMenu } from "./explorer/ExplorerContextMenu";
 import { ExplorerDialogs } from "./explorer/ExplorerDialogs";
 import { ExplorerEntries } from "./explorer/ExplorerEntries";
+import { ExplorerNetworkLogin } from "./explorer/ExplorerNetworkLogin";
+import type { NetworkLoginInput } from "./explorer/ExplorerNetworkLogin";
 import { ExplorerPreview } from "./explorer/ExplorerPreview";
+import { ExplorerSearchBar } from "./explorer/ExplorerSearchBar";
 import { ExplorerSidebar } from "./explorer/ExplorerSidebar";
 import { ExplorerTabs } from "./explorer/ExplorerTabs";
 import { ExplorerToolbar } from "./explorer/ExplorerToolbar";
-import { formatErrorMessage, isPathPinned, pathsEqual } from "./explorer/model";
-import type { ContextMenuState, ExplorerEntry, QuickAccessData, StatusBanner } from "./explorer/types";
+import { formatErrorMessage, isNetworkPath, isPathPinned, pathsEqual } from "./explorer/model";
+import type {
+  ContextMenuState,
+  ExplorerEntry,
+  NetworkAuthRequest,
+  NetworkLoginOutcome,
+  NetworkOverview,
+  QuickAccessData,
+  StatusBanner,
+} from "./explorer/types";
 import { usePlatformCopy } from "./platform";
 import { useExplorerActions } from "./explorer/useExplorerActions";
 import { useExplorerDialogs } from "./explorer/useExplorerDialogs";
@@ -27,6 +38,7 @@ export * from "./explorer/types";
 export function FileExplorer() {
   const pc = usePlatformCopy();
   const pathInputRef = useRef<HTMLInputElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [quickAccess, setQuickAccess] = useState<QuickAccessData | null>(null);
   const [editingPath, setEditingPath] = useState(false);
@@ -34,6 +46,16 @@ export function FileExplorer() {
   const [previewOpen, setPreviewOpen] = useState(true);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [banner, setBanner] = useState<StatusBanner | null>(null);
+  const [network, setNetwork] = useState<NetworkOverview | null>(null);
+  const [networkLoading, setNetworkLoading] = useState(false);
+  const [authRequest, setAuthRequest] = useState<NetworkAuthRequest | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  const handleAuthRequired = useCallback((request: NetworkAuthRequest) => {
+    setAuthError(null);
+    setAuthRequest(request);
+  }, []);
 
   const resetTransient = useCallback(() => {
     setEditingPath(false);
@@ -58,6 +80,9 @@ export function FileExplorer() {
     handleDeepSearch,
     handleClearSearch,
     handleFilterChange,
+    handleScopeChange,
+    searchScope,
+    canDeepSearch,
     handleSelectEntry,
     handleSortClick,
     visibleEntries,
@@ -71,6 +96,7 @@ export function FileExplorer() {
     onBanner: setBanner,
     defaultPath: quickAccess?.defaultPath ?? "",
     onResetTransient: resetTransient,
+    onAuthRequired: handleAuthRequired,
   });
 
   const reload = useCallback(
@@ -128,6 +154,46 @@ export function FileExplorer() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Locais de rede: descoberta própria (mDNS/SMB pode levar ~2s), sem atrasar a primeira pasta.
+  const loadNetwork = useCallback(async (refresh: boolean) => {
+    setNetworkLoading(true);
+    try {
+      const data = await invoke<NetworkOverview>("explorer_get_network", { refresh });
+      setNetwork(data ?? null);
+    } catch (err) {
+      setNetwork({
+        discoveryAvailable: false,
+        unavailableReason: formatErrorMessage(err, "Não foi possível consultar a rede."),
+        locations: [],
+      });
+    } finally {
+      setNetworkLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadNetwork(false), 400);
+    return () => window.clearTimeout(timer);
+  }, [loadNetwork]);
+
+  // Ctrl+F (ou "/" fora de campos de texto) leva direto à busca.
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        !!target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      const ctrlF = (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "f";
+      if (ctrlF || (e.key === "/" && !typing)) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
   // Foca e seleciona input de caminho ao entrar em modo de edição
   useEffect(() => {
     if (editingPath) {
@@ -150,6 +216,53 @@ export function FileExplorer() {
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [contextMenu]);
+
+  const submitNetworkLogin = async (input: NetworkLoginInput) => {
+    if (!authRequest || authBusy) return;
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const outcome = await invoke<NetworkLoginOutcome>("explorer_network_login", {
+        path: authRequest.path,
+        username: input.username,
+        domain: input.domain,
+        password: input.password,
+        remember: input.remember,
+      });
+      setAuthRequest(null);
+      setBanner({
+        tone: "info",
+        text:
+          outcome.note ??
+          (outcome.remembered
+            ? "Conectado. A senha ficou guardada no cofre de senhas do sistema."
+            : "Conectado. A senha vale até fechar o Pulse."),
+      });
+      navigateTo(outcome.path || authRequest.path);
+      void loadNetwork(false);
+    } catch (err) {
+      setAuthError(formatErrorMessage(err, "Não foi possível entrar no compartilhamento."));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleForgetPassword = async (path: string) => {
+    try {
+      const removed = await invoke<boolean>("explorer_network_forget", { path });
+      setBanner({
+        tone: "info",
+        text: removed
+          ? "Senha esquecida. Um compartilhamento já aberto continua acessível até você sair da sessão."
+          : "Não havia senha salva para este local.",
+      });
+    } catch (err) {
+      setBanner({
+        tone: "error",
+        text: formatErrorMessage(err, "Não foi possível esquecer a senha."),
+      });
+    }
+  };
 
   const beginPathEdit = () => {
     setPathDraft(activeTab.currentPath);
@@ -177,8 +290,9 @@ export function FileExplorer() {
   const handleSearchKeyDown = (e: ReactKeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" && filterQuery.trim() !== "") {
       e.preventDefault();
-      void handleDeepSearch();
+      if (searchScope === "deep" && canDeepSearch) void handleDeepSearch();
     } else if (e.key === "Escape") {
+      e.preventDefault();
       handleClearSearch();
     }
   };
@@ -242,7 +356,6 @@ export function FileExplorer() {
         previewOpen={previewOpen}
         editingPath={editingPath}
         pathDraft={pathDraft}
-        filterQuery={filterQuery}
         pathInputRef={pathInputRef}
         onBack={handleBack}
         onForward={handleForward}
@@ -253,22 +366,33 @@ export function FileExplorer() {
         onPathKeyDown={handlePathKeyDown}
         onCancelPathEdit={() => setEditingPath(false)}
         onNavigate={navigateTo}
-        onFilterChange={handleFilterChange}
-        onSearchKeyDown={handleSearchKeyDown}
-        onClearSearch={handleClearSearch}
-        onDeepSearch={() => void handleDeepSearch()}
         onViewMode={setViewMode}
         onToggleHidden={handleToggleHidden}
         onNewFolder={dialogs.openCreateFolder}
         onTogglePreview={() => setPreviewOpen(prev => !prev)}
       />
 
+      <ExplorerSearchBar
+        activeTab={activeTab}
+        filterQuery={filterQuery}
+        searchScope={searchScope}
+        canDeepSearch={canDeepSearch}
+        inputRef={searchInputRef}
+        onFilterChange={handleFilterChange}
+        onSearchKeyDown={handleSearchKeyDown}
+        onClearSearch={handleClearSearch}
+        onScopeChange={handleScopeChange}
+      />
+
       <div className="fe-body">
         <ExplorerSidebar
           quickAccess={quickAccess}
+          network={network}
+          networkLoading={networkLoading}
           currentPath={activeTab.currentPath}
           onNavigate={navigateTo}
           onTogglePin={path => void handleTogglePin(path)}
+          onRefreshNetwork={() => void loadNetwork(true)}
         />
 
         <main className="fe-main">
@@ -283,6 +407,7 @@ export function FileExplorer() {
             onTogglePin={path => void handleTogglePin(path)}
             onRename={dialogs.openRename}
             onTrash={dialogs.openTrash}
+            virtualLocation={activeTab.listing?.isVirtual === true}
           />
 
           <ExplorerBanners
@@ -335,7 +460,27 @@ export function FileExplorer() {
           onTogglePin={path => void handleTogglePin(path)}
           onRename={dialogs.openRename}
           onTrash={dialogs.openTrash}
+          virtualLocation={activeTab.listing?.isVirtual === true}
+          onForgetPassword={
+            isNetworkPath(contextMenu.entry.path)
+              ? path => void handleForgetPassword(path)
+              : undefined
+          }
           onClose={() => setContextMenu(null)}
+        />
+      )}
+
+      {authRequest && (
+        <ExplorerNetworkLogin
+          key={authRequest.path}
+          request={authRequest}
+          busy={authBusy}
+          error={authError}
+          onSubmit={input => void submitNetworkLogin(input)}
+          onCancel={() => {
+            setAuthRequest(null);
+            setAuthError(null);
+          }}
         />
       )}
 

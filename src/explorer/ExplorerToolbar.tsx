@@ -12,8 +12,6 @@ import {
   PanelRightOpen,
   Pencil,
   RefreshCw,
-  Search,
-  X,
 } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
 
@@ -26,7 +24,6 @@ type Props = {
   previewOpen: boolean;
   editingPath: boolean;
   pathDraft: string;
-  filterQuery: string;
   pathInputRef: RefObject<HTMLInputElement | null>;
   onBack: () => void;
   onForward: () => void;
@@ -37,10 +34,6 @@ type Props = {
   onPathKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   onCancelPathEdit: () => void;
   onNavigate: (path: string) => void;
-  onFilterChange: (value: string) => void;
-  onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
-  onClearSearch: () => void;
-  onDeepSearch: () => void;
   onViewMode: (mode: ViewMode) => void;
   onToggleHidden: () => void;
   onNewFolder: () => void;
@@ -55,7 +48,6 @@ export function ExplorerToolbar(props: Props) {
     previewOpen,
     editingPath,
     pathDraft,
-    filterQuery,
     pathInputRef,
     onBack,
     onForward,
@@ -66,10 +58,6 @@ export function ExplorerToolbar(props: Props) {
     onPathKeyDown,
     onCancelPathEdit,
     onNavigate,
-    onFilterChange,
-    onSearchKeyDown,
-    onClearSearch,
-    onDeepSearch,
     onViewMode,
     onToggleHidden,
     onNewFolder,
@@ -178,41 +166,6 @@ export function ExplorerToolbar(props: Props) {
           )}
         </div>
 
-        {/* Busca instantânea + Pesquisa recursiva */}
-        <div className="fe-search-group">
-          <div className="fe-search-box">
-            <Search size={14} aria-hidden="true" />
-            <input
-              type="search"
-              className="fe-search-input"
-              aria-label="Filtrar itens ou pesquisar"
-              placeholder="Filtrar pasta…"
-              value={filterQuery}
-              onChange={e => onFilterChange(e.target.value)}
-              onKeyDown={onSearchKeyDown}
-            />
-            {(filterQuery !== "" || activeTab.searchResults !== null) && (
-              <button
-                type="button"
-                className="fe-path-edit-btn"
-                aria-label="Limpar busca"
-                onClick={onClearSearch}
-              >
-                <X size={12} aria-hidden="true" />
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            className="fe-pill-btn"
-            disabled={!filterQuery.trim() || !activeTab.currentPath || activeTab.searchLoading}
-            onClick={onDeepSearch}
-          >
-            <Search size={13} aria-hidden="true" />
-            <span>{activeTab.searchLoading ? "Buscando…" : "Buscar nas subpastas"}</span>
-          </button>
-        </div>
-
         {/* Alternadores de visualização e ações da pasta */}
         <div className="fe-toolbar-actions">
           <div className="fe-segmented" role="group" aria-label="Modo de visualização">
@@ -251,7 +204,7 @@ export function ExplorerToolbar(props: Props) {
           <button
             type="button"
             className="fe-pill-btn"
-            disabled={!activeTab.currentPath || activeTab.loading}
+            disabled={!activeTab.currentPath || activeTab.loading || activeTab.listing?.isVirtual === true}
             onClick={onNewFolder}
           >
             <FolderPlus size={13} aria-hidden="true" />

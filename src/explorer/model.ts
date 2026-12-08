@@ -1,4 +1,10 @@
-import type { ExplorerEntry, PinnedFolder, SortColumn, SortDirection } from "./types";
+import type {
+  ExplorerEntry,
+  NetworkAuthRequest,
+  PinnedFolder,
+  SortColumn,
+  SortDirection,
+} from "./types";
 
 // Formatadores e comparadores puros do Explorador (sem React, sem IPC).
 
@@ -97,6 +103,7 @@ export function folderTitleFromPath(path: string): string {
   const trimmed = path.trim();
   if (!trimmed) return "Explorador";
   if (trimmed === "/") return "/";
+  if (/^smb:[\\/]*$/i.test(trimmed)) return "Rede";
   if (/^[A-Za-z]:\\?$/.test(trimmed)) return trimmed.slice(0, 2);
   const parts = trimmed.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? trimmed;
@@ -128,6 +135,65 @@ export function sortExplorerEntries(
     if (cmp !== 0) return cmp * factor;
     return a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" });
   });
+}
+
+/** Minúsculas sem acentos, para casar parte do nome sem depender de caixa ou acento. */
+export function foldSearchText(raw: string): string {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+/**
+ * Mesma regra da busca do backend: todos os termos precisam aparecer em qualquer
+ * parte do nome (sem caixa e sem acento) e `ext:pdf` filtra pela extensão.
+ */
+export function matchesSearchQuery(entry: ExplorerEntry, query: string): boolean {
+  const tokens = foldSearchText(query).split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+  const name = foldSearchText(entry.name);
+  return tokens.every(token => {
+    if (token.startsWith("ext:")) {
+      const ext = token.slice(4).replace(/^\./, "");
+      return ext === "" || (entry.extension ?? "").toLowerCase() === ext;
+    }
+    return name.includes(token);
+  });
+}
+
+export const NETWORK_ROOT = "smb://";
+
+export function isNetworkPath(path: string | null | undefined): boolean {
+  return !!path && /^smb:/i.test(path.trim());
+}
+
+/** Prefixo do erro do backend que pede credenciais (`AUTH_REQUIRED_PREFIX` no Rust). */
+export const NETWORK_AUTH_PREFIX = "PULSE_SMB_AUTH:";
+
+/** Pedido de usuário e senha embutido no erro de listagem; `null` para erro comum. */
+export function parseNetworkAuthRequest(err: unknown): NetworkAuthRequest | null {
+  const text = typeof err === "string" ? err : err instanceof Error ? err.message : "";
+  if (!text.startsWith(NETWORK_AUTH_PREFIX)) return null;
+  try {
+    const raw = JSON.parse(text.slice(NETWORK_AUTH_PREFIX.length)) as Partial<NetworkAuthRequest>;
+    if (typeof raw.path !== "string" || typeof raw.host !== "string") return null;
+    return {
+      path: raw.path,
+      host: raw.host,
+      share: typeof raw.share === "string" ? raw.share : null,
+      mode: raw.mode === "native" ? "native" : "form",
+      message:
+        typeof raw.message === "string" && raw.message.trim() !== ""
+          ? raw.message
+          : `${raw.host} exige usuário e senha.`,
+      savedRejected: raw.savedRejected === true,
+      username: typeof raw.username === "string" ? raw.username : null,
+      domain: typeof raw.domain === "string" ? raw.domain : null,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function formatErrorMessage(err: unknown, fallback: string): string {

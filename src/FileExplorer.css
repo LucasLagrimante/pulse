@@ -269,56 +269,190 @@
   padding: 2px 4px;
 }
 
-.fe-search-group {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex: 0 1 320px;
-  min-width: 210px;
-}
-
-.fe-search-box {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 34px;
-  padding: 0 10px;
-  border-radius: 10px;
-  background: var(--neu-surface-sunken);
-  box-shadow: var(--neu-shadow-inset-xs);
-  border: 1px solid var(--neu-divider);
-  color: var(--neu-text-muted);
-}
-
-.fe-search-input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--neu-text-title);
-  font-size: 0.76rem;
-  outline: none;
-}
-
-/* Os dois campos são transparentes e sem borda: o outline de foco é
+/* O input de caminho é transparente e sem borda: o outline de foco é
    neutralizado de propósito, então o indicador vem do token de anel do tema. */
-.fe-path-input:focus-visible,
-.fe-search-input:focus-visible {
+.fe-path-input:focus-visible {
   outline: none;
   box-shadow: var(--neu-shadow-focus);
   border-radius: 6px;
 }
 
-/* A cápsula de busca inteira reage ao foco do input, como no DataTable. */
-.fe-search-box:focus-within {
-  border-color: var(--neu-accent);
-  box-shadow: var(--neu-shadow-inset-xs), 0 0 0 2px var(--neu-accent-soft);
+/* ==========================================================================
+   Barra de Busca em destaque (linha própria, largura total)
+   ========================================================================== */
+
+.fe-searchbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--neu-surface);
+  border: var(--neu-border);
+  box-shadow: var(--neu-shadow-raised-sm);
 }
 
-.fe-search-input::placeholder {
+.fe-searchbar-field {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 0 12px 0 14px;
+  border-radius: 12px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-sm);
+  border: 1px solid var(--neu-divider);
   color: var(--neu-text-muted);
+  cursor: text;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+
+.fe-searchbar-field:hover {
+  border-color: color-mix(in srgb, var(--neu-accent) 35%, var(--neu-divider));
+}
+
+/* A cápsula inteira reage ao foco do input, como no DataTable. */
+.fe-searchbar-field:focus-within {
+  border-color: var(--neu-accent);
+  box-shadow: var(--neu-shadow-inset-sm), 0 0 0 3px var(--neu-accent-soft);
+}
+
+.fe-searchbar-field:focus-within .fe-searchbar-icon,
+.fe-searchbar-field.has-query .fe-searchbar-icon {
+  color: var(--neu-accent-text);
+}
+
+.fe-searchbar-icon {
+  flex-shrink: 0;
+  color: var(--neu-text-secondary);
+}
+
+.fe-searchbar-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--neu-text-title);
+  font-size: 0.92rem;
+  font-weight: 500;
+  outline: none;
+}
+
+/* O anel de foco fica na cápsula (focus-within); o input em si não desenha outro. */
+.fe-searchbar-input:focus-visible {
+  outline: none;
+}
+
+.fe-searchbar-input::placeholder {
+  color: var(--neu-text-muted);
+  font-weight: 400;
+}
+
+.fe-searchbar-input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.fe-searchbar-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.fe-searchbar-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--neu-text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.fe-searchbar-clear:hover {
+  background: var(--neu-surface);
+  color: var(--neu-accent-text);
+}
+
+.fe-searchbar-kbd {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--neu-divider);
+  background: var(--neu-surface);
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.64rem;
+}
+
+.fe-search-scope {
+  flex-shrink: 0;
+  height: 42px;
+  padding: 3px;
+}
+
+.fe-scope-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--neu-text-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.fe-scope-btn:hover:not(:disabled) {
+  color: var(--neu-text-title);
+}
+
+.fe-scope-btn.is-active {
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  color: var(--neu-accent-text);
+}
+
+.fe-scope-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.fe-spin {
+  animation: fe-spin 900ms linear infinite;
+}
+
+@keyframes fe-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fe-spin {
+    animation: none;
+  }
 }
 
 .fe-pill-btn {
@@ -450,6 +584,62 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--neu-text-muted);
+}
+
+.fe-side-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.fe-side-title-row .fe-side-title {
+  margin-bottom: 0;
+}
+
+.fe-side-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--neu-text-muted);
+  cursor: pointer;
+}
+
+.fe-side-refresh:hover:not(:disabled) {
+  background: var(--neu-surface-hover);
+  color: var(--neu-accent-text);
+}
+
+.fe-side-refresh:disabled {
+  cursor: progress;
+}
+
+.fe-net-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  gap: 1px;
+}
+
+.fe-net-detail {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.62rem;
+  font-weight: 400;
+  color: var(--neu-text-muted);
+}
+
+.fe-net-item.is-host .fe-side-item-label {
+  font-weight: 600;
 }
 
 .fe-side-item {
@@ -1124,6 +1314,60 @@
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* Login de compartilhamento de rede (SMB) */
+.fe-login-card {
+  width: min(420px, 100%);
+}
+
+.fe-modal-card .fe-login-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.fe-modal-card .fe-login-title svg {
+  flex: none;
+  color: var(--neu-accent);
+}
+
+.fe-modal-card .fe-login-lead.is-warn {
+  color: var(--neu-warning);
+}
+
+.fe-login-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fe-login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--neu-text-secondary);
+}
+
+.fe-login-remember {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--neu-text-primary);
+  cursor: pointer;
+}
+
+.fe-login-remember input {
+  accent-color: var(--neu-accent);
+}
+
+.fe-modal-card .fe-login-hint {
+  font-size: 0.72rem;
+  color: var(--neu-text-muted);
 }
 
 .fe-btn-danger-fill {
