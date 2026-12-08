@@ -31,9 +31,18 @@ describe("ActivityProcessTable", () => {
     expect(rows).toHaveLength(3);
 
     const chromeRow = rows[1] as HTMLElement;
-    expect(chromeRow).toHaveTextContent("chrome.exe · Google LLC");
+    expect(within(chromeRow).getByText("Google LLC")).toBeInTheDocument();
+    expect(chromeRow).not.toHaveTextContent("chrome.exe · Google LLC");
     fireEvent.click(within(chromeRow).getByRole("button", { name: "Fechar chrome.exe" }));
     expect(onTerminate).toHaveBeenCalledWith(processes[1]);
+  });
+
+  it("não repete o nome do grupo quando o detalhe seria idêntico", () => {
+    renderTable();
+    const rows = Array.from(document.querySelectorAll(".dt-row")) as HTMLElement[];
+    const pulseRow = rows[2];
+    expect(pulseRow).toHaveTextContent("PID 3");
+    expect(pulseRow).not.toHaveTextContent("pulse-windows.exe · pulse-windows.exe");
   });
 
   it("mostra métricas honestas: GB, processos do grupo e GPU indisponível sem zero falso", () => {

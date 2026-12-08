@@ -284,18 +284,10 @@
   background: color-mix(in srgb, var(--neu-warning) 9%, var(--neu-surface));
 }
 
-.startup-alert-badge {
-  display: inline-block;
-  margin-top: 2px;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: var(--neu-warning);
-  color: var(--neu-on-accent);
-  font-family: "Cascadia Mono", Consolas, monospace;
-  font-size: .56rem;
-  font-weight: 700;
-  letter-spacing: .06em;
-  white-space: nowrap;
+.st-sources {
+  display: inline-flex;
+  color: var(--neu-text-muted);
+  cursor: help;
 }
 
 .startup-alert p {
