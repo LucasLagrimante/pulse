@@ -2,11 +2,11 @@
 /**
  * Bancada de memória e CPU do Pulse instalado (P2-1, sem telemetria).
  *
- * Amostra os processos do app rodando (WorkingSet, memória privada e tempo de
- * CPU acumulado) durante N segundos e resume o que foi medido. Serve para o
- * baseline de repouso (aba parada) e para o custo de cada módulo aberto: abre o
- * módulo na janela do app, roda a bancada com `--label <modulo>` e o número
- * entra na série.
+ * Amostra a ÁRVORE de processos do app (o executável principal + os
+ * descendentes que ele cria, incluindo o WebView2) e resume WorkingSet, memória
+ * privada e tempo de CPU acumulado durante N segundos. O WebView2 é dono de
+ * boa parte da memória: somar só `pulse-windows` subestima o consumo pela
+ * metade ou mais, e é isso que classifica o app como leve/moderado/pesado.
  *
  * Uso:
  *   node scripts/mem-baseline.mjs --seconds 30 --label idle
@@ -15,48 +15,43 @@
  * Regras (as mesmas do backlog):
  *   - medir com **uma** instância do app aberta e **sem elevação**;
  *   - repouso = app aberto, nenhum módulo recém-aberto, mouse parado;
- *   - janela de 30 s no repouso; 10–15 s por módulo basta para o delta.
+ *   - janela de 30 s no repouso; 10–15 s por módulo basta para o delta;
+ *   - intervalo mínimo de 3500 ms (AGENTS.md §3.3: nada de varrer processos
+ *     abaixo do TTL do cache).
  *
  * `--append` grava uma linha em docs/evolution/memory-baseline.jsonl.
  * Nada aqui abre janela, altera config ou fala com o app: só lê contadores do
- * sistema operacional (`Get-Process`).
+ * sistema operacional (`Get-Process`/`Get-CimInstance`).
  */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, mkdirSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  BenchError,
+  describe,
+  parseArgs,
+  parseRows,
+  sampleCount,
+  summarize,
+} from "./lib/mem-baseline-summary.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
 
-const argv = process.argv.slice(2);
-const has = (name) => argv.includes(`--${name}`);
-const flag = (name, fallback) => {
-  const index = argv.indexOf(`--${name}`);
-  if (index < 0) return fallback;
-  const value = argv[index + 1];
-  return value && !value.startsWith("--") ? value : true;
-};
-
-const processName = String(flag("process", "pulse-windows"));
-const seconds = Number(flag("seconds", "30"));
-const intervalMs = Number(flag("interval", "1000"));
-const label = String(flag("label", "idle"));
-const note = String(flag("note", ""));
-const json = has("json");
-const append = has("append");
-
-if (!/^[A-Za-z0-9_.-]+$/.test(processName)) {
-  console.error("--process aceita só o nome do executável (letras, números, _ . -).");
-  process.exit(2);
+let options;
+try {
+  options = parseArgs(process.argv.slice(2));
+} catch (error) {
+  if (error instanceof BenchError) {
+    console.error(error.message);
+    process.exit(error.exitCode);
+  }
+  throw error;
 }
 
-if (!Number.isFinite(seconds) || seconds <= 0 || !Number.isFinite(intervalMs) || intervalMs < 250) {
-  console.error("Use --seconds > 0 e --interval >= 250 ms.");
-  process.exit(2);
-}
-
-const samples = Math.max(2, Math.floor((seconds * 1000) / intervalMs) + 1);
+const { processName, seconds, intervalMs, label, note, json, append } = options;
+const samples = sampleCount(seconds, intervalMs);
 
 function powershell() {
   if (process.platform === "win32") return "powershell.exe";
@@ -75,27 +70,53 @@ if (!shell) {
   process.exit(2);
 }
 
-// Nome do processo entra por variável de ambiente para não interpolar nada no
-// script PowerShell (evita escapar aspas em cima de -Command).
+// `$name` e os números já passaram por validação (regex do executável e
+// Number), então dá para interpolar sem escapar nada na string do PowerShell.
 const script = `
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $name = '${processName}'
+$exe = $name + '.exe'
 $count = ${samples}
 $interval = ${intervalMs}
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $cores = [Environment]::ProcessorCount
+function Get-AppTree([string]$exeName) {
+  $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name -ErrorAction SilentlyContinue)
+  $seen = New-Object System.Collections.Generic.HashSet[int]
+  $queue = New-Object System.Collections.Generic.Queue[int]
+  $roots = 0
+  foreach ($item in $all) {
+    if ([string]::Equals($item.Name, $exeName, [StringComparison]::OrdinalIgnoreCase) -and $seen.Add([int]$item.ProcessId)) {
+      $roots++
+      $queue.Enqueue([int]$item.ProcessId)
+    }
+  }
+  while ($queue.Count -gt 0) {
+    $current = $queue.Dequeue()
+    foreach ($item in $all) {
+      if ([int]$item.ParentProcessId -eq $current -and $seen.Add([int]$item.ProcessId)) {
+        $queue.Enqueue([int]$item.ProcessId)
+      }
+    }
+  }
+  return @{ Ids = @($seen); Roots = $roots }
+}
 for ($i = 0; $i -lt $count; $i++) {
-  $procs = @(Get-Process -Name $name -ErrorAction SilentlyContinue)
-  $ws = 0; $priv = 0; $cpu = 0.0
-  foreach ($p in $procs) {
+  $tree = Get-AppTree $exe
+  $ws = 0; $priv = 0; $cpu = 0.0; $alive = 0
+  foreach ($procId in $tree.Ids) {
+    $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
+    if ($null -eq $p) { continue }
+    $alive++
     $ws += $p.WorkingSet64
     $priv += $p.PrivateMemorySize64
     $cpu += $p.TotalProcessorTime.TotalSeconds
   }
   $line = [pscustomobject]@{
     t        = (Get-Date).ToUniversalTime().ToString('o')
-    procs    = $procs.Count
+    procs    = $alive
+    roots    = $tree.Roots
     ws       = [math]::Round($ws / 1MB, 2)
     priv     = [math]::Round($priv / 1MB, 2)
     cpu      = [math]::Round($cpu, 2)
@@ -109,88 +130,42 @@ for ($i = 0; $i -lt $count; $i++) {
 
 let raw;
 try {
-  raw = execFileSync(shell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand",
-    Buffer.from(script, "utf16le").toString("base64")], {
-    encoding: "utf8",
-    env: { ...process.env, PULSE_MEM_PROCESS: processName },
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: (seconds + 60) * 1000,
-  });
+  raw = execFileSync(
+    shell,
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-EncodedCommand",
+      Buffer.from(script, "utf16le").toString("base64"),
+    ],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: (seconds + 60) * 1000,
+    },
+  );
 } catch (error) {
   console.error(`Falha ao amostrar processos: ${error.message}`);
   process.exit(2);
 }
 
-const rows = raw
-  .split(/\r?\n/)
-  .map((line) => line.trim())
-  .filter((line) => line.startsWith("{"))
-  .map((line) => {
-    try { return JSON.parse(line); } catch { return null; }
-  })
-  .filter(Boolean);
-
-if (rows.length < 2) {
-  console.error(`Amostras insuficientes (${rows.length}). O app está aberto?`);
-  process.exit(2);
+let result;
+try {
+  result = summarize(parseRows(raw), { label, processName, note });
+} catch (error) {
+  if (error instanceof BenchError) {
+    console.error(error.message);
+    process.exit(error.exitCode);
+  }
+  throw error;
 }
-
-const withApp = rows.filter((row) => row.procs > 0);
-if (withApp.length === 0) {
-  console.error(`Nenhum processo "${processName}" encontrado. Abra o Pulse (sem elevação) antes de medir.`);
-  process.exit(2);
-}
-
-if (withApp[0].elevated) {
-  console.error("Sessão elevada: meça com o app aberto por um usuário comum (o backlog proíbe medir elevado).");
-  process.exit(3);
-}
-
-const first = withApp[0];
-const last = withApp[withApp.length - 1];
-const elapsed = (Date.parse(last.t) - Date.parse(first.t)) / 1000;
-const cpuDelta = last.cpu - first.cpu;
-const cores = first.cores || 1;
-
-const stat = (key) => {
-  const values = withApp.map((row) => row[key]).filter((value) => Number.isFinite(value));
-  const sum = values.reduce((acc, value) => acc + value, 0);
-  return { min: Math.min(...values), avg: sum / values.length, max: Math.max(...values) };
-};
-
-const ws = stat("ws");
-const priv = stat("priv");
-const procs = Math.max(...withApp.map((row) => row.procs));
-const cpuAll = elapsed > 0 ? (cpuDelta / (elapsed * cores)) * 100 : 0;
-const cpuOne = elapsed > 0 ? (cpuDelta / elapsed) * 100 : 0;
-
-const round = (value, digits = 1) => Number(value.toFixed(digits));
-const pt = (value, digits = 1) => value.toFixed(digits).replace(".", ",");
-
-const result = {
-  at: new Date().toISOString(),
-  label,
-  process: processName,
-  window_s: round(elapsed, 1),
-  samples: withApp.length,
-  processes: procs,
-  cores,
-  ws_mb: { min: round(ws.min), avg: round(ws.avg), max: round(ws.max) },
-  private_mb: { min: round(priv.min), avg: round(priv.avg), max: round(priv.max) },
-  cpu_pct_all_cores: round(cpuAll, 2),
-  cpu_pct_one_core: round(cpuOne, 1),
-  elevated: false,
-  note: note || undefined,
-};
 
 if (json) {
   console.log(JSON.stringify(result));
 } else {
-  console.log(`Memória/CPU · ${processName} · ${label} · ${pt(elapsed, 1)} s (${withApp.length} amostras, ${procs} processos, ${cores} núcleos)`);
-  console.log(`WorkingSet  mín ${pt(ws.min)}  méd ${pt(ws.avg)}  máx ${pt(ws.max)} MB`);
-  console.log(`Privada     mín ${pt(priv.min)}  méd ${pt(priv.avg)}  máx ${pt(priv.max)} MB`);
-  console.log(`CPU         ${pt(cpuAll, 2)}% de todos os núcleos (${pt(cpuOne)}% de um núcleo) em ${pt(elapsed, 1)} s`);
-  if (cpuAll > 5) console.log("Aviso: CPU alta para repouso — confira se há animação, varredura ou módulo carregando.");
+  for (const line of describe(result)) console.log(line);
 }
 
 if (append) {

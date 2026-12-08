@@ -1,14 +1,17 @@
 # Memória e CPU do app instalado (P2-1)
 
 Baseline de consumo do Pulse com o app instalado: repouso e cada módulo aberto.
-O alvo é o processo do app (`pulse-windows`) somado aos processos que ele cria —
-o WebView2 é dono de boa parte da memória, então medir só o executável principal
-subestima o consumo.
+O alvo é a **árvore** de processos do app — `pulse-windows` e todos os
+descendentes que ele cria (o WebView2 é dono de boa parte da memória). Medir só
+o executável principal subestima o consumo em ~4x neste app.
 
 ## Método
 
-`scripts/mem-baseline.mjs` amostra os processos a cada segundo e resume a janela.
-Só lê contadores do sistema (`Get-Process`): não abre janela, não altera
+`scripts/mem-baseline.mjs` amostra a árvore a cada 3,5 s e resume a janela. A
+árvore é montada pelo parent chain (`Get-CimInstance Win32_Process` →
+`ParentProcessId`), a partir dos processos cujo nome é o executável: raízes +
+BFS dos descendentes, a mesma ideia do `trim_working_set_tree` do backend. Só
+lê contadores do sistema (`Get-Process`): não abre janela, não altera
 configuração e não conversa com o app. Roda no Windows e no WSL (usa o
 `powershell.exe` de `/mnt/c`).
 
@@ -21,18 +24,21 @@ node scripts/mem-baseline.mjs --seconds 15 --label seguranca --json
 Saída do resumo:
 
 ```
-Memória/CPU · pulse-windows · idle · 30,5 s (31 amostras, 4 processos, 24 núcleos)
-WorkingSet  mín 198,4  méd 198,4  máx 198,4 MB
-Privada     mín 67,8  méd 67,8  máx 67,8 MB
-CPU         0,05% de todos os núcleos (1,1% de um núcleo) em 30,5 s
+Memória/CPU · pulse-windows · idle · 28,9 s (9 amostras, 13 processos: 4 raiz + 9 descendentes, 24 núcleos)
+WorkingSet  mín 763,5  méd 765,3  máx 767,5 MB
+Privada     mín 541,9  méd 545,5  máx 550,0 MB
+CPU         0,63% de todos os núcleos (15,0% de um núcleo) em 28,9 s
 ```
 
-- **WorkingSet** somado: o que o Gerenciador de Tarefas mostra como "Memória".
+- **WorkingSet** somado da árvore: o que o Gerenciador de Tarefas mostra como
+  "Memória" quando se somam todos os processos do Pulse.
 - **Memória privada** somada: o que cresce com página/aba aberta (o WorkingSet
   inclui páginas compartilhadas do runtime).
 - **CPU**: delta de `TotalProcessorTime` na janela, normalizado pelos núcleos
   lógicos. Reportar "% de todos os núcleos" e "% de um núcleo" evita a confusão
-  clássica — 1% do total em 24 núcleos é 24% de um núcleo.
+  clássica — 1% do total em 24 núcleos é 24% de um núcleo. Se a árvore reiniciar
+  no meio da janela o delta fica negativo e o script publica CPU nula com
+  `restarted: true`, em vez de um percentual falso.
 
 `--append` grava uma linha em `docs/evolution/memory-baseline.jsonl`; `--json`
 devolve o mesmo objeto para colar em planilha.
@@ -41,6 +47,10 @@ devolve o mesmo objeto para colar em planilha.
 
 - **Uma** instância do app aberta; o script recusa sessão elevada (a elevação
   muda o custo de I/O e de acesso ao registro).
+- **Intervalo mínimo de 3500 ms** (default). O §3.3 do `AGENTS.md` proíbe
+  varreduras de processos abaixo do TTL do cache; a bancada externa segue a
+  mesma regra para não competir com o coletor in-app nem inflar a própria
+  leitura.
 - Repouso: janela parada, nenhum módulo recém-aberto, 30 s de janela. Se o app
   acabou de arrancar, espere o splash e a primeira varredura terminarem.
 - Módulo: abra o módulo, espere a coleta dele terminar (spinner/skeleton some) e
@@ -49,20 +59,22 @@ devolve o mesmo objeto para colar em planilha.
 
 ## Baseline de repouso
 
-Medido em 2026-12-08, 4 processos (`pulse-windows` + WebView2), 24 núcleos
-lógicos, janela de 30,5 s, sem elevação:
+Medido em 2026-12-08, **13 processos** (4 `pulse-windows` + 9 `msedgewebview2`
+descendentes), 24 núcleos lógicos, janela de 28,9 s (9 amostras a cada 3,5 s),
+sem elevação:
 
 | métrica | valor |
 | --- | --- |
-| WorkingSet (soma) | 198,4 MB |
-| memória privada (soma) | 67,8 MB |
-| CPU | 0,05% de todos os núcleos · 1,1% de um núcleo |
+| WorkingSet (soma) | 765,3 MB (763,5–767,5) |
+| memória privada (soma) | 545,5 MB (541,9–550,0) |
+| CPU | 0,63% de todos os núcleos · 15,0% de um núcleo |
 
-Leitura: o repouso é barato e estável — o WorkingSet não oscilou 0,1 MB em 31
-amostras, e o 1,1% de um núcleo é a animação/telemetria periódica do Shell. A
-memória privada concentrada no processo principal indica que o WebView2 ainda não
-pagou o custo de páginas pesadas (o que só acontece ao abrir módulo com lista,
-gráfico ou ícone base64).
+Leitura: a árvore real é **heavy** pela régua do `self_memory.rs`
+(`MEMORY_BUDGET_MODERATE_MB` = 260 MB) — o número antigo de 198,4 MB media só o
+executável e classificava o app como moderado. O WorkingSet fica estável na
+janela (4 MB de oscilação em 9 amostras) e a memória privada está concentrada
+nos processos do WebView2: o custo é do runtime de renderização, não do backend
+Rust. O 15% de um núcleo é a animação/telemetria periódica do Shell.
 
 Caveat: a medição foi feita com a instância do usuário aberta (janela parada). É
 o estado real do app, mas não um arranque limpo — para comparar entre versões,
@@ -88,5 +100,6 @@ mesmo dia.
 - **Memória de GPU / compositor**: `Get-Process` não separa o processo de GPU do
   WebView2; para isso seria preciso `Get-Counter` dos contadores de memória de
   vídeo, que variam com o driver.
-- **Picos de varredura** (disco, processos, registro): a amostra de 1 s pega
-  tendência, não o pico. Para pico, use `--interval 250`.
+- **Picos de varredura** (disco, processos, registro): com o piso de 3,5 s a série
+  mede tendência e repouso, não o pico. Pico pede contador de performance
+  (`Get-Counter`), não amostragem de processos.

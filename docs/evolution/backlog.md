@@ -184,11 +184,13 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   sessão do cron substitui a barra de tarefas do Windows. Fica para sessão manual (ou para quando
   houver harness que suba a janela sem tocar no Shell).
   **Progresso (2026-12-08):** a parte de repouso não precisava esperar o app ser aberto pelo ciclo —
-  `scripts/mem-baseline.mjs` amostra os processos do app **já em execução** só lendo
-  `Get-Process` (nada de janela, config ou IPC). Baseline de repouso medido: 4 processos,
-  WorkingSet 198,4 MB, privada 67,8 MB, **0,05% de 24 núcleos** (1,1% de um núcleo) em 30,5 s;
-  série em `docs/evolution/memory-baseline.jsonl`. Falta a coluna por módulo, que exige dirigir a
-  UI do app instalado — segue para sessão manual, agora com um comando por tela.
+  `scripts/mem-baseline.mjs` amostra a **árvore** de processos do app **já em execução** (raízes por
+  nome + descendentes pelo parent chain CIM) só lendo `Get-Process`: nada de janela, config ou IPC.
+  Baseline de repouso medido: **13 processos** (4 `pulse-windows` + 9 `msedgewebview2`), WorkingSet
+  765,3 MB, privada 545,5 MB, **0,63% de 24 núcleos** (15,0% de um núcleo) em 28,9 s; série em
+  `docs/evolution/memory-baseline.jsonl`. Medir só o executável dava 198,4 MB e classificava o app
+  como moderado, contra o `heavy` real (>260 MB em `self_memory.rs`). Falta a coluna por módulo, que
+  exige dirigir a UI do app instalado — segue para sessão manual, agora com um comando por tela.
   Método, regras e ressalvas em `docs/evolution/memory-baseline.md`.
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
