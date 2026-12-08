@@ -821,7 +821,7 @@ export function PerformanceModule({
           <section className="panel perf-detail-table-panel" aria-label="Adaptadores de rede detalhados">
             <div className="perf-section-head">
               <h4>Adaptadores de rede ({networkAdapters.length})</h4>
-              <small>{activeAdapterCount} ativo(s)</small>
+              <small>{quantia(activeAdapterCount, "ativo", "ativos")}</small>
             </div>
             <ul className="perf-detail-list">
               {networkAdapters.map((adapter, index) => (
