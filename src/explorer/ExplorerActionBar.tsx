@@ -24,6 +24,8 @@ type Props = {
   onTogglePin: (path: string) => void;
   onRename: (entry: ExplorerEntry) => void;
   onTrash: (entry: ExplorerEntry) => void;
+  /** Lista virtual de rede: só abrir, copiar e fixar fazem sentido. */
+  virtualLocation?: boolean;
 };
 
 export function ExplorerActionBar(props: Props) {
@@ -38,6 +40,7 @@ export function ExplorerActionBar(props: Props) {
     onTogglePin,
     onRename,
     onTrash,
+    virtualLocation = false,
   } = props;
 
   return (
@@ -58,14 +61,16 @@ export function ExplorerActionBar(props: Props) {
                     <ExternalLink size={13} aria-hidden="true" />
                     <span>Abrir</span>
                   </button>
-                  <button
-                    type="button"
-                    className="fe-pill-btn"
-                    onClick={() => void onOpenInTerminal(selectedEntry.path)}
-                  >
-                    <Terminal size={13} aria-hidden="true" />
-                    <span>Terminal</span>
-                  </button>
+                  {!virtualLocation && (
+                    <button
+                      type="button"
+                      className="fe-pill-btn"
+                      onClick={() => void onOpenInTerminal(selectedEntry.path)}
+                    >
+                      <Terminal size={13} aria-hidden="true" />
+                      <span>Terminal</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="fe-pill-btn"
@@ -88,22 +93,26 @@ export function ExplorerActionBar(props: Props) {
                       <span>{selectedEntryPinned ? "Desafixar" : "Fixar pasta"}</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    className="fe-pill-btn"
-                    onClick={() => onRename(selectedEntry)}
-                  >
-                    <Pencil size={13} aria-hidden="true" />
-                    <span>Renomear</span>
-                  </button>
-                  <button
-                    type="button"
-                    className="fe-pill-btn is-danger"
-                    onClick={() => onTrash(selectedEntry)}
-                  >
-                    <Trash2 size={13} aria-hidden="true" />
-                    <span>Lixeira</span>
-                  </button>
+                  {!virtualLocation && (
+                    <>
+                      <button
+                        type="button"
+                        className="fe-pill-btn"
+                        onClick={() => onRename(selectedEntry)}
+                      >
+                        <Pencil size={13} aria-hidden="true" />
+                        <span>Renomear</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="fe-pill-btn is-danger"
+                        onClick={() => onTrash(selectedEntry)}
+                      >
+                        <Trash2 size={13} aria-hidden="true" />
+                        <span>Lixeira</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </>
             ) : (
@@ -131,14 +140,16 @@ export function ExplorerActionBar(props: Props) {
                         )}
                         <span>{currentFolderPinned ? "Desafixar pasta atual" : "Fixar pasta atual"}</span>
                       </button>
-                      <button
-                        type="button"
-                        className="fe-pill-btn"
-                        onClick={() => void onOpenInTerminal(activeTab.currentPath)}
-                      >
-                        <Terminal size={13} aria-hidden="true" />
-                        <span>Terminal aqui</span>
-                      </button>
+                      {!virtualLocation && (
+                        <button
+                          type="button"
+                          className="fe-pill-btn"
+                          onClick={() => void onOpenInTerminal(activeTab.currentPath)}
+                        >
+                          <Terminal size={13} aria-hidden="true" />
+                          <span>Terminal aqui</span>
+                        </button>
+                      )}
                     </>
                   )}
                 </div>

@@ -7,6 +7,50 @@ export type ExplorerDrive = {
   freeBytes: number | null;
 };
 
+export type NetworkLocation = {
+  /** `smb://HOST` para servidores; caminho local para compartilhamentos montados. */
+  path: string;
+  label: string;
+  kind: "host" | "share" | "mount" | string;
+  detail: string | null;
+};
+
+export type NetworkOverview = {
+  discoveryAvailable: boolean;
+  unavailableReason: string | null;
+  locations: NetworkLocation[];
+};
+
+/** Servidor/compartilhamento que exigiu usuário e senha ao abrir. */
+export type NetworkAuthRequest = {
+  /** `smb://HOST` ou `smb://HOST/SHARE`: destino a abrir depois do login. */
+  path: string;
+  host: string;
+  share: string | null;
+  /** `form`: o Pulse pede e guarda no cofre do sistema; `native`: o próprio sistema pede (Windows). */
+  mode: "form" | "native";
+  message: string;
+  savedRejected: boolean;
+  username: string | null;
+  domain: string | null;
+};
+
+export type NetworkLoginOutcome = {
+  path: string;
+  remembered: boolean;
+  note: string | null;
+};
+
+export type SearchOutcome = {
+  entries: ExplorerEntry[];
+  totalMatches: number;
+  /** O índice não cobriu a subárvore inteira (prazo, cota ou profundidade). */
+  partial: boolean;
+  scanned: number;
+};
+
+export type SearchScope = "deep" | "folder";
+
 export type QuickAccessFolder = {
   id: string;
   name: string;
@@ -52,6 +96,8 @@ export type DirectoryListing = {
   totalSeen: number;
   dirCount: number;
   fileCount: number;
+  /** Lista virtual de rede (servidores/compartilhamentos): sem ações de escrita nem busca. */
+  isVirtual?: boolean;
 };
 
 export type FilePreview = {
@@ -89,6 +135,8 @@ export type ExplorerTab = {
   searchResults: ExplorerEntry[] | null;
   searchLoading: boolean;
   searchQueryApplied: string | null;
+  searchTotal: number;
+  searchPartial: boolean;
 };
 
 export type DialogState =

@@ -21,11 +21,13 @@ export function ActivityView({ activeArea, handleProcessSort, overview, processS
           <section className="module-dashboard">
             <section className="panel tall-panel">
               <div className="panel-title">
-                <div className="panel-title-copy">
-                  <h3>Grupos de aplicativos em execução</h3>
+                <div
+                  className="panel-title-copy"
+                  title="Passe o mouse sobre uma linha para ver a ação dela"
+                >
+                  <h3>Grupos monitorados</h3>
                   <small>
-                    Até {TOP_PROCESS_LIMIT} grupos ordenados por {processSortColumnLabel[processSort]} · passe o
-                    mouse sobre uma linha para ver a ação dela
+                    Até {TOP_PROCESS_LIMIT} grupos ordenados por {processSortColumnLabel[processSort]}
                   </small>
                 </div>
                 <span className="live-dot">AO VIVO</span>

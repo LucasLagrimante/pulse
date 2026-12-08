@@ -207,7 +207,7 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   import) e `PerformanceModule` lazy dentro da PerformanceView. Entry
   454,4 → 348,9 kB (gzip 135,2 → 105,8 kB, −23,2%); CSS do entry
   243,6 → 222,4 kB. Nenhum arquivo órfão em `src` (96 arquivos conferidos).
-- [ ] **P2-4 · Densidade e despoluição visual.**
+- [x] **P2-4 · Densidade e despoluição visual.** (fechado em 2026-12-07; último commit 696bf13)
   Uma tela por rodada: remover ruído, agrupar ações, hierarquia tipográfica, alinhamento à grade.
   **Feitas:** Segurança (2026-12-05 — 1.842 → 1.766 caracteres, 97 → 95 nós de texto, mesmos 23
   controles); Desempenho (2026-12-06 — 1.400 → 1.163 caracteres, 104 → 93 nós, mesmos 28
@@ -217,9 +217,15 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   23 controles, metodologia no `title` e estatística de zero fora); Visão geral (2026-12-07 — 939 →
   819 caracteres, 72 → 66 nós, mesmos 24 controles, selos e eyebrows redundantes fora); Cotas de IA
   (2026-12-07 — 867 → 685 caracteres, 47 → 43 nós, mesmos 20 controles; eyebrow/h3 duplicados fora
-  e três cópias da afirmação de privacidade reduzidas a uma). Método,
-  panorama por tela e resíduos conhecidos em `docs/evolution/visual-density.md`; faltam 3 telas, na
-  ordem de densidade medida lá.
+  e três cópias da afirmação de privacidade reduzidas a uma); Serviços e atualizações (2026-12-07 —
+  Atualizações 757 → 738 caracteres e 62 → 60 nós; Serviços 1.029 → 975 e 88 → 81; mesmos 22 e 32
+  controles; `Total` do resumo, PID e caminho ausentes, `Em segundo plano` e o sufixo `NO TERMINAL`
+  fora). Atividade (2026-12-07 — 757 → 685 caracteres, 64 → 63 nós, mesmos 21 controles; título
+  do painel sem repetir o módulo, dica de hover no `title` e detalhe da linha sem repetir o nome
+  do grupo). Inicialização e segurança (2026-12-07 — 1.349 → 920 caracteres, 85 → 73 nós, mesmos
+  20 controles; `browser-fixture.js` passou a devolver itens, metodologia foi para o `title` de um
+  ícone de ajuda e o comando completo da linha virou `title` + `sr-only`). Método, panorama por
+  tela e resíduos conhecidos em `docs/evolution/visual-density.md`.
 - [x] **P2-5 · Paridade de plataforma.** (39450cf, 4c2d4d7)
   Auditar textos de `platformCopy()` e ações Windows-only (ocultar ou marcar indisponível).
   Fechado em 2026-12-05: auditoria do contrato em `docs/evolution/platform-parity.md` —

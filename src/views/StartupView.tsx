@@ -1,6 +1,6 @@
 /** Inicialização e segurança: view extraída do shell (P0-1), sem estado próprio — recebe tudo por props. */
 import { formatStartupDuration } from "../appComponents";
-import { Search } from "lucide-react";
+import { Info, Search } from "lucide-react";
 
 import type { StartupItem } from "../appShared";
 import { StatePanel } from "../ui/StatePanel";
@@ -12,6 +12,10 @@ const STARTUP_SORT_COLUMNS: { id: "name" | "slowest" | "status"; label: string; 
   { id: "slowest", label: "Impacto", hint: "Mais lentos primeiro" },
   { id: "status", label: "Estado", hint: "Ativados primeiro" },
 ];
+
+/** Metodologia da coleta: fica no title do ícone de ajuda, não ocupa a dobra. */
+const STARTUP_SOURCES_FALLBACK =
+  "Registro HKCU/HKLM, pasta Inicializar e pacotes do Windows. Ativar e desativar usa o StartupApproved, o mesmo do Gerenciador de Tarefas; impacto medido pelo log de desempenho de boot.";
 
 export type StartupViewProps = {
   activeArea: string;
@@ -29,6 +33,7 @@ export type StartupViewProps = {
 };
 
 export function StartupView({ activeArea, filteredStartupItems, handleToggleStartup, loadStartupItems, pc, startupItemsLoaded, startupLoadError, startupSearch, startupSort, startupStats, setStartupSearch, setStartupSort }: StartupViewProps) {
+  const startupSources = pc.startupSources || STARTUP_SOURCES_FALLBACK;
   return (
     <>
         {activeArea === "Inicialização e segurança" && (
@@ -46,6 +51,9 @@ export function StartupView({ activeArea, filteredStartupItems, handleToggleStar
                       aria-label="Buscar itens de inicialização"
                     />
                   </label>
+                  <span className="st-sources" role="img" aria-label={startupSources} title={startupSources}>
+                    <Info size={14} aria-hidden="true" />
+                  </span>
                 </div>
                 <dl className="dt-summary" aria-label="Resumo dos itens de inicialização">
                   <div>
@@ -68,20 +76,11 @@ export function StartupView({ activeArea, filteredStartupItems, handleToggleStar
                   </div>
                 </dl>
               </div>
-              <p className="dt-note">
-                {pc.startupSources || (
-                  <>
-                    Registro HKCU/HKLM, pasta Inicializar e pacotes do Windows. Ativar e desativar usa o
-                    StartupApproved, o mesmo do Gerenciador de Tarefas; impacto medido pelo log de desempenho de boot.
-                  </>
-                )}
-              </p>
 
               {startupStats.slowest > 0 && (
                 <div className="startup-alert" role="note">
-                  <span className="startup-alert-badge">AVISO DE DESEMPENHO</span>
                   <p>
-                    <strong>{startupStats.slowest} {startupStats.slowest === 1 ? "aplicativo de alto impacto detectado" : "aplicativos de alto impacto detectados"}.</strong> Eles demandam mais tempo de CPU e disco na inicialização. Desativar itens desnecessários acelera o boot do {pc.osLabel}.
+                    <strong>{startupStats.slowest} {startupStats.slowest === 1 ? "aplicativo de alto impacto detectado" : "aplicativos de alto impacto detectados"}.</strong> Desative os que você não usa para acelerar o boot.
                   </p>
                 </div>
               )}
@@ -165,7 +164,7 @@ export function StartupView({ activeArea, filteredStartupItems, handleToggleStar
                           className={`dt-row row-hl st-row${!item.enabled ? " is-disabled" : ""}${isHigh ? " is-high-impact" : ""}`}
                           key={`${item.origin}-${item.name}`}
                         >
-                          <div className="dt-identity" title={`${item.name} · ${item.command}`}>
+                          <div className="dt-identity" title={item.command}>
                             <span className="dt-icon" aria-hidden="true">
                               {item.icon ? (
                                 <img src={item.icon} alt="" loading="lazy" />
@@ -178,9 +177,8 @@ export function StartupView({ activeArea, filteredStartupItems, handleToggleStar
                             </span>
                             <span className="dt-name">
                               <strong>{item.name}</strong>
-                              <small>
-                                {item.origin} · {item.command}
-                              </small>
+                              <small>{item.origin}</small>
+                              <span className="sr-only">{item.command}</span>
                             </span>
                           </div>
                           <span className="st-impact-cell">

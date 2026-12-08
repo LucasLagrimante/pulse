@@ -101,10 +101,9 @@ export function formatCount(value: number | null | undefined): string {
   return new Intl.NumberFormat("pt-BR").format(value);
 }
 
-/** PID só aparece quando o serviço realmente está executando. */
+/** PID do processo, ou a ausência dele. Quem chama só mostra para serviço em execução. */
 export function formatPid(service: WindowsService): string {
   const pid = service.processId;
-  if (service.state !== "Em execução") return "Processo inativo";
   if (pid == null || !Number.isFinite(pid)) return "PID indisponível";
   return `PID ${pid}`;
 }
@@ -627,10 +626,6 @@ export function ServicesHub() {
                 <dt>Pausados</dt>
                 <dd>{services ? formatCount(services.pausedCount) : "—"}</dd>
               </div>
-              <div>
-                <dt>Total</dt>
-                <dd>{services ? formatCount(services.totalCount) : "—"}</dd>
-              </div>
             </dl>
           </div>
 
@@ -660,7 +655,6 @@ export function ServicesHub() {
                 className="disk-ai-advisor-trigger-btn sh-ai-trigger"
                 available={availableAiProviders}
                 prefix="REVISAR SEGURANÇA COM"
-                suffix="NO TERMINAL"
                 purpose="para revisar os serviços em execução em busca de keylogger, spyware ou acesso indevido"
                 onOpen={openAiModal}
               />
@@ -756,7 +750,8 @@ export function ServicesHub() {
                           <span className="dt-name">
                             <strong>{label}</strong>
                             <small>
-                              <span>{service.name}</span> · {service.executablePath ?? "Executável indisponível"}
+                              <span>{service.name}</span>
+                              {service.executablePath ? ` · ${service.executablePath}` : null}
                             </small>
                             {reasons.length > 0 && (
                               <ul className="sh-reasons" aria-label="Sinais que exigem revisão">
@@ -774,7 +769,7 @@ export function ServicesHub() {
                         </span>
                         <span className="sh-state-cell">
                           <span className={`sh-state ${running ? "is-running" : ""}`}>{service.state}</span>
-                          <small className="sh-item-pid">{formatPid(service)}</small>
+                          {running && <small className="sh-item-pid">{formatPid(service)}</small>}
                         </span>
                         <span className="dt-cell sh-cell-end">{service.startType}</span>
                         <span className="dt-action">
@@ -850,10 +845,6 @@ export function ServicesHub() {
               <div>
                 <dt>Pendentes</dt>
                 <dd>{updates ? formatCount(updates.totalCount) : "—"}</dd>
-              </div>
-              <div>
-                <dt>Em segundo plano</dt>
-                <dd>{busyAll ? "1 em lote" : formatCount(runningCount)}</dd>
               </div>
               <div>
                 <dt>Repositório</dt>

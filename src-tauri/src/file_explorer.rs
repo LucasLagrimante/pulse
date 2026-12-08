@@ -27,28 +27,62 @@ const MAX_COUNT_CAP: usize = 50_000;
 const DIR_YIELD_INTERVAL: usize = 64;
 const MAX_LIST_DURATION: Duration = Duration::from_millis(1500);
 
-const SEARCH_MAX_DEPTH: usize = 4;
-const SEARCH_MAX_FILES_TOTAL: usize = 4_000;
-const SEARCH_TIMEOUT: Duration = Duration::from_millis(1500);
+// A busca só enumera diretórios (sem abrir arquivos nem ler metadados) para
+// montar o índice; metadados são lidos apenas para os resultados exibidos.
+// Por isso o orçamento é maior que o do scanner de arquivos recentes, mas segue
+// com prazo, cota, `yield_now()` e sem seguir links simbólicos.
+const SEARCH_MAX_DEPTH: usize = 12;
+const SEARCH_MAX_FILES_TOTAL: usize = 60_000;
+const SEARCH_TIMEOUT: Duration = Duration::from_millis(2500);
 const SEARCH_YIELD_INTERVAL: usize = 15;
 const SEARCH_DEFAULT_LIMIT: usize = 200;
 const SEARCH_MAX_LIMIT: usize = 500;
-const SEARCH_CACHE_TTL: Duration = Duration::from_secs(30);
+const SEARCH_CACHE_TTL: Duration = Duration::from_secs(45);
+/// Pastas pesadas e sem valor para busca por nome: nunca são percorridas.
+const SEARCH_SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    ".git",
+    "__pycache__",
+    "$recycle.bin",
+    "system volume information",
+    ".cache",
+    ".npm",
+    ".cargo",
+    ".rustup",
+    ".gradle",
+    ".m2",
+];
 
 struct CachedSearchEntry {
     name: String,
-    name_lower: String,
+    name_folded: String,
     path: PathBuf,
+    depth: u16,
     is_dir: bool,
-    is_symlink: bool,
     is_hidden: bool,
     extension: Option<String>,
 }
 
 struct CachedDirIndex {
-    root_key: String,
+    root: PathBuf,
+    include_hidden: bool,
     built_at: Instant,
+    /// Índice incompleto (prazo, cota ou profundidade atingidos).
+    partial: bool,
+    scanned: usize,
     entries: Vec<CachedSearchEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchOutcome {
+    pub entries: Vec<ExplorerEntry>,
+    /// Total de correspondências antes do limite de exibição.
+    pub total_matches: usize,
+    /// O índice não cobriu toda a subárvore (prazo, cota ou profundidade).
+    pub partial: bool,
+    /// Itens enumerados no índice usado.
+    pub scanned: usize,
 }
 
 static SEARCH_INDEX_CACHE: OnceLock<Mutex<Option<CachedDirIndex>>> = OnceLock::new();
@@ -63,9 +97,30 @@ fn invalidate_search_cache() {
     }
 }
 
+/// Minúsculas sem acentos: `Relatório_Final` -> `relatorio_final`. Permite achar
+/// arquivos digitando só parte do nome, sem se preocupar com caixa ou acentuação.
+pub fn fold_search_text(raw: &str) -> String {
+    raw.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            'ý' | 'ÿ' => 'y',
+            other => other,
+        })
+        .collect()
+}
+
 const MAX_TEXT_PREVIEW_BYTES: usize = 64 * 1024;
 const MAX_IMAGE_PREVIEW_BYTES: u64 = 5 * 1024 * 1024;
 const PINS_FILE_NAME: &str = "explorer-pins.json";
+const NETWORK_VIRTUAL_READONLY: &str =
+    "Ação indisponível na lista de servidores e compartilhamentos: abra um compartilhamento primeiro.";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -134,6 +189,9 @@ pub struct DirectoryListing {
     pub total_seen: usize,
     pub dir_count: usize,
     pub file_count: usize,
+    /// Pasta virtual de rede (`smb://`, `smb://HOST`): sem criar/renomear/lixeira/busca.
+    #[serde(default)]
+    pub is_virtual: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -671,6 +729,11 @@ fn collect_drives() -> Vec<ExplorerDrive> {
     }]
 }
 
+/// Unidades da plataforma atual, para os locais de rede (unidades mapeadas no Windows).
+pub fn collect_drives_public() -> Vec<ExplorerDrive> {
+    collect_drives()
+}
+
 fn collect_user_folders() -> Vec<QuickAccessFolder> {
     let home = crate::storage::paths::user_home();
     let mut out = Vec::new();
@@ -774,6 +837,25 @@ pub fn toggle_pin_in(file: &Path, raw_path: &str) -> Result<Vec<PinnedFolder>, S
         return Ok(pins);
     }
 
+    if crate::explorer_network::is_network_uri(raw_path) {
+        let uri = crate::explorer_network::parse_smb_uri(raw_path)
+            .ok_or_else(|| "Endereço de rede inválido.".to_string())?;
+        let name = uri
+            .rest
+            .last()
+            .cloned()
+            .or(uri.share.clone())
+            .or(uri.host.clone())
+            .unwrap_or_else(|| crate::explorer_network::NETWORK_ROOT_LABEL.to_string());
+        pins.push(PinnedFolder {
+            name,
+            path: raw_path.trim().to_string(),
+            pinned_at_unix_ms: now_unix_ms(),
+        });
+        save_pins_to(file, &pins)?;
+        return Ok(pins);
+    }
+
     let target = Path::new(&clean);
     if !target.is_dir() {
         return Err("Somente pastas existentes podem ser fixadas no acesso rápido.".to_string());
@@ -783,6 +865,7 @@ pub fn toggle_pin_in(file: &Path, raw_path: &str) -> Result<Vec<PinnedFolder>, S
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .filter(|n| !n.is_empty())
+        .map(|n| crate::explorer_network::friendly_share_name(&n).unwrap_or(n))
         .unwrap_or_else(|| clean.clone());
 
     pins.push(PinnedFolder {
@@ -800,7 +883,37 @@ pub fn toggle_pin_in(file: &Path, raw_path: &str) -> Result<Vec<PinnedFolder>, S
 
 pub fn list_directory_sync(raw_path: &str, show_hidden: bool) -> Result<DirectoryListing, String> {
     let started = Instant::now();
-    let normalized = normalize_input_path(raw_path);
+    let mut normalized = normalize_input_path(raw_path);
+    if crate::explorer_network::is_network_uri(raw_path) {
+        match crate::explorer_network::resolve(raw_path)? {
+            crate::explorer_network::NetworkTarget::Virtual {
+                path,
+                parent,
+                breadcrumbs,
+                entries,
+            } => {
+                let dir_count = entries.len();
+                return Ok(DirectoryListing {
+                    path,
+                    parent_path: parent,
+                    breadcrumbs,
+                    total_seen: dir_count,
+                    entries,
+                    truncated: false,
+                    dir_count,
+                    file_count: 0,
+                    is_virtual: true,
+                });
+            }
+            crate::explorer_network::NetworkTarget::Local(local) => {
+                normalized = local.to_string_lossy().into_owned();
+            }
+        }
+    } else if let Some(remounted) =
+        crate::explorer_network::remount_if_needed(Path::new(&normalized))
+    {
+        normalized = remounted?.to_string_lossy().into_owned();
+    }
     let target = if normalized.is_empty() {
         let drives = collect_drives();
         PathBuf::from(default_start_path(&drives))
@@ -808,22 +921,32 @@ pub fn list_directory_sync(raw_path: &str, show_hidden: bool) -> Result<Director
         PathBuf::from(&normalized)
     };
 
-    let dir_meta = fs::metadata(&target).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => format!("Pasta não encontrada: {}", target.display()),
-        std::io::ErrorKind::PermissionDenied => {
-            format!("Permissão negada ao acessar: {}", target.display())
+    let dir_meta = fs::metadata(&target).map_err(|e| {
+        if let Some(request) = crate::explorer_network::auth_request_for_local(&target, &e) {
+            return request;
         }
-        _ => format!("Não foi possível acessar '{}': {e}", target.display()),
+        match e.kind() {
+            std::io::ErrorKind::NotFound => format!("Pasta não encontrada: {}", target.display()),
+            std::io::ErrorKind::PermissionDenied => {
+                format!("Permissão negada ao acessar: {}", target.display())
+            }
+            _ => format!("Não foi possível acessar '{}': {e}", target.display()),
+        }
     })?;
     if !dir_meta.is_dir() {
         return Err(format!("O caminho '{}' não é uma pasta.", target.display()));
     }
 
-    let read_dir = fs::read_dir(&target).map_err(|e| match e.kind() {
-        std::io::ErrorKind::PermissionDenied => {
-            format!("Permissão negada ao listar '{}'.", target.display())
+    let read_dir = fs::read_dir(&target).map_err(|e| {
+        if let Some(request) = crate::explorer_network::auth_request_for_local(&target, &e) {
+            return request;
         }
-        _ => format!("Não foi possível ler a pasta '{}': {e}", target.display()),
+        match e.kind() {
+            std::io::ErrorKind::PermissionDenied => {
+                format!("Permissão negada ao listar '{}'.", target.display())
+            }
+            _ => format!("Não foi possível ler a pasta '{}': {e}", target.display()),
+        }
     })?;
 
     let mut entries = Vec::new();
@@ -877,26 +1000,132 @@ pub fn list_directory_sync(raw_path: &str, show_hidden: bool) -> Result<Director
     let dir_count = entries.iter().filter(|e| e.is_dir).count();
     let file_count = entries.len().saturating_sub(dir_count);
 
+    let (breadcrumbs, parent_path) = crate::explorer_network::network_breadcrumbs(&target)
+        .unwrap_or_else(|| (build_breadcrumbs(&target), resolve_parent_path(&target)));
+
     Ok(DirectoryListing {
         path: target.to_string_lossy().into_owned(),
-        parent_path: resolve_parent_path(&target),
-        breadcrumbs: build_breadcrumbs(&target),
+        parent_path,
+        breadcrumbs,
         entries,
         truncated,
         total_seen,
         dir_count,
         file_count,
+        is_virtual: false,
     })
 }
 
+/// Termo casa no início de uma "palavra" do nome (após separador ou no começo).
+fn matches_word_start(name: &str, term: &str) -> bool {
+    name.match_indices(term).any(|(idx, _)| {
+        idx == 0
+            || name[..idx]
+                .chars()
+                .next_back()
+                .is_some_and(|c| !c.is_alphanumeric())
+    })
+}
+
+fn build_search_index(root: &Path, include_hidden: bool) -> CachedDirIndex {
+    let deadline = Instant::now() + SEARCH_TIMEOUT;
+    let mut scanned: usize = 0;
+    let mut partial = false;
+    let mut entries = Vec::new();
+    let mut queue = VecDeque::new();
+    queue.push_back((root.to_path_buf(), 0usize));
+
+    'outer: while let Some((dir_path, depth)) = queue.pop_front() {
+        let Ok(read_dir) = fs::read_dir(&dir_path) else {
+            continue;
+        };
+        for item in read_dir {
+            if scanned >= SEARCH_MAX_FILES_TOTAL || Instant::now() >= deadline {
+                partial = true;
+                break 'outer;
+            }
+            scanned += 1;
+            if scanned.is_multiple_of(SEARCH_YIELD_INTERVAL) {
+                std::thread::yield_now();
+            }
+            let Ok(entry) = item else { continue };
+            let Ok(file_type) = entry.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let is_hidden = name.starts_with('.');
+            if is_hidden && !include_hidden {
+                continue;
+            }
+            let name_folded = fold_search_text(&name);
+            let entry_path = entry.path();
+            let is_dir = file_type.is_dir();
+            let extension = if is_dir {
+                None
+            } else {
+                entry_path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.to_ascii_lowercase())
+                    .filter(|e| !e.is_empty())
+            };
+            if is_dir && !SEARCH_SKIP_DIRS.contains(&name_folded.as_str()) {
+                if depth + 1 < SEARCH_MAX_DEPTH {
+                    queue.push_back((entry_path.clone(), depth + 1));
+                } else {
+                    partial = true;
+                }
+            }
+            entries.push(CachedSearchEntry {
+                name,
+                name_folded,
+                path: entry_path,
+                depth: u16::try_from(depth).unwrap_or(u16::MAX),
+                is_dir,
+                is_hidden,
+                extension,
+            });
+        }
+    }
+
+    CachedDirIndex {
+        root: root.to_path_buf(),
+        include_hidden,
+        built_at: Instant::now(),
+        partial,
+        scanned,
+        entries,
+    }
+}
+
+/// Busca recursiva por **parte do nome** (sem caixa e sem acento), com vários
+/// termos (todos precisam aparecer) e filtro `ext:pdf`. O índice da subárvore
+/// fica em cache: digitar mais letras, ou buscar numa subpasta de uma raiz já
+/// indexada por completo, não relê o disco.
 pub fn search_in_dir_sync(
     raw_root: &str,
     query: &str,
     max_results: Option<usize>,
-) -> Result<Vec<ExplorerEntry>, String> {
-    let raw_query = query.trim().to_lowercase();
-    if raw_query.is_empty() {
-        return Ok(Vec::new());
+    include_hidden: bool,
+) -> Result<SearchOutcome, String> {
+    if crate::explorer_network::is_network_uri(raw_root) {
+        return Err(
+            "Busca indisponível na lista de servidores: abra um compartilhamento primeiro."
+                .to_string(),
+        );
+    }
+    let folded_query = fold_search_text(query.trim());
+    let empty = SearchOutcome {
+        entries: Vec::new(),
+        total_matches: 0,
+        partial: false,
+        scanned: 0,
+    };
+    if folded_query.is_empty() {
+        return Ok(empty);
     }
 
     let normalized = normalize_input_path(raw_root);
@@ -914,7 +1143,7 @@ pub fn search_in_dir_sync(
     // Separa filtros rápidos (`ext:pdf`) de termos livres multi-palavra.
     let mut ext_filter: Option<String> = None;
     let mut terms: Vec<&str> = Vec::new();
-    for token in raw_query.split_whitespace() {
+    for token in folded_query.split_whitespace() {
         if let Some(ext) = token.strip_prefix("ext:") {
             let clean = ext.trim_start_matches('.').trim();
             if !clean.is_empty() {
@@ -924,161 +1153,127 @@ pub fn search_in_dir_sync(
             terms.push(token);
         }
     }
+    if terms.is_empty() && ext_filter.is_none() {
+        return Ok(empty);
+    }
 
-    let root_key = normalize_for_compare(&normalized).to_lowercase();
-    let use_cached = search_cache()
+    // Reaproveita o índice se a raiz for a mesma ou uma subpasta de uma raiz
+    // indexada por completo (com a mesma regra de ocultos).
+    let reusable = |idx: &CachedDirIndex| {
+        idx.include_hidden == include_hidden
+            && idx.built_at.elapsed() < SEARCH_CACHE_TTL
+            && (idx.root == root || (!idx.partial && root.starts_with(&idx.root)))
+    };
+    let cached_ok = search_cache()
         .lock()
         .ok()
-        .and_then(|guard| {
-            guard.as_ref().and_then(|idx| {
-                (idx.root_key == root_key && idx.built_at.elapsed() < SEARCH_CACHE_TTL)
-                    .then_some(true)
-            })
-        })
-        .unwrap_or(false);
-
-    if !use_cached {
-        // Constrói índice rápido da subárvore respeitando limites de I/O e yield_now.
-        let deadline = Instant::now() + SEARCH_TIMEOUT;
-        let mut files_checked: usize = 0;
-        let mut indexed = Vec::new();
-        let mut queue = VecDeque::new();
-        queue.push_back((root.clone(), 0usize));
-
-        while let Some((dir_path, depth)) = queue.pop_front() {
-            if depth >= SEARCH_MAX_DEPTH
-                || files_checked >= SEARCH_MAX_FILES_TOTAL
-                || Instant::now() >= deadline
-            {
-                break;
-            }
-            let Ok(read_dir) = fs::read_dir(&dir_path) else {
-                continue;
-            };
-            for item in read_dir {
-                if files_checked >= SEARCH_MAX_FILES_TOTAL || Instant::now() >= deadline {
-                    break;
-                }
-                files_checked += 1;
-                if files_checked.is_multiple_of(SEARCH_YIELD_INTERVAL) {
-                    std::thread::yield_now();
-                }
-                let Ok(entry) = item else { continue };
-                let Ok(file_type) = entry.file_type() else {
-                    continue;
-                };
-                if file_type.is_symlink() {
-                    continue;
-                }
-                let name = entry.file_name().to_string_lossy().into_owned();
-                let name_lower = name.to_lowercase();
-                let entry_path = entry.path();
-                let is_dir = file_type.is_dir();
-                let extension = if is_dir {
-                    None
-                } else {
-                    entry_path
-                        .extension()
-                        .and_then(|e| e.to_str())
-                        .map(|e| e.to_ascii_lowercase())
-                        .filter(|e| !e.is_empty())
-                };
-                indexed.push(CachedSearchEntry {
-                    is_hidden: name.starts_with('.'),
-                    name,
-                    name_lower: name_lower.clone(),
-                    path: entry_path.clone(),
-                    is_dir,
-                    is_symlink: false,
-                    extension,
-                });
-                if is_dir
-                    && depth + 1 < SEARCH_MAX_DEPTH
-                    && !matches!(
-                        name_lower.as_str(),
-                        ".git" | "node_modules" | "$recycle.bin" | "system volume information"
-                    )
-                {
-                    queue.push_back((entry_path, depth + 1));
-                }
-            }
-        }
-
+        .is_some_and(|guard| guard.as_ref().is_some_and(reusable));
+    if !cached_ok {
+        let index = build_search_index(&root, include_hidden);
         if let Ok(mut guard) = search_cache().lock() {
-            *guard = Some(CachedDirIndex {
-                root_key: root_key.clone(),
-                built_at: Instant::now(),
-                entries: indexed,
-            });
+            *guard = Some(index);
         }
     }
 
-    let mut scored: Vec<(u8, ExplorerEntry)> = Vec::new();
+    struct Hit {
+        rank: u8,
+        depth: u16,
+        name: String,
+        path: PathBuf,
+        is_dir: bool,
+        is_hidden: bool,
+        extension: Option<String>,
+    }
+
+    let mut hits: Vec<Hit> = Vec::new();
+    let mut partial = false;
+    let mut scanned = 0;
     if let Ok(guard) = search_cache().lock() {
         if let Some(ref idx) = *guard {
+            partial = idx.partial;
+            scanned = idx.scanned;
+            let same_root = idx.root == root;
             for item in &idx.entries {
+                if !same_root && (item.path == root || !item.path.starts_with(&root)) {
+                    continue;
+                }
                 if let Some(ref wanted_ext) = ext_filter {
                     if item.extension.as_deref() != Some(wanted_ext.as_str()) {
                         continue;
                     }
                 }
-                if !terms.iter().all(|t| item.name_lower.contains(t)) {
+                if !terms.iter().all(|t| item.name_folded.contains(t)) {
                     continue;
                 }
-                let rank = if terms.len() == 1 && item.name_lower == terms[0] {
-                    0u8
-                } else if terms
-                    .first()
-                    .is_some_and(|t| item.name_lower.starts_with(t))
-                {
-                    1u8
-                } else {
-                    2u8
+                let rank = match terms.first() {
+                    None => 3u8,
+                    Some(first) if terms.len() == 1 && item.name_folded == *first => 0,
+                    Some(first) if item.name_folded.starts_with(first) => 1,
+                    Some(first) if matches_word_start(&item.name_folded, first) => 2,
+                    Some(_) => 3,
                 };
-                let entry_meta = fs::metadata(&item.path).ok();
-                let size_bytes = if item.is_dir {
-                    None
-                } else {
-                    entry_meta.as_ref().map(|m| m.len())
-                };
-                let modified_unix_ms = entry_meta
-                    .as_ref()
-                    .and_then(|m| m.modified().ok())
-                    .and_then(system_time_to_unix_ms);
-                let readonly = entry_meta
-                    .as_ref()
-                    .is_some_and(|m| m.permissions().readonly());
-
-                scored.push((
+                hits.push(Hit {
                     rank,
-                    ExplorerEntry {
-                        name: item.name.clone(),
-                        path: item.path.to_string_lossy().into_owned(),
-                        is_dir: item.is_dir,
-                        is_symlink: item.is_symlink,
-                        is_hidden: item.is_hidden,
-                        size_bytes,
-                        modified_unix_ms,
-                        extension: item.extension.clone(),
-                        readonly,
-                    },
-                ));
-                if scored.len() >= limit * 2 {
-                    break;
-                }
+                    depth: item.depth,
+                    name: item.name.clone(),
+                    path: item.path.clone(),
+                    is_dir: item.is_dir,
+                    is_hidden: item.is_hidden,
+                    extension: item.extension.clone(),
+                });
             }
         }
     }
 
-    scored.sort_by(|a, b| {
-        a.0.cmp(&b.0)
-            .then_with(|| b.1.is_dir.cmp(&a.1.is_dir))
-            .then_with(|| a.1.name.to_lowercase().cmp(&b.1.name.to_lowercase()))
-            .then_with(|| a.1.path.cmp(&b.1.path))
+    let total_matches = hits.len();
+    hits.sort_by(|a, b| {
+        a.rank
+            .cmp(&b.rank)
+            .then_with(|| a.depth.cmp(&b.depth))
+            .then_with(|| b.is_dir.cmp(&a.is_dir))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+            .then_with(|| a.path.cmp(&b.path))
     });
-    scored.truncate(limit);
+    hits.truncate(limit);
 
-    Ok(scored.into_iter().map(|(_, entry)| entry).collect())
+    // Metadados só para o que será exibido.
+    let entries = hits
+        .into_iter()
+        .enumerate()
+        .map(|(i, hit)| {
+            if i % SEARCH_YIELD_INTERVAL == SEARCH_YIELD_INTERVAL - 1 {
+                std::thread::yield_now();
+            }
+            let entry_meta = fs::metadata(&hit.path).ok();
+            ExplorerEntry {
+                size_bytes: if hit.is_dir {
+                    None
+                } else {
+                    entry_meta.as_ref().map(|m| m.len())
+                },
+                modified_unix_ms: entry_meta
+                    .as_ref()
+                    .and_then(|m| m.modified().ok())
+                    .and_then(system_time_to_unix_ms),
+                readonly: entry_meta
+                    .as_ref()
+                    .is_some_and(|m| m.permissions().readonly()),
+                name: hit.name,
+                path: hit.path.to_string_lossy().into_owned(),
+                is_dir: hit.is_dir,
+                is_symlink: false,
+                is_hidden: hit.is_hidden,
+                extension: hit.extension,
+            }
+        })
+        .collect();
+
+    Ok(SearchOutcome {
+        entries,
+        total_matches,
+        partial,
+        scanned,
+    })
 }
 
 fn image_mime_for_ext(ext: &str) -> Option<&'static str> {
@@ -1124,6 +1319,37 @@ fn utf8_prefix_lossy(bytes: &[u8]) -> String {
 }
 
 pub fn preview_file_sync(raw_path: &str) -> Result<FilePreview, String> {
+    if crate::explorer_network::is_network_uri(raw_path) {
+        let uri = crate::explorer_network::parse_smb_uri(raw_path)
+            .ok_or_else(|| format!("Endereço de rede inválido: {raw_path}"))?;
+        let name = uri
+            .share
+            .clone()
+            .or(uri.host.clone())
+            .unwrap_or_else(|| crate::explorer_network::NETWORK_ROOT_LABEL.to_string());
+        let note = if uri.share.is_some() {
+            "Compartilhamento de rede. Abra para montar e listar o conteúdo."
+        } else {
+            "Servidor da rede local. Abra para ver os compartilhamentos."
+        };
+        return Ok(FilePreview {
+            path: raw_path.trim().to_string(),
+            name,
+            is_dir: true,
+            is_symlink: false,
+            is_hidden: false,
+            readonly: true,
+            size_bytes: None,
+            modified_unix_ms: None,
+            created_unix_ms: None,
+            extension: None,
+            kind: "directory".to_string(),
+            text_snippet: None,
+            text_truncated: false,
+            image_data_url: None,
+            note: Some(note.to_string()),
+        });
+    }
     let normalized = normalize_input_path(raw_path);
     let target = PathBuf::from(&normalized);
 
@@ -1304,6 +1530,19 @@ pub fn preview_file_sync(raw_path: &str) -> Result<FilePreview, String> {
 // ============================================================================
 
 pub fn open_entry_sync(raw_path: &str) -> Result<(), String> {
+    if crate::explorer_network::is_network_uri(raw_path) {
+        // Servidor/compartilhamento virtual: o gerenciador do sistema entende `smb://`.
+        #[cfg(target_os = "linux")]
+        {
+            return crate::disk_analyzer::desktop::open_with_default_app(Path::new(
+                raw_path.trim(),
+            ));
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            return Err(NETWORK_VIRTUAL_READONLY.to_string());
+        }
+    }
     let normalized = normalize_input_path(raw_path);
     let target = PathBuf::from(&normalized);
     if !target.exists() {
@@ -1349,6 +1588,9 @@ pub fn open_entry_sync(raw_path: &str) -> Result<(), String> {
 }
 
 pub fn open_in_terminal_sync(raw_path: &str) -> Result<(), String> {
+    if crate::explorer_network::is_network_uri(raw_path) {
+        return Err(NETWORK_VIRTUAL_READONLY.to_string());
+    }
     let normalized = normalize_input_path(raw_path);
     let candidate = PathBuf::from(&normalized);
     if !candidate.exists() {
@@ -1484,6 +1726,9 @@ pub fn open_in_terminal_sync(raw_path: &str) -> Result<(), String> {
 }
 
 pub fn create_folder_sync(parent_path: &str, name: &str) -> Result<ExplorerEntry, String> {
+    if crate::explorer_network::is_network_uri(parent_path) {
+        return Err(NETWORK_VIRTUAL_READONLY.to_string());
+    }
     let valid_name = validate_entry_name(name)?;
     let normalized_parent = normalize_input_path(parent_path);
     let parent = PathBuf::from(&normalized_parent);
@@ -1508,6 +1753,9 @@ pub fn create_folder_sync(parent_path: &str, name: &str) -> Result<ExplorerEntry
 }
 
 pub fn rename_entry_sync(raw_path: &str, new_name: &str) -> Result<ExplorerEntry, String> {
+    if crate::explorer_network::is_network_uri(raw_path) {
+        return Err(NETWORK_VIRTUAL_READONLY.to_string());
+    }
     let valid_name = validate_entry_name(new_name)?;
     let normalized = normalize_input_path(raw_path);
     let source = PathBuf::from(&normalized);
@@ -1570,6 +1818,9 @@ fn strip_verbatim_prefix(path: &Path) -> String {
 
 /// Move o item para a Lixeira do sistema. Nunca remove permanentemente.
 pub fn trash_entry_sync(raw_path: &str) -> Result<(), String> {
+    if crate::explorer_network::is_network_uri(raw_path) {
+        return Err(NETWORK_VIRTUAL_READONLY.to_string());
+    }
     invalidate_search_cache();
     let normalized = normalize_input_path(raw_path);
     let target = PathBuf::from(&normalized);
@@ -1773,10 +2024,11 @@ pub async fn explorer_search_in_dir(
     root: String,
     query: String,
     max_results: Option<usize>,
-) -> Result<Vec<ExplorerEntry>, String> {
+    include_hidden: Option<bool>,
+) -> Result<SearchOutcome, String> {
     let started = Instant::now();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        search_in_dir_sync(&root, &query, max_results)
+        search_in_dir_sync(&root, &query, max_results, include_hidden.unwrap_or(false))
     })
     .await
     .map_err(|e| e.to_string())
@@ -2004,10 +2256,7 @@ mod tests {
                 },
             ]
         );
-        assert_eq!(
-            resolve_parent_path(path).as_deref(),
-            Some(r"C:\Users\dev")
-        );
+        assert_eq!(resolve_parent_path(path).as_deref(), Some(r"C:\Users\dev"));
         assert_eq!(resolve_parent_path(Path::new(r"C:\")), None);
         assert_eq!(normalize_input_path("D:"), r"D:\");
     }
@@ -2040,23 +2289,61 @@ mod tests {
     }
 
     #[test]
-    fn search_in_dir_finds_nested_entries_within_depth_guardrail() {
+    fn search_in_dir_matches_partial_names_without_case_or_accents() {
         let root = temp_workspace("search");
-        fs::create_dir_all(root.join("nivel1/nivel2/nivel3")).unwrap();
         fs::create_dir_all(root.join("nivel1/nivel2/nivel3/nivel4/nivel5")).unwrap();
-        fs::write(root.join("nivel1/relatorio-mensal.txt"), b"ok").unwrap();
+        fs::create_dir_all(root.join(".oculta")).unwrap();
+        fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+        fs::write(root.join("nivel1/Relatório-Mensal.txt"), b"ok").unwrap();
         fs::write(root.join("nivel1/nivel2/nivel3/relatorio-anual.pdf"), b"ok").unwrap();
         fs::write(
             root.join("nivel1/nivel2/nivel3/nivel4/nivel5/relatorio-profundo.txt"),
             b"ok",
         )
         .unwrap();
+        fs::write(root.join("nivel1/meu_relatorio.txt"), b"ok").unwrap();
+        fs::write(root.join(".oculta/relatorio-secreto.txt"), b"ok").unwrap();
+        fs::write(root.join("node_modules/pkg/relatorio.js"), b"ok").unwrap();
 
-        let hits = search_in_dir_sync(&root.to_string_lossy(), "RELATORIO", Some(20)).unwrap();
-        let hit_names: Vec<&str> = hits.iter().map(|e| e.name.as_str()).collect();
-        assert!(hit_names.contains(&"relatorio-mensal.txt"));
-        assert!(hit_names.contains(&"relatorio-anual.pdf"));
-        assert!(!hit_names.contains(&"relatorio-profundo.txt"));
+        let root_str = root.to_string_lossy().into_owned();
+        let outcome = search_in_dir_sync(&root_str, "LATOR", Some(20), false).unwrap();
+        let names: Vec<&str> = outcome.entries.iter().map(|e| e.name.as_str()).collect();
+        // Parte do nome, sem caixa e sem acento, em qualquer profundidade.
+        assert!(names.contains(&"Relatório-Mensal.txt"));
+        assert!(names.contains(&"relatorio-anual.pdf"));
+        assert!(names.contains(&"relatorio-profundo.txt"));
+        assert!(names.contains(&"meu_relatorio.txt"));
+        // Ocultos e pastas pesadas ficam de fora por padrão.
+        assert!(!names.contains(&"relatorio-secreto.txt"));
+        assert!(!names.contains(&"relatorio.js"));
+        assert_eq!(outcome.total_matches, 4);
+        assert!(!outcome.partial);
+
+        // Começo de nome vem antes de início de palavra.
+        let ranked = search_in_dir_sync(&root_str, "relat", Some(20), false).unwrap();
+        assert_eq!(ranked.entries[0].name, "Relatório-Mensal.txt");
+        assert_eq!(ranked.entries.last().unwrap().name, "meu_relatorio.txt");
+
+        // Vários termos + filtro de extensão.
+        let pdf = search_in_dir_sync(&root_str, "anu rel ext:pdf", Some(20), false).unwrap();
+        assert_eq!(pdf.entries.len(), 1);
+        assert_eq!(pdf.entries[0].name, "relatorio-anual.pdf");
+
+        // Ocultos entram quando pedidos.
+        let hidden = search_in_dir_sync(&root_str, "secreto", Some(20), true).unwrap();
+        assert_eq!(hidden.entries.len(), 1);
+
+        // Subpasta reaproveita o índice completo da raiz e respeita o escopo.
+        let _ = search_in_dir_sync(&root_str, "x", Some(20), false).unwrap();
+        let sub = root.join("nivel1").join("nivel2");
+        let scoped = search_in_dir_sync(&sub.to_string_lossy(), "relat", Some(20), false).unwrap();
+        let scoped_names: Vec<&str> = scoped.entries.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(
+            scoped_names,
+            vec!["relatorio-anual.pdf", "relatorio-profundo.txt"]
+        );
+
+        assert_eq!(fold_search_text("AÇÃO Ênfase"), "acao enfase");
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -2073,7 +2360,7 @@ mod tests {
         assert!(reject_parent_components(&base).is_ok());
     }
 
-#[test]
+    #[test]
     fn create_rename_preview_and_pins_preserve_safety_invariants() {
         let root = temp_workspace("ops");
         let created = create_folder_sync(&root.to_string_lossy(), "Documentos").unwrap();

@@ -53,6 +53,13 @@ mockIPC(async (cmd) => {
   if (cmd === 'get_uninstall_capabilities') return { elevated: false, restorePointSupported: false, restorePointUnavailableReason: 'Instalacao de teste', verificationAvailable: true };
   if (cmd === 'get_current_window_label') return 'main';
   if (cmd === 'get_debug_mode') return true;
+  if (cmd === 'list_startup_items') return [
+    { name: 'OneDrive', command: '"C:\\Users\\dev\\AppData\\Local\\Microsoft\\OneDrive\\OneDrive.exe" /background', origin: 'HKCU\\\\Run', enabled: true, canChange: true, unavailableReason: null, impact: 'Alto impacto', startupTimeMs: 2400, icon: null },
+    { name: 'Microsoft Edge', command: '"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --no-startup-window', origin: 'Pacote Windows (AppX)', enabled: true, canChange: true, unavailableReason: null, impact: 'Médio impacto', startupTimeMs: 640, icon: null },
+    { name: '7-Zip', command: 'C:\\Program Files\\7-Zip\\7zFM.exe', origin: 'Startup (Usuário)', enabled: false, canChange: true, unavailableReason: null, impact: 'Baixo impacto', startupTimeMs: 120, icon: null },
+    { name: 'Agente de backup', command: '"C:\\Program Files\\BackupAgent\\agent.exe" --tray', origin: 'HKLM\\\\Run', enabled: true, canChange: false, unavailableReason: 'Exige privilégio de administrador', impact: 'Não medido', startupTimeMs: null, icon: null },
+  ];
+  if (cmd === 'set_startup_item_enabled') return { ok: true };
   if (cmd === 'get_startup_registration') return {enabled: false};
   return [];
 });

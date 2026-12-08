@@ -247,11 +247,105 @@ Resíduos desta tela (não são ruído de rótulo):
 - **Barra de comando do shell.** A segunda linha do topo tem dois controles alinhados à
   direita e o resto vazio; é chrome do shell (vale para todas as telas), não da aba.
 
+## Tela 8 — Serviços e atualizações (2026-12-07)
+
+Duas abas na mesma tela. Aba Atualizações: 757 → **738** caracteres, 62 → **60** nós de texto.
+Aba Serviços: 1.029 → **975** caracteres, 88 → **81** nós. Controles intactos (22 e 32 botões),
+2 cabeçalhos, 2 seções, 2 badges; `overflowX` = 0 e `crash: false` em escuro 1440×900 e claro
+1180×780. Detector de sombra: `total: 0`, `clipped: []` e `overflowing: 0` nas 10 abas nos dois
+temas, `errors: []`.
+
+Cortes:
+
+1. **`Total` no resumo dos serviços.** O mesmo número já aparecia no badge da aba (`SERVIÇOS 2`)
+   e no chip `Todos 2` — terceira cópia na mesma dobra. O teste do resumo passou a travar a
+   ausência.
+2. **`Processo inativo` em toda linha parada.** O estado ao lado (`stopped`) já diz que o processo
+   não está rodando; o `<small>` só existia para preencher slot vazio. `formatPid` devolve só o
+   PID (ou `PID indisponível`) e o render só mostra a linha quando o serviço está em execução.
+3. **`Executável indisponível` como fallback do caminho.** Mesma regra: caminho ausente não vira
+   frase — o nome interno do serviço continua na linha. Teste novo cobre o caso.
+4. **`Em segundo plano` no resumo das atualizações.** Com lote em andamento, o bloco de progresso
+   (`role="status"`) e a nota "N atualizações em segundo plano" já anunciam o mesmo; parado, era
+   um zero de enfeite.
+5. **`NO TERMINAL` no gatilho de IA.** Ficou "REVISAR SEGURANÇA COM <provedor>", na mesma forma do
+   "ANALISAR COM <provedor>" do Armazenamento; `aria-label` composto e `purpose` do modal seguem
+   completos.
+
+Testes: `ServicesHub.test.tsx` atualizado em três pontos (resumo sem `Total`, PID ausente não
+anunciado, `formatPid` sem frase de estado) e um teste novo para serviço sem caminho.
+
+Resíduos desta tela (não são ruído de rótulo):
+
+- **Badge da aba ativa repete a contagem do corpo** (`ATUALIZAÇÕES 1` × `Pendentes 1`,
+  `SERVIÇOS 2` × `Todos 2`). Esconder só o badge da aba ativa faz o contador piscar a cada troca
+  de aba; o par é affordance de navegação, não rótulo — item próprio.
+- **`Repositório winget` no resumo × `Origem: winget` na linha.** Mesmo dado em escalas
+  diferentes: o resumo diz quais repositórios são consultados (e sobrevive quando não há linha
+  nenhuma) e a linha diz de onde veio aquele pacote (importa quando as fontes se misturam).
+- **Intro do módulo** (126 chars nesta plataforma) é chrome do `ShellHeading`, como nas outras
+  abas.
+- **Estados crus do backend** (`running`, `auto`) vêm do fixture de IPC; o Rust entrega rótulo
+  localizado (`security_audit.rs` mapeia `SERVICE_RUNNING` → `Em execução`), então não é copy do
+  front.
+
+## Tela 9 — Atividade (2026-12-07)
+
+757 → **685** caracteres, 64 → **63** nós de texto, mesmos 21 controles, 3 cabeçalhos e 3 seções.
+`overflowX` = 0 e `crash: false` em escuro 1440×900, claro 1440×900 e escuro 1180×780.
+
+Cortes:
+
+1. **`Grupos de aplicativos em execução` repetia o título do módulo** (`Atividade — processos em
+   execução`): terceira cópia das mesmas palavras na mesma dobra. Virou `Grupos monitorados`.
+2. **Instrução de hover saiu da linha visível.** "passe o mouse sobre uma linha para ver a ação
+   dela" é affordance do próprio componente (`.row-hl`/`.row-action` acendem no hover e no
+   `focus-within`); sobrevive como `title` do cabeçalho do painel.
+3. **Detalhe da linha repetia o nome do grupo.** Com `displayName` igual a `name` (ou sem
+   `displayName`), o `<small>` imprimia o mesmo texto do `<strong>`. Agora o nome é excluído do
+   detalhe quando coincide com o rótulo; o fallback `PID <n>` mantém a identidade honesta e o
+   `title` da identidade continua com nome, editor e caminho completos.
+
+Testes: `ActivityProcessTable.test.tsx` ganhou o caso "não repete o nome do grupo" e o teste de
+linha por botão passou a esperar `Google LLC` sozinho; `App.test.tsx` atualizou o título da aba.
+
+Resíduos desta tela (não são ruído de rótulo):
+
+- **`AO VIVO`** é estado da coleta, não rótulo decorativo.
+- **Resumo × linha** (`Grupos 1`, `RAM somada 256 MB`) repetem a medida da tabela quando há um só
+  grupo — são escalas diferentes (agregado × item) e o resumo sobrevive ao filtro.
+- **`GPU —` no cabeçalho** só aparece quando o driver não expõe contadores; o `title` explica a
+  ausência e as células mantêm `—` em vez de zero falso.
+- **Intro do módulo** (87 chars) é chrome do `ShellHeading`, como nas outras abas.
+
+## Tela 10 — Inicialização e segurança (2026-12-07)
+
+O `browser-fixture.js` não devolvia `list_startup_items`, então a tela só existia no estado vazio
+(`statePanels: 1`, resumo todo em `—`) e qualquer corte seria cego. A fatia começou acrescentando
+quatro itens ao fixture (alto/médio/baixo impacto, um desativado e um somente leitura) e só então
+mediu.
+
+Antes/depois (escuro, 1440×900, fixture com itens): `textChars` 1.349 → 920, `textNodes` 85 → 73,
+`buttons` 20 → 20, `badges` 9 → 8 e `noiseClasses` `["dt-note"]` → `[]`. Claro e 1180×780 com os
+mesmos números e `overflowX` = 0; `shadow-clipping-audit` nas 10 abas: `total: 0`,
+`overflowing: 0`, `errors: []`.
+
+- **Metodologia da coleta** (registro HKCU/HKLM, StartupApproved, log de boot) era um parágrafo fixo
+  de 210 caracteres no Windows (100 no Linux) acima da tabela; virou ícone de ajuda com `title` e
+  `aria-label` — continua no nome acessível e sai da dobra.
+- **Selo `AVISO DE DESEMPENHO`** repetia o que a própria frase do aviso já diz. O aviso manteve a
+  contagem em negrito (o teste de plural continua válido) e uma instrução curta.
+- **Linha mostrava `origem · comando completo`**: o comando é diagnóstico, não identidade da linha
+  (o do Edge, com 82 caracteres, dominava a coluna). Ficou a origem visível; o comando vai para o
+  `title` da linha e para um `sr-only`, então hover e leitor de tela não perdem o dado.
+- **Resumo (`Itens/Ativados/Desativados/Alto impacto`) e a coluna `Iniciar`** ficaram: são estado e
+  ação, não repetição.
+
 ## Próximas telas (ordem por densidade medida)
 
-Armazenamento e Rede e segurança fechadas em 2026-12-06; Desinstalar programas fechada em
-2026-12-06; Visão geral fechada em 2026-12-07; Cotas de IA fechada em 2026-12-07. Restam, nesta
-ordem: Serviços e atualizações, Atividade, Inicialização e segurança.
+As dez abas estão fechadas: Armazenamento e Rede e segurança (2026-12-06); Desinstalar programas
+(2026-12-06); Visão geral, Cotas de IA, Serviços e atualizações e Atividade (2026-12-07);
+Inicialização e segurança (2026-12-07, já com fixture de itens). P2-4 fechado.
 
 ## Regras que a rodada fixou
 

@@ -1,22 +1,39 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { folderTitleFromPath, formatErrorMessage, pathsEqual, sortExplorerEntries } from "./model";
+import {
+  folderTitleFromPath,
+  formatErrorMessage,
+  matchesSearchQuery,
+  parseNetworkAuthRequest,
+  pathsEqual,
+  sortExplorerEntries,
+} from "./model";
 import type {
   DirectoryListing,
-  ExplorerEntry,
   ExplorerTab,
+  NetworkAuthRequest,
+  SearchOutcome,
+  SearchScope,
   SortColumn,
   SortDirection,
   StatusBanner,
   ViewMode,
 } from "./types";
 
+/** Espera após a última tecla antes de consultar as subpastas. */
+export const SEARCH_DEBOUNCE_MS = 260;
+/** Mínimo de caracteres para a busca recursiva automática (Enter ignora o mínimo). */
+export const SEARCH_MIN_CHARS = 2;
+const SEARCH_MAX_RESULTS = 300;
+
 type Options = {
   onBanner: (banner: StatusBanner) => void;
   defaultPath: string;
   /** Chamado antes de navegar: o shell fecha a edição de caminho e o menu de contexto. */
   onResetTransient: () => void;
+  /** Servidor/compartilhamento pediu usuário e senha: o shell abre o login. */
+  onAuthRequired?: (request: NetworkAuthRequest) => void;
 };
 
 function createTab(id: string, startPath: string): ExplorerTab {
@@ -33,6 +50,8 @@ function createTab(id: string, startPath: string): ExplorerTab {
     searchResults: null,
     searchLoading: false,
     searchQueryApplied: null,
+    searchTotal: 0,
+    searchPartial: false,
   };
 }
 
@@ -40,7 +59,12 @@ function createTab(id: string, startPath: string): ExplorerTab {
  * Estado de abas e navegação do Explorador: carregamento de diretório, histórico,
  * filtro/ordenação e pesquisa recursiva. Toda a comunicação com o backend passa por aqui.
  */
-export function useExplorerTabs({ onBanner, defaultPath, onResetTransient }: Options) {
+export function useExplorerTabs({
+  onBanner,
+  defaultPath,
+  onResetTransient,
+  onAuthRequired,
+}: Options) {
   const tabCounterRef = useRef(2);
   const tabRequestSeqRef = useRef<Record<string, number>>({});
 
@@ -58,6 +82,8 @@ export function useExplorerTabs({ onBanner, defaultPath, onResetTransient }: Opt
       searchResults: null,
       searchLoading: false,
       searchQueryApplied: null,
+      searchTotal: 0,
+      searchPartial: false,
     },
   ]);
   const [activeTabId, setActiveTabId] = useState<string>("tab-1");
@@ -66,6 +92,8 @@ export function useExplorerTabs({ onBanner, defaultPath, onResetTransient }: Opt
   const [sortCol, setSortCol] = useState<SortColumn>("name");
   const [sortDir, setSortDir] = useState<SortDirection>("asc");
   const [filterQuery, setFilterQuery] = useState("");
+  const [searchScope, setSearchScope] = useState<SearchScope>("deep");
+  const searchSeqRef = useRef(0);
 
   const activeTab = useMemo(
     () => tabs.find(t => t.id === activeTabId) ?? tabs[0],
@@ -139,7 +167,10 @@ export function useExplorerTabs({ onBanner, defaultPath, onResetTransient }: Opt
         });
       } catch (err) {
         if (tabRequestSeqRef.current[tabId] !== nextSeq) return;
-        const message = formatErrorMessage(err, "Não foi possível abrir esta pasta.");
+        const authRequest = parseNetworkAuthRequest(err);
+        if (authRequest) onAuthRequired?.(authRequest);
+        const message =
+          authRequest?.message ?? formatErrorMessage(err, "Não foi possível abrir esta pasta.");
         updateTab(tabId, prev => ({
           ...prev,
           loading: false,
@@ -147,7 +178,7 @@ export function useExplorerTabs({ onBanner, defaultPath, onResetTransient }: Opt
         }));
       }
     },
-    [showHidden, updateTab],
+    [showHidden, updateTab, onAuthRequired],
   );
 
   const navigateTo = useCallback(
@@ -229,55 +260,94 @@ export function useExplorerTabs({ onBanner, defaultPath, onResetTransient }: Opt
     }
   };
 
+  const runDeepSearch = useCallback(
+    async (tabId: string, root: string, query: string, includeHidden: boolean) => {
+      const seq = ++searchSeqRef.current;
+      updateTab(tabId, prev => ({ ...prev, searchLoading: true }));
+      try {
+        const outcome = await invoke<SearchOutcome>("explorer_search_in_dir", {
+          root,
+          query,
+          maxResults: SEARCH_MAX_RESULTS,
+          includeHidden,
+        });
+        if (searchSeqRef.current !== seq) return;
+        updateTab(tabId, prev => ({
+          ...prev,
+          searchResults: outcome?.entries ?? [],
+          searchTotal: outcome?.totalMatches ?? outcome?.entries?.length ?? 0,
+          searchPartial: outcome?.partial === true,
+          searchLoading: false,
+          searchQueryApplied: query,
+          selectedPath: null,
+        }));
+      } catch (err) {
+        if (searchSeqRef.current !== seq) return;
+        updateTab(tabId, prev => ({ ...prev, searchLoading: false }));
+        onBanner({
+          tone: "error",
+          text: formatErrorMessage(err, "Falha ao pesquisar nas subpastas."),
+        });
+      }
+    },
+    [onBanner, updateTab],
+  );
+
+  const canDeepSearch = !!activeTab.currentPath && !activeTab.listing?.isVirtual;
+
+  /** Enter: busca já, sem esperar o debounce nem o mínimo de caracteres. */
   const handleDeepSearch = async () => {
     const q = filterQuery.trim();
-    if (!q || !activeTab.currentPath) return;
-    const tabId = activeTab.id;
-    updateTab(tabId, prev => ({ ...prev, searchLoading: true, error: null }));
-    try {
-      const results = await invoke<ExplorerEntry[]>("explorer_search_in_dir", {
-        root: activeTab.currentPath,
-        query: q,
-        maxResults: 200,
-      });
-      updateTab(tabId, prev => ({
-        ...prev,
-        searchResults: results,
-        searchLoading: false,
-        searchQueryApplied: q,
-        selectedPath: null,
-      }));
-    } catch (err) {
-      updateTab(tabId, prev => ({
-        ...prev,
-        searchLoading: false,
-      }));
-      onBanner({
-        tone: "error",
-        text: formatErrorMessage(err, "Falha ao pesquisar nas subpastas."),
-      });
-    }
+    if (!q || !canDeepSearch) return;
+    if (searchScope !== "deep") setSearchScope("deep");
+    await runDeepSearch(activeTab.id, activeTab.currentPath, q, showHidden);
   };
+
+  // Busca recursiva automática enquanto digita (escopo "Subpastas").
+  const activeTabKey = activeTab.id;
+  const activePath = activeTab.currentPath;
+  useEffect(() => {
+    const q = filterQuery.trim();
+    if (searchScope !== "deep" || !canDeepSearch || q.length < SEARCH_MIN_CHARS) {
+      searchSeqRef.current++;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void runDeepSearch(activeTabKey, activePath, q, showHidden);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [filterQuery, searchScope, canDeepSearch, activeTabKey, activePath, showHidden, runDeepSearch]);
+
+  const clearSearchResults = useCallback(
+    (tabId: string) => {
+      searchSeqRef.current++;
+      updateTab(tabId, prev => ({
+        ...prev,
+        searchResults: null,
+        searchQueryApplied: null,
+        searchLoading: false,
+        searchTotal: 0,
+        searchPartial: false,
+      }));
+    },
+    [updateTab],
+  );
 
   const handleClearSearch = () => {
     setFilterQuery("");
-    updateTab(activeTab.id, prev => ({
-      ...prev,
-      searchResults: null,
-      searchQueryApplied: null,
-      searchLoading: false,
-    }));
+    clearSearchResults(activeTab.id);
   };
 
   const handleFilterChange = (value: string) => {
     setFilterQuery(value);
-    if (value.trim() === "" && activeTab.searchResults !== null) {
-      updateTab(activeTab.id, prev => ({
-        ...prev,
-        searchResults: null,
-        searchQueryApplied: null,
-      }));
+    if (value.trim().length < SEARCH_MIN_CHARS && activeTab.searchResults !== null) {
+      clearSearchResults(activeTab.id);
     }
+  };
+
+  const handleScopeChange = (scope: SearchScope) => {
+    setSearchScope(scope);
+    if (scope === "folder") clearSearchResults(activeTab.id);
   };
 
   const handleSelectEntry = (path: string) => {
@@ -293,13 +363,16 @@ export function useExplorerTabs({ onBanner, defaultPath, onResetTransient }: Opt
     }
   };
 
+  // Resultados recursivos (ou a pasta atual) refinados na hora pelo texto digitado:
+  // enquanto a próxima consulta não volta, a lista já reflete a última tecla.
   const visibleEntries = useMemo(() => {
     const base = activeTab.searchResults ?? activeTab.listing?.entries ?? [];
-    const needle = filterQuery.trim().toLowerCase();
-    const filtered =
-      activeTab.searchResults != null || needle === ""
-        ? base
-        : base.filter(e => e.name.toLowerCase().includes(needle));
+    const needle = filterQuery.trim();
+    const filtered = needle === "" ? base : base.filter(e => matchesSearchQuery(e, needle));
+    if (activeTab.searchResults != null && sortCol === "name" && sortDir === "asc") {
+      // Mantém a ordem de relevância do backend (início do nome, profundidade).
+      return filtered;
+    }
     return sortExplorerEntries(filtered, sortCol, sortDir);
   }, [activeTab.listing?.entries, activeTab.searchResults, filterQuery, sortCol, sortDir]);
 
@@ -321,6 +394,9 @@ export function useExplorerTabs({ onBanner, defaultPath, onResetTransient }: Opt
     handleDeepSearch,
     handleClearSearch,
     handleFilterChange,
+    handleScopeChange,
+    searchScope,
+    canDeepSearch,
     handleSelectEntry,
     handleSortClick,
     visibleEntries,
