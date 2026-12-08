@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+/**
+ * Bancada de memória e CPU do Pulse instalado (P2-1, sem telemetria).
+ *
+ * Amostra a ÁRVORE de processos do app (o executável principal + os
+ * descendentes que ele cria, incluindo o WebView2) e resume WorkingSet, memória
+ * privada e tempo de CPU acumulado durante N segundos. O WebView2 é dono de
+ * boa parte da memória: somar só `pulse-windows` subestima o consumo pela
+ * metade ou mais, e é isso que classifica o app como leve/moderado/pesado.
+ *
+ * Uso:
+ *   node scripts/mem-baseline.mjs --seconds 30 --label idle
+ *   node scripts/mem-baseline.mjs --seconds 15 --label desempenho --append
+ *
+ * Regras (as mesmas do backlog):
+ *   - medir com **uma** instância do app aberta e **sem elevação**;
+ *   - repouso = app aberto, nenhum módulo recém-aberto, mouse parado;
+ *   - janela de 30 s no repouso; 10–15 s por módulo basta para o delta;
+ *   - intervalo mínimo de 3500 ms (AGENTS.md §3.3: nada de varrer processos
+ *     abaixo do TTL do cache).
+ *
+ * `--append` grava uma linha em docs/evolution/memory-baseline.jsonl.
+ * Nada aqui abre janela, altera config ou fala com o app: só lê contadores do
+ * sistema operacional (`Get-Process`/`Get-CimInstance`).
+ */
+import { execFileSync } from "node:child_process";
+import { appendFileSync, mkdirSync, existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  BenchError,
+  describe,
+  parseArgs,
+  parseRows,
+  sampleCount,
+  summarize,
+} from "./lib/mem-baseline-summary.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "..");
+
+let options;
+try {
+  options = parseArgs(process.argv.slice(2));
+} catch (error) {
+  if (error instanceof BenchError) {
+    console.error(error.message);
+    process.exit(error.exitCode);
+  }
+  throw error;
+}
+
+const { processName, seconds, intervalMs, label, note, json, append } = options;
+const samples = sampleCount(seconds, intervalMs);
+
+function powershell() {
+  if (process.platform === "win32") return "powershell.exe";
+  for (const candidate of [
+    "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe",
+    "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/pwsh.exe",
+  ]) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
+const shell = powershell();
+if (!shell) {
+  console.error("Esta bancada mede o app Windows instalado: rode no Windows ou no WSL com /mnt/c montado.");
+  process.exit(2);
+}
+
+// `$name` e os números já passaram por validação (regex do executável e
+// Number), então dá para interpolar sem escapar nada na string do PowerShell.
+const script = `
+$ErrorActionPreference = 'Stop'
+$ProgressPreference = 'SilentlyContinue'
+$name = '${processName}'
+$exe = $name + '.exe'
+$count = ${samples}
+$interval = ${intervalMs}
+$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+$cores = [Environment]::ProcessorCount
+function Get-AppTree([string]$exeName) {
+  $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name -ErrorAction SilentlyContinue)
+  $seen = New-Object System.Collections.Generic.HashSet[int]
+  $queue = New-Object System.Collections.Generic.Queue[int]
+  $roots = 0
+  foreach ($item in $all) {
+    if ([string]::Equals($item.Name, $exeName, [StringComparison]::OrdinalIgnoreCase) -and $seen.Add([int]$item.ProcessId)) {
+      $roots++
+      $queue.Enqueue([int]$item.ProcessId)
+    }
+  }
+  while ($queue.Count -gt 0) {
+    $current = $queue.Dequeue()
+    foreach ($item in $all) {
+      if ([int]$item.ParentProcessId -eq $current -and $seen.Add([int]$item.ProcessId)) {
+        $queue.Enqueue([int]$item.ProcessId)
+      }
+    }
+  }
+  return @{ Ids = @($seen); Roots = $roots }
+}
+for ($i = 0; $i -lt $count; $i++) {
+  $tree = Get-AppTree $exe
+  $ws = 0; $priv = 0; $cpu = 0.0; $alive = 0
+  foreach ($procId in $tree.Ids) {
+    $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
+    if ($null -eq $p) { continue }
+    $alive++
+    $ws += $p.WorkingSet64
+    $priv += $p.PrivateMemorySize64
+    $cpu += $p.TotalProcessorTime.TotalSeconds
+  }
+  $line = [pscustomobject]@{
+    t        = (Get-Date).ToUniversalTime().ToString('o')
+    procs    = $alive
+    roots    = $tree.Roots
+    ws       = [math]::Round($ws / 1MB, 2)
+    priv     = [math]::Round($priv / 1MB, 2)
+    cpu      = [math]::Round($cpu, 2)
+    elevated = $isAdmin
+    cores    = $cores
+  }
+  ConvertTo-Json -InputObject $line -Compress
+  if ($i -lt ($count - 1)) { Start-Sleep -Milliseconds $interval }
+}
+`;
+
+let raw;
+try {
+  raw = execFileSync(
+    shell,
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-ExecutionPolicy",
+      "Bypass",
+      "-EncodedCommand",
+      Buffer.from(script, "utf16le").toString("base64"),
+    ],
+    {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: (seconds + 60) * 1000,
+    },
+  );
+} catch (error) {
+  console.error(`Falha ao amostrar processos: ${error.message}`);
+  process.exit(2);
+}
+
+let result;
+try {
+  result = summarize(parseRows(raw), { label, processName, note });
+} catch (error) {
+  if (error instanceof BenchError) {
+    console.error(error.message);
+    process.exit(error.exitCode);
+  }
+  throw error;
+}
+
+if (json) {
+  console.log(JSON.stringify(result));
+} else {
+  for (const line of describe(result)) console.log(line);
+}
+
+if (append) {
+  const out = join(root, "docs", "evolution", "memory-baseline.jsonl");
+  mkdirSync(dirname(out), { recursive: true });
+  appendFileSync(out, `${JSON.stringify(result)}\n`, "utf8");
+  if (!json) console.log(`Registrado em ${out.replace(/\\/g, "/")}`);
+}

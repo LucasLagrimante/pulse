@@ -176,13 +176,22 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 
 ## P2 — performance e produto
 
-- [ ] **P2-1 · Baseline de memória/CPU do app.**
+- [ ] **P2-1 · Baseline de memória/CPU do app.** (_em andamento_)
   Medir WorkingSet e CPU em repouso (30 s) e com cada módulo aberto; registrar em
   `docs/evolution/metrics.jsonl`. Só medir com nenhuma instância aberta e sem elevação.
   **Bloqueio no ciclo (2026-12-05):** a medição exige o app rodando com cada módulo aberto, e a
   configuração beta atual tem `customDock` + `dockHideNativeTaskbar` — abrir o app a partir da
   sessão do cron substitui a barra de tarefas do Windows. Fica para sessão manual (ou para quando
   houver harness que suba a janela sem tocar no Shell).
+  **Progresso (2026-12-08):** a parte de repouso não precisava esperar o app ser aberto pelo ciclo —
+  `scripts/mem-baseline.mjs` amostra a **árvore** de processos do app **já em execução** (raízes por
+  nome + descendentes pelo parent chain CIM) só lendo `Get-Process`: nada de janela, config ou IPC.
+  Baseline de repouso medido: **13 processos** (4 `pulse-windows` + 9 `msedgewebview2`), WorkingSet
+  765,3 MB, privada 545,5 MB, **0,63% de 24 núcleos** (15,0% de um núcleo) em 28,9 s; série em
+  `docs/evolution/memory-baseline.jsonl`. Medir só o executável dava 198,4 MB e classificava o app
+  como moderado, contra o `heavy` real (>260 MB em `self_memory.rs`). Falta a coluna por módulo, que
+  exige dirigir a UI do app instalado — segue para sessão manual, agora com um comando por tela.
+  Método, regras e ressalvas em `docs/evolution/memory-baseline.md`.
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
@@ -472,3 +481,17 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   WorkingSet e CPU com cada módulo aberto, e isso exige o app rodando. Com `customDock` +
   `dockHideNativeTaskbar` ligados, subir o app pela sessão do cron substitui a barra de tarefas do
   Windows — o custo de errar é a sessão do Lucas, não o cron. Medição fica para sessão manual.
+
+- **2026-12-08 · P2-1: metade do item não exige abrir o app — só ler os processos dele.** O bloqueio
+  valia para *subir* o app no ciclo; amostrar o app que **já está aberto** é leitura pura de
+  `Get-Process` (WorkingSet, privada, `TotalProcessorTime`) e não toca em janela, config ou IPC.
+  `scripts/mem-baseline.mjs` faz isso em 30 s e já entregou o repouso: 198,4 MB de WorkingSet e
+  0,05% de 24 núcleos. Lição geral: antes de aceitar "precisa do app rodando" como bloqueio,
+  separe *executar* o app de *observar* o app.
+- **2026-12-08 · P2-1: CPU do Pulse precisa de dois denominadores.** 0,05% "de todos os núcleos"
+  parece grátis e 1,1% "de um núcleo" parece caro — mesmo número. O script reporta os dois e a
+  contagem de núcleos, senão o baseline não é comparável entre máquinas.
+- **2026-12-08 · medir processo a partir do WSL: env var não atravessa.** `powershell.exe` chamado
+  do WSL não herda variável exportada no bash (só o que está em `WSLENV`), e o parâmetro chegou
+  vazio em `Get-Process`. Passe valores interpolados no script (validando o formato antes) ou use
+  `-EncodedCommand`, que também resolve o inferno de aspas em cima de `-Command`.
