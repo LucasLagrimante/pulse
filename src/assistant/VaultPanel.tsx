@@ -8,6 +8,7 @@ import {
   type DetectedVault,
   type IndexReport,
 } from "./assistantApi";
+import { quantia } from "../appShared";
 
 function TextField({
   label,
@@ -96,7 +97,7 @@ export function VaultPanel({
     try {
       const report = await assistantApi.reindexVault();
       setMessage(
-        `Índice atualizado: ${reportLine(report)}. ${report.updated} alterada(s), ${report.removed} removida(s).` +
+        `Índice atualizado: ${reportLine(report)}. ${quantia(report.updated, "alterada", "alteradas")}, ${quantia(report.removed, "removida", "removidas")}.` +
           (report.limited ? " Limite de notas atingido — parte do vault ficou de fora." : ""),
       );
       onRefresh();

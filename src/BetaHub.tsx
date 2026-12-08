@@ -40,6 +40,7 @@ import {
 import { formatUsd, planLabel } from "./subscriptionHelpers";
 import { usePlatform } from "./platform";
 import { isTopBarWidgetAvailable } from "./shellTopBarModel";
+import { quantia } from "./appShared";
 import "./BetaHub.css";
 
 export {
@@ -1187,7 +1188,7 @@ export function BetaHub({
                           <span>
                             {selectedQuotaKeys.length === 0
                               ? "Automático (menor cota restante)"
-                              : `${selectedQuotaKeys.length} cota(s) fixada(s)`}
+                              : quantia(selectedQuotaKeys.length, "cota fixada", "cotas fixadas")}
                           </span>
                         </div>
                         <p className="beta-subpicker-hint">
@@ -1355,7 +1356,7 @@ export function BetaHub({
                             <span>
                               {selectedPeripheralIds.length === 0
                                 ? "Automático (menor bateria)"
-                                : `${selectedPeripheralIds.length} selecionado(s)`}
+                                : quantia(selectedPeripheralIds.length, "selecionado", "selecionados")}
                             </span>
                           </div>
                           {selectedPeripheralEntries.length > 0 && (

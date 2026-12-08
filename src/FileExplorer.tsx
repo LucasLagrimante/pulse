@@ -15,6 +15,7 @@ import { ExplorerSearchBar } from "./explorer/ExplorerSearchBar";
 import { ExplorerSidebar } from "./explorer/ExplorerSidebar";
 import { ExplorerTabs } from "./explorer/ExplorerTabs";
 import { ExplorerToolbar } from "./explorer/ExplorerToolbar";
+import { quantia } from "./appShared";
 import { formatErrorMessage, isNetworkPath, isPathPinned, pathsEqual } from "./explorer/model";
 import type {
   ContextMenuState,
@@ -435,7 +436,7 @@ export function FileExplorer() {
           />
 
           <footer className="fe-statusbar">
-            <span>{visibleEntries.length} item(ns) exibido(s)</span>
+            <span>{quantia(visibleEntries.length, "item exibido", "itens exibidos")}</span>
             <span>{activeTab.currentPath || "—"}</span>
           </footer>
         </main>

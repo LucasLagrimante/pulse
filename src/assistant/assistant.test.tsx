@@ -496,7 +496,7 @@ describe("UsagePanel", () => {
     render(<UsagePanel config={baseStatus().config} budget={{ blocked: false, warning: true, message: "80% do orçamento" }} busy={false} onSave={() => {}} />);
     expect(await screen.findByText("POR PERGUNTA (MÉDIA)")).toBeInTheDocument();
     expect(screen.getAllByText("Indisponível").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText(/2 requisição\(ões\) sem custo/)).toBeInTheDocument();
+    expect(screen.getByText(/2 requisições sem custo/)).toBeInTheDocument();
     expect(screen.getByText("Visão (print)")).toBeInTheDocument();
     expect(screen.getByText("80% do orçamento")).toBeInTheDocument();
   });

@@ -8,6 +8,7 @@ import {
   type BudgetState,
   type UsageSummary,
 } from "./assistantApi";
+import { quantia } from "../appShared";
 
 const KIND_LABEL: Record<string, string> = {
   chat: "Conversa",
@@ -167,7 +168,7 @@ export function UsagePanel({
             </div>
             {summary.unknownCost30 > 0 && (
               <p className="assistant-muted">
-                {summary.unknownCost30} requisição(ões) sem custo informado pelo provedor — ficam fora dos
+                {quantia(summary.unknownCost30, "requisição", "requisições")} sem custo informado pelo provedor — ficam fora dos
                 totais em vez de contar como zero.
               </p>
             )}
