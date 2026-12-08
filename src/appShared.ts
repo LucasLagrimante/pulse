@@ -291,81 +291,66 @@ export type SelfUpdateStatus = {
   error: string | null;
 };
 
-export type ModuleCopy = { eyebrow: string; title: string; intro: string };
+export type ModuleCopy = { title: string; intro: string };
 
 export const copy: Record<string, ModuleCopy> = {
   "Visão geral": {
-    eyebrow: "VISÃO GERAL",
     title: "Estado da máquina.",
     intro: "Telemetria local para acompanhar recursos, processos, arquivos e inicialização.",
   },
   Atividade: {
-    eyebrow: "ATIVIDADE",
-    title: "Atividade — processos em execução",
+    title: "Processos em execução",
     intro: "Leitura local dos grupos de aplicativos com memória, CPU e GPU agregadas neste momento.",
   },
   Desempenho: {
-    eyebrow: "DESEMPENHO",
-    title: "Desempenho — recursos em uso",
+    title: "Recursos em uso",
     intro: "CPU, memória e capacidades de hardware sem dados estimados.",
   },
   Armazenamento: {
-    eyebrow: "ARMAZENAMENTO",
-    title: "Armazenamento — capacidade local",
+    title: "Capacidade local",
     intro: "Analise a ocupação, revise arquivos recentes e recupere espaço com uma limpeza local e controlada.",
   },
   Arquivos: {
-    eyebrow: "ARQUIVOS",
     title: "Explorador de arquivos local",
     intro: "Navegação nativa em Rust com abas, pré-visualização, busca rápida e exclusão segura para a Lixeira.",
   },
   "Desinstalar programas": {
-    eyebrow: "DESINSTALAR PROGRAMAS",
     title: "Remoção com rastreamento de resíduos",
     intro: "Desinstalador padrão do fabricante, com varredura conservadora do registro e das pastas que sobraram.",
   },
   "Inicialização e segurança": {
-    eyebrow: "INICIALIZAÇÃO E SEGURANÇA",
-    title: "Inicialização — controle local",
+    title: "Controle local",
     intro: "Inventário do boot do Windows e alterações somente onde suportadas.",
   },
   "Serviços e atualizações": {
-    eyebrow: "SERVIÇOS E ATUALIZAÇÕES",
     title: "Serviços ativos e aplicativos desatualizados",
     intro: "Serviços do Windows lidos direto do gerenciador do sistema e atualizações pendentes pela fonte oficial do Windows.",
   },
   "Segurança": {
-    eyebrow: "SEGURANÇA",
     title: "Auditoria determinística de acesso remoto",
     intro: "Verifica configuração e porta real do RDP, sessões do sistema, conexões TCP e agentes em execução — diferenciando WSLg de acesso externo.",
   },
   "Rede e segurança": {
-    eyebrow: "REDE E SEGURANÇA",
     title: "O que sai desta máquina e como ela está postada",
     intro: "Conexões por processo, portas em escuta e os sinais verificáveis de segurança — sem rotular programas como malware.",
   },
   "Cotas de IA": {
-    eyebrow: "COTAS DE IA",
     title: "Assinatura — limites disponíveis",
     intro: "Cotas registradas localmente pelas ferramentas de IA, sem expor credenciais.",
   },
   Assistente: {
-    eyebrow: "PULSE ASSISTENTE",
     title: "Assistente de voz sem roubar o foco",
     intro: "Voz e índice do vault rodam localmente; o raciocínio usa o OpenRouter com a sua chave, o seu modelo e as suas regras de privacidade.",
   },
   Debug: {
-    eyebrow: "DEBUG / AUDITORIA",
     title: "Rastro técnico do Pulse.",
     intro: "Operações, duração, origem e falhas expostas em uma trilha local e verificável.",
   },
   "Recursos Beta": {
-    eyebrow: "RECURSOS BETA",
     title: "Laboratório de módulos experimentais.",
     intro: "Ative ou desative recursos em evolução — todos desligados por padrão e sem custo enquanto inativos.",
   },
   Informações: {
-    eyebrow: "INFORMAÇÕES",
     title: "Sobre o Pulse.",
     intro: "Identidade, autoria e canais oficiais deste aplicativo local para Windows.",
   },
