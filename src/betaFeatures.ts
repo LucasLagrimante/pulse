@@ -7,6 +7,8 @@ export type TopBarWidgetId =
   | "quotas"
   | "tray"
   | "volume"
+  | "brightness"
+  | "battery"
   | "clock";
 
 export const TOP_BAR_WIDGET_CATALOG: {
@@ -56,6 +58,16 @@ export const TOP_BAR_WIDGET_CATALOG: {
     id: "volume",
     label: "Volume",
     description: "Clique alterna mudo; botão direito abre o Painel de Áudio; roda ajusta.",
+  },
+  {
+    id: "brightness",
+    label: "Brilho",
+    description: "Brilho da tela interna (só aparece em notebook); clique abre o ajuste, roda muda ±5%.",
+  },
+  {
+    id: "battery",
+    label: "Bateria",
+    description: "Carga da bateria do notebook e se está carregando (só aparece quando há bateria).",
   },
   {
     id: "clock",
@@ -123,7 +135,7 @@ export const DEFAULT_BETA_FEATURES: BetaFeaturesConfig = {
   dockIconSize: 44,
   dockTheme: "light",
   dockPinnedApps: [],
-  topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock"],
+  topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery"],
   topBarQuotaProviders: [],
   topBarQuotaWindows: [],
   topBarPeripheralDevices: [],

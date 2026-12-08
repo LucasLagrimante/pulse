@@ -239,6 +239,26 @@ function chipsForWidget(id: TopBarWidgetId, snapshot: ShellTopbarSnapshot, clock
           "Volume — clique: mudo; roda: ajusta; botão direito: painel de áudio",
       }];
     }
+    case "brightness":
+      if (snapshot.brightnessPercent == null) return [];
+      return [{
+        key: id,
+        widget: id,
+        Icon: Sun,
+        text: formatPercent(snapshot.brightnessPercent),
+        title: "Brilho da tela — clique: ajustar; roda: ±5%",
+      }];
+    case "battery": {
+      const battery = snapshot.battery;
+      if (!battery) return [];
+      return [{
+        key: id,
+        widget: id,
+        Icon: battery.charging ? BatteryCharging : BatteryMedium,
+        text: `${battery.percent}%`,
+        title: `Bateria: ${battery.percent}%${battery.charging ? " (carregando)" : ""}`,
+      }];
+    }
     case "clock":
       return [{ key: id, widget: id, text: formatShellClock(clock), title: clock.toLocaleString("pt-BR") }];
     default:
@@ -302,25 +322,18 @@ export function ShellTopBar() {
   };
 
   const handleWheel = (widget: TopBarWidgetId, event: WheelEvent<HTMLButtonElement>) => {
+    if (widget === "brightness") {
+      const nextBrightness = nextBrightnessLevel(snapshot?.brightnessPercent, event.deltaY);
+      if (nextBrightness == null) return;
+      void invoke("shell_set_brightness", { percent: nextBrightness }).then(() => refresh()).catch(ignore);
+      return;
+    }
     if (widget !== "volume") return;
     const next = nextVolumeLevel(snapshot?.volumePercent, event.deltaY);
     if (next == null) return;
     void invoke("set_audio_mixer_master", { deviceId: null, volume: next, muted: null })
       .then(() => refresh({ forceVolume: true }))
       .catch(ignore);
-  };
-
-  const brightness = snapshot?.brightnessPercent ?? null;
-
-  const openBrightness = (target: HTMLElement) => {
-    const rect = target.getBoundingClientRect();
-    void invoke("shell_topbar_toggle_popup", { mode: "brightness", anchorX: rect.left + rect.width / 2 }).catch(ignore);
-  };
-
-  const handleBrightnessWheel = (event: WheelEvent<HTMLButtonElement>) => {
-    const next = nextBrightnessLevel(brightness, event.deltaY);
-    if (next == null) return;
-    void invoke("shell_set_brightness", { percent: next }).then(() => refresh()).catch(ignore);
   };
 
   // O GTK abre o menu no "soltar" do botão direito: aberto no "apertar"
@@ -339,7 +352,6 @@ export function ShellTopBar() {
   const trayIndex = widgets.indexOf("tray");
   const chipsBeforeTray = chipsFor(trayIndex < 0 ? widgets : widgets.slice(0, trayIndex));
   const chipsAfterTray = chipsFor(trayIndex < 0 ? [] : widgets.slice(trayIndex + 1));
-  const battery = snapshot?.battery ?? null;
 
   const renderChip = (chip: Chip) => (
     <button
@@ -412,25 +424,6 @@ export function ShellTopBar() {
             </button>
           ))}
         {chipsAfterTray.map(renderChip)}
-        {brightness != null && (
-          <button
-            type="button"
-            className="shell-topbar-item shell-topbar-chip"
-            title="Brilho da tela — clique: ajustar; roda: ±5%"
-            data-widget="brightness"
-            onClick={event => openBrightness(event.currentTarget)}
-            onWheel={handleBrightnessWheel}
-          >
-            <Sun size={14} aria-hidden="true" />
-            <span>{formatPercent(brightness)}</span>
-          </button>
-        )}
-        {battery && (
-          <span className="shell-topbar-item shell-topbar-chip" title={`Bateria: ${battery.percent}%${battery.charging ? " (carregando)" : ""}`}>
-            {battery.charging ? <BatteryCharging size={14} aria-hidden="true" /> : <BatteryMedium size={14} aria-hidden="true" />}
-            <span>{battery.percent}%</span>
-          </span>
-        )}
       </div>
     </header>
   );

@@ -108,13 +108,17 @@ export function trayButtonName(button: number): "primary" | "secondary" | "middl
   return null;
 }
 
+/** Widgets que a barra Win32 não desenha (notebook no Linux: brilho e bateria). */
+const NON_WINDOWS_WIDGETS: readonly TopBarWidgetId[] = ["brightness", "battery"];
+
 export function isTopBarWidgetAvailable(id: TopBarWidgetId, os: PlatformOs): boolean {
-  return os === "windows" || !WINDOWS_ONLY_WIDGETS.includes(id);
+  if (os === "windows") return !NON_WINDOWS_WIDGETS.includes(id);
+  return !WINDOWS_ONLY_WIDGETS.includes(id);
 }
 
 /** Mantém a ordem configurada e descarta o que a plataforma não desenha. */
 export function visibleTopBarWidgets(widgets: readonly string[], os: PlatformOs): TopBarWidgetId[] {
-  const known: readonly TopBarWidgetId[] = ["cpu", "ram", "gpu", "network", "peripherals", "quotas", "tray", "volume", "clock"];
+  const known: readonly TopBarWidgetId[] = ["cpu", "ram", "gpu", "network", "peripherals", "quotas", "tray", "volume", "brightness", "battery", "clock"];
   const seen = new Set<TopBarWidgetId>();
   const out: TopBarWidgetId[] = [];
   for (const raw of widgets) {
@@ -136,6 +140,7 @@ export function popupModeForWidget(id: TopBarWidgetId): ShellPopupMode | null {
     case "quotas":
     case "peripherals":
     case "clock":
+    case "brightness":
       return id;
     default:
       return null;

@@ -47,7 +47,7 @@ const PERIPHERAL_TTL: Duration = Duration::from_secs(15);
 
 /// Widgets da Barra Superior que o Linux desenha. `tray` é o host
 /// StatusNotifierItem (`linux_tray`), que só lê os itens do watcher do Plasma.
-pub const LINUX_TOP_BAR_WIDGETS: [&str; 9] = [
+pub const LINUX_TOP_BAR_WIDGETS: [&str; 11] = [
     "cpu",
     "ram",
     "gpu",
@@ -56,6 +56,8 @@ pub const LINUX_TOP_BAR_WIDGETS: [&str; 9] = [
     "quotas",
     "tray",
     "volume",
+    "brightness",
+    "battery",
     "clock",
 ];
 
