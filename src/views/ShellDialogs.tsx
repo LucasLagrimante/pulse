@@ -18,7 +18,7 @@ export type ShellDialogsProps = {
   pc: PlatformCopy;
   processToClose: TopProcess | null;
   setProcessToClose: (value: TopProcess | null) => void;
-  setToast: (value: ToastStatus | null) => void;
+  dismissToast: () => void;
   showCloseDialog: boolean;
   terminatingProcessId: number | null;
   toast: ToastStatus | null;
@@ -89,7 +89,7 @@ function TerminateProcessDialog({ pc, process, terminatingId, onTerminate, onCan
   );
 }
 
-export function ShellDialogs({ betaFeatures, handleCancelClose, handleExitApp, handleMinimizeToTray, handleTerminateProcess, pc, processToClose, setProcessToClose, setToast, showCloseDialog, terminatingProcessId, toast }: ShellDialogsProps) {
+export function ShellDialogs({ betaFeatures, handleCancelClose, handleExitApp, handleMinimizeToTray, handleTerminateProcess, pc, processToClose, setProcessToClose, dismissToast, showCloseDialog, terminatingProcessId, toast }: ShellDialogsProps) {
   return (
     <>
 
@@ -117,7 +117,7 @@ export function ShellDialogs({ betaFeatures, handleCancelClose, handleExitApp, h
           </Suspense>
         )}
 
-        <ToastNotification toast={toast} onDismiss={() => setToast(null)} />
+        <ToastNotification toast={toast} onDismiss={dismissToast} />
     </>
   );
 }

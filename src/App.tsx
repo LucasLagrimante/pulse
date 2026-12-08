@@ -66,12 +66,10 @@ import type {
   StartupRegistration,
   SelfUpdateStatus,
 } from "./appShared";
-import {
-  CrashBoundary,
-  type ToastStatus,
-} from "./appComponents";
+import { CrashBoundary } from "./appComponents";
 import { LinuxSplash } from "./LinuxSplash";
 import { useNeumorphicTheme, useWindowForeground } from "./appHooks";
+import { useToast } from "./ui/useToast";
 
 // Superfície pública preservada: testes e módulos importam do "./App".
 // `TrayFlyout` saiu daqui: um `export {…} from` estático coloca o módulo (39 KB
@@ -116,21 +114,9 @@ function MainApp({
   const [booting, setBooting] = useState(true);
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [filesLoading, setFilesLoading] = useState(true);
-  const [toast, setToast] = useState<ToastStatus | null>(null);
+  const { toast, showToast, dismissToast } = useToast();
   const [error, setError] = useState("");
 
-  const showToast = (
-    type: "loading" | "success" | "info" | "error",
-    message: string,
-    autoDismissMs?: number,
-  ) => {
-    setToast({ type, message });
-    if (autoDismissMs) {
-      window.setTimeout(() => {
-        setToast(current => (current?.message === message ? null : current));
-      }, autoDismissMs);
-    }
-  };
   const [debugEnabled, setDebugEnabled] = useState(false);
   const [debugLog, setDebugLog] = useState<DebugEntry[]>([]);
   const [debugAuditInfo, setDebugAuditInfo] = useState<DebugAuditInfo>();
@@ -737,7 +723,7 @@ function MainApp({
       disposed = true;
       if (unlisten) unlisten();
     };
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -1349,7 +1335,7 @@ function MainApp({
           pc={pc}
           processToClose={processToClose}
           setProcessToClose={setProcessToClose}
-          setToast={setToast}
+          dismissToast={dismissToast}
           showCloseDialog={showCloseDialog}
           terminatingProcessId={terminatingProcessId}
           toast={toast}
