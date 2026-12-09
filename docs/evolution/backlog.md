@@ -75,6 +75,13 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   ficam de fora e são reportados como aviso). df06c06 marcou o teste de áudio
   como dependente da máquina: ele derruba o harness com STATUS_ACCESS_VIOLATION
   nesta máquina desde antes da rodada.
+  **Complemento (2026-12-08):** a definição de pronto olha o **maior arquivo** do `src-tauri`, não a
+  lista citada — e `custom_dock/topbar.rs` cresceu com a barra do Linux até 2.667 linhas. Dividido
+  por bloco contíguo em `custom_dock/topbar/{mod,layout,render,input,menus,events,win32}.rs`:
+  2.667 → **624** no pai e maior filho em **752** (`render.rs`, a função de layout/pintura). Só o
+  que é consumido de fora virou `pub(crate)` (`resolve_host_exe_path`); métodos movidos ficaram
+  `pub(super)`, e os `super::` de dentro dos blocos viraram `crate::custom_dock::` porque descer um
+  nível muda o significado. Gate: rustfmt + clippy `-D warnings` + 523 testes.
 
 - [x] **P0-6 · Profundidade cortada: sombra clipada por container com `overflow`.** (abda075)
   Regra em AGENTS.md §4.5. Runner já corrigido (janela opaca `680×520` recortada pelo DWM com
@@ -264,6 +271,14 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   contando chamadas: zero fora da aba, mais de uma com ela aberta — e o teste reprova se o gate
   voltar.
 
+- **2026-12-08 · P0-5: `impl` enorme se divide por bloco contíguo, mas o glob do pai acusa import morto.**
+  `topbar.rs` (2.667) foi cortado em sete arquivos por faixa de método, com `use super::*;` em cada
+  filho. O que custou iteração: (1) o `use self::<filho>::*;` no **pai** para um filho que só tem
+  métodos gera `unused_imports` e derruba o clippy `-D warnings` — importe só os filhos com funções
+  livres; (2) doc comment acima da `fn` fazia o prefixo de visibilidade cair na linha errada, então
+  o corte precisa inserir `pub(super) ` na linha da `fn`, não na primeira do bloco; (3) depois da
+  divisão, `git diff --name-only HEAD` ainda lista o arquivo apagado e o passo `fmt` do
+  `rust-check.sh` falha com "fora do rustfmt" — passe `--files` com a lista nova.
 - **2026-12-05 · P2-5: revisar texto por SO é barato; ação só-Windows não é.**
   O contrato de `platformCopy` estava completo (49 chaves, todas consumidas), mas
   auditoria por chave não encontra texto que nunca passou por ele: "Explorador de
