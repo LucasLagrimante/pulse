@@ -145,6 +145,12 @@ function MainApp({
   const [betaFeatures, setBetaFeatures] = useState<BetaFeaturesConfig>(DEFAULT_BETA_FEATURES);
   const initialLoadStarted = useRef(false);
   const lastOverviewCollectionAt = useRef(0);
+  // Aba ativa lida de dentro de timers: um ref mantém o interval estável (sem
+  // reiniciar a cada navegação) e deixa o poll decidir o que vale pedir.
+  const activeAreaRef = useRef(activeArea);
+  useEffect(() => {
+    activeAreaRef.current = activeArea;
+  }, [activeArea]);
 
   const startupStats = useMemo(() => {
     const total = startupItems.length;
@@ -607,12 +613,20 @@ function MainApp({
   useEffect(() => {
     if (windowLabel !== "main" || isWindowForeground !== true) return;
 
+    // Dispositivos e térmica só alimentam a aba Desempenho, que os busca ao abrir.
+    // Pedi-los a cada amostra com outra aba ativa eram dois IPC nativos por ciclo
+    // sem consumidor (o overview continua: o shell e o flyout o usam).
+    const pollPerformanceSources = () => {
+      if (activeAreaRef.current !== "Desempenho") return;
+      void loadDevices();
+      void loadHardwareTelemetry();
+    };
+
     // Retoma imediatamente ao voltar ao primeiro plano, sem duplicar a coleta da abertura.
     if (Date.now() - lastOverviewCollectionAt.current > 500) {
       void collect();
       void loadPerformance();
-      void loadDevices();
-      void loadHardwareTelemetry();
+      pollPerformanceSources();
     }
 
     const delayUntilNextSample = Math.max(
@@ -625,13 +639,11 @@ function MainApp({
     let telemetryTimer: number | undefined;
     const startTimer = window.setTimeout(() => {
       void collect();
-      void loadDevices();
-      void loadHardwareTelemetry();
+      pollPerformanceSources();
       telemetryTimer = window.setInterval(
         () => {
           void collect();
-          void loadDevices();
-          void loadHardwareTelemetry();
+          pollPerformanceSources();
         },
         TELEMETRY_POLL_INTERVAL_MS,
       );
