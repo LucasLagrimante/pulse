@@ -18,6 +18,7 @@ pub enum VectorIcon {
     Gpu,
     Network,
     Quotas,
+    Media,
 }
 
 /// Cria o estilo de traço arredondado compatível com o padrão Lucide
@@ -157,6 +158,24 @@ pub fn draw_vector_icon(
                 // Brilho inferior direito
                 line(19.0, 17.5, 19.0, 20.5);
                 line(17.5, 19.0, 20.5, 19.0);
+            }
+            VectorIcon::Media => {
+                // Nota musical dupla estilo Lucide Music
+                line(9.0, 18.0, 9.0, 5.0);
+                line(9.0, 5.0, 21.0, 3.0);
+                line(21.0, 3.0, 21.0, 16.0);
+                let left_head = D2D1_ELLIPSE {
+                    point: pt(6.5, 18.0),
+                    radiusX: 2.5 * u,
+                    radiusY: 2.5 * u,
+                };
+                let right_head = D2D1_ELLIPSE {
+                    point: pt(18.5, 16.0),
+                    radiusX: 2.5 * u,
+                    radiusY: 2.5 * u,
+                };
+                rt.DrawEllipse(&left_head, brush, sw, stroke_style);
+                rt.DrawEllipse(&right_head, brush, sw, stroke_style);
             }
         }
     }

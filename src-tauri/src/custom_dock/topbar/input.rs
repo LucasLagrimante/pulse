@@ -99,6 +99,13 @@ impl TopBarState {
                     self.monitor,
                     self.scale,
                 ),
+                "media" => crate::custom_dock::toggle_shell_popup_at(
+                    "media",
+                    center_x,
+                    bottom_y,
+                    self.monitor,
+                    self.scale,
+                ),
                 "peripherals" => crate::custom_dock::toggle_shell_popup_at(
                     "peripherals",
                     center_x,

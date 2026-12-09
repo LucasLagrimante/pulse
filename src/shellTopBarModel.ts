@@ -13,6 +13,15 @@ export type ShellPeripheralChip = {
   kind: string;
 };
 
+export type ShellMediaSummary = {
+  id: string;
+  playerName: string;
+  title: string;
+  artist: string | null;
+  artDataUrl: string | null;
+  isPlaying: boolean;
+};
+
 export type ShellTopbarSnapshot = {
   supported: boolean;
   widgets: string[];
@@ -34,11 +43,22 @@ export type ShellTopbarSnapshot = {
   peripheralEnabled: boolean;
   peripherals: ShellPeripheralChip[];
   quotas: ShellQuotaChip[];
+  media: ShellMediaSummary | null;
   theme: string;
 };
 
 /** Popups do `tray-flyout` aceitos pelo backend (`custom_dock::popup_mode`). */
-export type ShellPopupMode = "audio" | "quotas" | "clock" | "peripherals" | "cpu" | "ram" | "gpu" | "network" | "brightness";
+export type ShellPopupMode =
+  | "audio"
+  | "media"
+  | "quotas"
+  | "clock"
+  | "peripherals"
+  | "cpu"
+  | "ram"
+  | "gpu"
+  | "network"
+  | "brightness";
 
 export type ShellNetKind = "wifi" | "ethernet" | "other" | "offline";
 
@@ -118,7 +138,20 @@ export function isTopBarWidgetAvailable(id: TopBarWidgetId, os: PlatformOs): boo
 
 /** Mantém a ordem configurada e descarta o que a plataforma não desenha. */
 export function visibleTopBarWidgets(widgets: readonly string[], os: PlatformOs): TopBarWidgetId[] {
-  const known: readonly TopBarWidgetId[] = ["cpu", "ram", "gpu", "network", "peripherals", "quotas", "tray", "volume", "brightness", "battery", "clock"];
+  const known: readonly TopBarWidgetId[] = [
+    "media",
+    "cpu",
+    "ram",
+    "gpu",
+    "network",
+    "peripherals",
+    "quotas",
+    "tray",
+    "volume",
+    "brightness",
+    "battery",
+    "clock",
+  ];
   const seen = new Set<TopBarWidgetId>();
   const out: TopBarWidgetId[] = [];
   for (const raw of widgets) {
@@ -133,6 +166,7 @@ export function visibleTopBarWidgets(widgets: readonly string[], os: PlatformOs)
 /** Popup aberto pelo clique simples em cada widget (volume usa clique direito). */
 export function popupModeForWidget(id: TopBarWidgetId): ShellPopupMode | null {
   switch (id) {
+    case "media":
     case "cpu":
     case "ram":
     case "gpu":
@@ -184,6 +218,22 @@ export function formatShellClock(date: Date): string {
   return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]} ${hh}:${mm}`;
 }
 
+/** Reordena `widgets` movendo `fromId` para a posição de `toId`; retorna `null` se não houver mudança. */
+export function reorderTopBarWidgets(
+  widgets: readonly TopBarWidgetId[],
+  fromId: TopBarWidgetId,
+  toId: TopBarWidgetId,
+): TopBarWidgetId[] | null {
+  if (fromId === toId) return null;
+  const fromIndex = widgets.indexOf(fromId);
+  const toIndex = widgets.indexOf(toId);
+  if (fromIndex < 0 || toIndex < 0) return null;
+  const next = [...widgets];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
 /** Valida a resposta do backend; formatos inesperados viram `null`. */
 export function parseShellTopbarSnapshot(value: unknown): ShellTopbarSnapshot | null {
   const raw = value as Record<string, unknown> | null;
@@ -229,6 +279,22 @@ export function parseShellTopbarSnapshot(value: unknown): ShellTopbarSnapshot | 
         tooltip: typeof q.tooltip === "string" ? q.tooltip : "",
         severity: num(q.severity) ?? 0,
       })),
+    media: (() => {
+      const m = raw.media as Record<string, unknown> | null | undefined;
+      if (m == null || typeof m !== "object" || m.isPlaying !== true) return null;
+      const id = text(m.id);
+      const title = text(m.title);
+      if (!id || !title) return null;
+      const art = text(m.artDataUrl);
+      return {
+        id,
+        playerName: text(m.playerName) ?? "Player",
+        title,
+        artist: text(m.artist),
+        artDataUrl: art && art.startsWith("data:image/") ? art : null,
+        isPlaying: true,
+      };
+    })(),
     theme: raw.theme === "dark" ? "dark" : "light",
   };
 }

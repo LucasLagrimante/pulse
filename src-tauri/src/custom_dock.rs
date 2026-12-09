@@ -41,6 +41,7 @@ pub mod linux_windows;
 pub mod power;
 #[cfg(windows)]
 pub mod shell_log;
+pub mod shell_media;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod shell_widgets;
 #[cfg(windows)]
@@ -354,9 +355,10 @@ pub fn toggle_shell_popup_at(
 /// Modos aceitos pelo popup do Shell (`TrayFlyout` ouve `pulse://flyout-mode`).
 #[cfg(any(windows, target_os = "linux"))]
 pub fn popup_mode(raw: &str) -> Option<&'static str> {
-    const MODES: [&str; 10] = [
+    const MODES: [&str; 11] = [
         "full",
         "audio",
+        "media",
         "quotas",
         "clock",
         "peripherals",
@@ -403,6 +405,7 @@ fn toggle_shell_popup(
 
         let (logical_w, logical_h) = match mode {
             "audio" => (360.0, 380.0),
+            "media" => (360.0, 320.0),
             "quotas" => (360.0, 350.0),
             "clock" => (340.0, 420.0),
             "peripherals" => (360.0, 320.0),
@@ -1078,6 +1081,28 @@ pub async fn shell_set_brightness(percent: f64) -> Result<f64, String> {
         let _ = percent;
         Err(LINUX_ONLY.to_owned())
     }
+}
+
+/// Estado atual dos tocadores de mídia do sistema (MPRIS2 no Linux, SMTC no Windows).
+#[tauri::command]
+pub async fn get_shell_media_state() -> Result<shell_media::ShellMediaSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(shell_media::read_media_state)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// Controla o tocador de mídia ativo (`play_pause`, `next`, `previous`, `seek`).
+#[tauri::command]
+pub async fn shell_media_command(
+    player_id: Option<String>,
+    action: String,
+    position_ms: Option<u64>,
+) -> Result<shell_media::ShellMediaSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        shell_media::execute_media_command(player_id.as_deref(), &action, position_ms)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

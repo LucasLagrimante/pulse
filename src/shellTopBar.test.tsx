@@ -15,6 +15,7 @@ import {
   parseShellTopbarSnapshot,
   parseShellTrayItems,
   popupModeForWidget,
+  reorderTopBarWidgets,
   trayButtonName,
   visibleTopBarWidgets,
 } from "./shellTopBarModel";
@@ -69,6 +70,7 @@ describe("helpers da Barra Superior webview", () => {
   });
 
   it("mapeia widgets para popups e duplo clique", () => {
+    expect(popupModeForWidget("media")).toBe("media");
     expect(popupModeForWidget("cpu")).toBe("cpu");
     expect(popupModeForWidget("clock")).toBe("clock");
     expect(popupModeForWidget("volume")).toBeNull();
@@ -99,6 +101,16 @@ describe("helpers da Barra Superior webview", () => {
 
   it("formata o relógio em pt-BR curto", () => {
     expect(formatShellClock(new Date(2026, 10, 30, 9, 5))).toBe("Seg 30 nov 09:05");
+  });
+
+  it("reordena widgets ao arrastar para outra posição", () => {
+    expect(reorderTopBarWidgets(["media", "cpu", "ram", "clock"], "media", "ram")).toEqual([
+      "cpu",
+      "ram",
+      "media",
+      "clock",
+    ]);
+    expect(reorderTopBarWidgets(["media", "cpu"], "media", "media")).toBeNull();
   });
 
   it("rejeita snapshot inválido e normaliza campos", () => {
@@ -334,5 +346,47 @@ describe("ShellTopBar", () => {
     render(<ShellTopBar />);
     const emptyPerif = await screen.findByText("Perif. —");
     expect(emptyPerif.closest("button")?.querySelector("svg")).not.toBeNull();
+  });
+
+  it("mostra o chip de mídia só quando há player tocando e abre o popup ao clicar", async () => {
+    const withMedia = {
+      ...snapshot,
+      widgets: ["media", "cpu", "clock"],
+      media: {
+        id: "org.mpris.MediaPlayer2.spotify",
+        playerName: "Spotify",
+        title: "Construção",
+        artist: "Chico Buarque",
+        artDataUrl: null,
+        isPlaying: true,
+      },
+    };
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_topbar_snapshot") return Promise.resolve(withMedia) as never;
+      return Promise.resolve(null) as never;
+    });
+
+    const { unmount } = render(<ShellTopBar />);
+    const mediaText = await screen.findByText("Construção");
+    const mediaBtn = mediaText.closest("button");
+    expect(mediaBtn).not.toBeNull();
+    expect(mediaBtn?.getAttribute("data-widget")).toBe("media");
+
+    fireEvent.click(mediaBtn as HTMLButtonElement);
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("shell_topbar_toggle_popup", expect.objectContaining({ mode: "media" }));
+    });
+    unmount();
+
+    // Sem mídia tocando: o chip não aparece na barra.
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_topbar_snapshot") {
+        return Promise.resolve({ ...withMedia, media: null }) as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+    render(<ShellTopBar />);
+    await screen.findByText("37%");
+    expect(document.querySelector('button[data-widget="media"]')).toBeNull();
   });
 });

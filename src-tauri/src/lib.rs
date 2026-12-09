@@ -381,6 +381,8 @@ pub fn run() {
             custom_dock::shell_open_network_settings,
             custom_dock::shell_set_brightness,
             custom_dock::get_shell_brightness,
+            custom_dock::get_shell_media_state,
+            custom_dock::shell_media_command,
             custom_dock::shell_dock_set_layout,
             file_explorer::explorer_get_quick_access,
             explorer_network::explorer_get_network,

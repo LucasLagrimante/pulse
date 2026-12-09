@@ -3,6 +3,7 @@
 //! Coleta a cada ~2s sem subprocessos pesados e sem bloquear a thread Win32 da
 //! Barra Superior. Nunca inventa zeros: leituras ausentes ficam `None`.
 
+use super::shell_media::{sample_playing_summary, ShellMediaSummary};
 use super::shell_widgets::{sample_cached_quotas, PeripheralSummary, QuotaAlertSummary};
 use crate::beta_features::BetaFeaturesConfig;
 use std::{
@@ -57,6 +58,7 @@ pub struct ShellTelemetrySnapshot {
     pub peripherals: Vec<PeripheralSummary>,
     pub peripheral_enabled: bool,
     pub quotas: Vec<QuotaAlertSummary>,
+    pub media: Option<ShellMediaSummary>,
 }
 
 struct FeedState {
@@ -252,6 +254,7 @@ fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
         let want_net = widgets.iter().any(|w| w == "network");
         let want_periph = cfg.peripheral_battery && widgets.iter().any(|w| w == "peripherals");
         let want_quotas = widgets.iter().any(|w| w == "quotas");
+        let want_media = widgets.iter().any(|w| w == "media");
 
         let cpu_percent = if want_cpu {
             sample_cpu_percent(&mut prev_cpu)
@@ -293,6 +296,11 @@ fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
         } else {
             Vec::new()
         };
+        let media = if want_media {
+            sample_playing_summary()
+        } else {
+            None
+        };
 
         let next_snapshot = ShellTelemetrySnapshot {
             cpu_percent,
@@ -307,6 +315,7 @@ fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
             peripherals: cached_periph.clone(),
             peripheral_enabled: cfg.peripheral_battery,
             quotas,
+            media,
         };
 
         let (hwnd_raw, msg) = {

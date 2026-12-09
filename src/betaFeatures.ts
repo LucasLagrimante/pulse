@@ -1,4 +1,5 @@
 export type TopBarWidgetId =
+  | "media"
   | "cpu"
   | "ram"
   | "gpu"
@@ -17,6 +18,12 @@ export const TOP_BAR_WIDGET_CATALOG: {
   description: string;
   locked?: boolean;
 }[] = [
+  {
+    id: "media",
+    label: "Tocador de mídia",
+    description:
+      "Faixa em reprodução com controles rápidos (só aparece enquanto algum player estiver tocando; clique abre o player completo).",
+  },
   {
     id: "cpu",
     label: "CPU",
@@ -135,7 +142,7 @@ export const DEFAULT_BETA_FEATURES: BetaFeaturesConfig = {
   dockIconSize: 44,
   dockTheme: "light",
   dockPinnedApps: [],
-  topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery"],
+  topBarWidgets: ["media", "cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery"],
   topBarQuotaProviders: [],
   topBarQuotaWindows: [],
   topBarPeripheralDevices: [],

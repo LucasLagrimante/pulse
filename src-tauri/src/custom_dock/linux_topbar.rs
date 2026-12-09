@@ -47,7 +47,8 @@ const PERIPHERAL_TTL: Duration = Duration::from_secs(15);
 
 /// Widgets da Barra Superior que o Linux desenha. `tray` é o host
 /// StatusNotifierItem (`linux_tray`), que só lê os itens do watcher do Plasma.
-pub const LINUX_TOP_BAR_WIDGETS: [&str; 11] = [
+pub const LINUX_TOP_BAR_WIDGETS: [&str; 12] = [
+    "media",
     "cpu",
     "ram",
     "gpu",
@@ -487,6 +488,7 @@ pub struct ShellTopbarSnapshot {
     pub peripheral_enabled: bool,
     pub peripherals: Vec<PeripheralSummary>,
     pub quotas: Vec<QuotaAlertSummary>,
+    pub media: Option<super::shell_media::ShellMediaSummary>,
     pub theme: String,
 }
 
@@ -754,6 +756,9 @@ pub fn collect_snapshot(force_volume: bool, force_peripherals: bool) -> ShellTop
             &config.top_bar_quota_windows,
             &config.top_bar_quota_providers,
         );
+    }
+    if wants("media") {
+        snapshot.media = super::shell_media::sample_playing_summary();
     }
     snapshot.battery = read_notebook_battery();
     snapshot.brightness_percent = super::linux_controls::find_backlight()

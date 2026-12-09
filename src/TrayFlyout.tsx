@@ -55,6 +55,7 @@ import { type HardwareTelemetrySnapshot, DEFAULT_TRAY_METRICS, type TelemetryPre
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
 import { type ResourceKind, ResourceProcessPanel } from "./ResourceProcessPanel";
 import { ShellBrightnessPanel, ShellNetworkPanel } from "./ShellSystemPanels";
+import { ShellMediaPanel } from "./ShellMediaPanel";
 import { type NavigationItem } from "./appShared";
 import { useDialogA11y, type DialogA11yOptions } from "./ui/dialogA11y";
 
@@ -176,7 +177,7 @@ export function TrayFlyout({
   }, []);
   const [peripheralBatteryEnabled, setPeripheralBatteryEnabled] = useState(false);
   const [customDockEnabled, setCustomDockEnabled] = useState(false);
-  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "quotas" | "clock" | "peripherals" | "brightness" | ResourceKind>("full");
+  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "media" | "quotas" | "clock" | "peripherals" | "brightness" | ResourceKind>("full");
   const [resourceRefreshToken, setResourceRefreshToken] = useState(0);
   const [peripheralSnapshot, setPeripheralSnapshot] = useState<PeripheralBatterySnapshot | null>(null);
   const flyoutContainerRef = useRef<HTMLElement | null>(null);
@@ -220,6 +221,7 @@ export function TrayFlyout({
       const mode = event.payload;
       if (
         mode === "audio" ||
+        mode === "media" ||
         mode === "quotas" ||
         mode === "clock" ||
         mode === "peripherals" ||
@@ -1085,7 +1087,9 @@ export function TrayFlyout({
                     ? "REDE · CONEXÕES E APLICATIVOS"
                     : flyoutMode === "brightness"
                       ? "BRILHO DA TELA"
-                      : "PAINEL RÁPIDO";
+                      : flyoutMode === "media"
+                        ? "TOCADOR DE MÍDIA"
+                        : "PAINEL RÁPIDO";
 
   const showMetricsSection = flyoutMode === "full" && !customDockEnabled;
   const showAudioSection = flyoutMode === "full" || flyoutMode === "audio";
@@ -1180,6 +1184,8 @@ export function TrayFlyout({
         {flyoutMode === "network" && isLinuxShell && <ShellNetworkPanel isForeground={isForeground} />}
 
         {flyoutMode === "brightness" && <ShellBrightnessPanel isForeground={isForeground} />}
+
+        {flyoutMode === "media" && <ShellMediaPanel isForeground={isForeground} />}
 
         {isResourcePanel && (
           <ResourceProcessPanel
@@ -1962,7 +1968,7 @@ export function TrayFlyout({
         </section>
         )}
 
-        {!isResourcePanel && flyoutMode !== "brightness" && (
+        {!isResourcePanel && flyoutMode !== "brightness" && flyoutMode !== "media" && (
           <footer className="flyout-actions">
             <button
               aria-label="Abrir interface completa"

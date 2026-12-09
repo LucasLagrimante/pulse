@@ -169,6 +169,21 @@ impl TopBarState {
                 };
                 (text, tip, 0, VectorIcon::Network)
             }
+            "media" => {
+                let media = self.telemetry.media.as_ref()?;
+                let label = media.compact_label(22);
+                let tip = match &media.artist {
+                    Some(artist) => format!(
+                        "{} — {} ({}) · clique: controles",
+                        media.title, artist, media.player_name
+                    ),
+                    None => format!(
+                        "{} ({}) · clique: controles",
+                        media.title, media.player_name
+                    ),
+                };
+                (label, tip, 0, VectorIcon::Media)
+            }
             "peripherals" | "quotas" => return None,
             _ => return None,
         };
