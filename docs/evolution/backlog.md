@@ -261,6 +261,16 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
 
 ## Descobertas
 
+- **2026-12-08 · Poll de 5 s pedia dispositivos e térmica com qualquer aba aberta.**
+  `get_performance_devices` e `get_hardware_telemetry` só alimentam a aba Desempenho (que já os
+  busca ao abrir, junto de `get_performance_details`), mas o intervalo de 5 s os pedia em todas as
+  abas: dois IPC nativos por amostra sem consumidor — 24 chamadas por minuto em repouso fora da
+  aba. O poll passou a ler a aba ativa por ref (`activeAreaRef`, para não reiniciar o timer a cada
+  navegação); o overview continua no intervalo, porque o shell e o flyout o consomem. Trava em
+  `App.test.tsx` (`keeps devices and thermal telemetry out of the poll…`), com fake timers
+  contando chamadas: zero fora da aba, mais de uma com ela aberta — e o teste reprova se o gate
+  voltar.
+
 - **2026-12-08 · P0-5: `impl` enorme se divide por bloco contíguo, mas o glob do pai acusa import morto.**
   `topbar.rs` (2.667) foi cortado em sete arquivos por faixa de método, com `use super::*;` em cada
   filho. O que custou iteração: (1) o `use self::<filho>::*;` no **pai** para um filho que só tem

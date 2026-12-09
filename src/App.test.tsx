@@ -2005,6 +2005,39 @@ describe("Pulse application shell", () => {
     });
   });
 
+  it("keeps devices and thermal telemetry out of the poll while another tab is open", async () => {
+    vi.useFakeTimers();
+    try {
+      render(<App />);
+      // Deixa o arranque resolver label/foreground e montar a primeira amostra.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(9200);
+      });
+
+      const commands = () =>
+        vi.mocked(invoke).mock.calls.map(call => call[0] as string);
+      const counted = (command: string) =>
+        commands().filter(name => name === command).length;
+
+      // O overview continua no poll: é o que o shell e o flyout consomem.
+      expect(counted("get_system_overview")).toBeGreaterThan(1);
+      // Dispositivos e térmica só alimentam a aba Desempenho.
+      expect(counted("get_performance_devices")).toBe(0);
+      expect(counted("get_hardware_telemetry")).toBe(0);
+
+      fireEvent.click(screen.getByRole("button", { name: /Desempenho/ }));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+
+      // Com a aba aberta, o poll volta a pedir as duas fontes.
+      expect(counted("get_performance_devices")).toBeGreaterThan(1);
+      expect(counted("get_hardware_telemetry")).toBeGreaterThan(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("shows aggregated CPU and GPU usage per process group in Atividade", async () => {
     vi.mocked(invoke).mockImplementation((command: string) => {
       if (command === "get_current_window_label") return Promise.resolve("main") as never;
