@@ -10,13 +10,16 @@
  * Regras:
  * - toda linha de `metrics.jsonl` é JSON válido e a série é ascendente por `at`;
  * - nenhum bullet de descoberta repetido em `backlog.md` (union mal resolvido
- *   duplica a mesma linha; um conflito de edição real juntaria dois textos).
+ *   duplica a mesma linha; um conflito de edição real juntaria dois textos);
+ * - nenhum bullet colado no fim da linha anterior (union sem newline final cola
+ *   os dois lados, inclusive quando a linha colada já começa com `- **`).
  *
  * Uso:
  *   node scripts/check-evolution-logs.mjs         # valida (exit 1 = gate vermelho)
  *   node scripts/check-evolution-logs.mjs --fix   # reordena metrics.jsonl por `at`
  */
 import { readFileSync, writeFileSync } from "node:fs";
+import { analisarBacklog } from "./lib/evolution-logs.mjs";
 
 const METRICS = "docs/evolution/metrics.jsonl";
 const BACKLOG = "docs/evolution/backlog.md";
@@ -56,25 +59,11 @@ if (!ordenado) {
 }
 
 const backlog = readFileSync(BACKLOG, "utf8");
-const vistos = new Map();
-backlog.split("\n").forEach((linha, i) => {
-  // `union` concatena os dois lados: se o último bullet do nosso lado não terminar em
-  // newline, o bullet seguinte entra colado no fim da mesma linha e nenhuma regra que
-  // exija `^- ` o enxerga. Caso real: backlog.md:313 do PR #57 (P0-5 + P2-5 na mesma linha).
-  if (!linha.startsWith("- **") && /- \*\*\d{4}-\d{2}-\d{2} · /.test(linha)) {
-    problemas.push(
-      `${BACKLOG}:${i + 1} bullet colado no fim da linha anterior (merge union sem newline) — separe em duas linhas`,
-    );
-  }
-  const m = linha.match(/^- \*\*(\d{4}-\d{2}-\d{2}) · (.{0,70})/);
-  if (!m) return;
-  const chave = `${m[1]} · ${m[2]}`;
-  if (vistos.has(chave)) {
-    problemas.push(`${BACKLOG}:${i + 1} bullet repetido (já em :${vistos.get(chave)}) — merge union duplicou texto?`);
-  } else {
-    vistos.set(chave, i + 1);
-  }
-});
+const { descobertas: vistos, problemas: problemasBacklog } = analisarBacklog(
+  backlog.split("\n"),
+  BACKLOG,
+);
+problemas.push(...problemasBacklog);
 
 if (problemas.length) {
   console.error("logs do ciclo de evolução inconsistentes:\n- " + problemas.join("\n- "));
