@@ -259,7 +259,7 @@ describe("BetaHub", () => {
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
         patch: {
-          topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery", "network"],
+          topBarWidgets: ["media", "cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery", "network"],
         },
       });
     });
@@ -272,7 +272,7 @@ describe("BetaHub", () => {
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
         patch: {
-          topBarWidgets: ["ram", "cpu", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery", "network"],
+          topBarWidgets: ["media", "ram", "cpu", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery", "network"],
         },
       });
     });
@@ -711,7 +711,7 @@ describe("BetaHub", () => {
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
           patch: {
-            topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "volume", "tray", "clock", "brightness", "battery"],
+            topBarWidgets: ["media", "cpu", "ram", "gpu", "peripherals", "quotas", "volume", "tray", "clock", "brightness", "battery"],
           },
         });
       });

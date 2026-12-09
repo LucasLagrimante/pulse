@@ -14,6 +14,7 @@ import {
   Keyboard,
   MemoryStick,
   Mouse,
+  Music2,
   PenTool,
   Sparkles,
   Sun,
@@ -24,7 +25,7 @@ import {
   WifiOff,
   type LucideIcon,
 } from "lucide-react";
-import { type MouseEvent, type WheelEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type DragEvent, type MouseEvent, type WheelEvent, useCallback, useEffect, useRef, useState } from "react";
 import type { BetaFeaturesConfig, TopBarWidgetId } from "./betaFeatures";
 import { PulseMark } from "./Identity";
 import { usePlatform } from "./platform";
@@ -39,6 +40,7 @@ import {
   parseShellTopbarSnapshot,
   parseShellTrayItems,
   popupModeForWidget,
+  reorderTopBarWidgets,
   trayButtonName,
   visibleTopBarWidgets,
   type ShellTopbarSnapshot,
@@ -146,6 +148,8 @@ type Chip = {
   text: string;
   title: string;
   severity?: number;
+  artDataUrl?: string | null;
+  isMedia?: boolean;
 };
 
 function peripheralIcon(kind: string): LucideIcon {
@@ -167,6 +171,20 @@ function peripheralIcon(kind: string): LucideIcon {
 
 function chipsForWidget(id: TopBarWidgetId, snapshot: ShellTopbarSnapshot, clock: Date): Chip[] {
   switch (id) {
+    case "media": {
+      const media = snapshot.media;
+      if (!media || !media.isPlaying) return [];
+      const subtitle = media.artist ? ` — ${media.artist}` : "";
+      return [{
+        key: id,
+        widget: id,
+        Icon: Music2,
+        text: media.title,
+        title: `${media.title}${subtitle} (${media.playerName}) — clique: controles; arraste: mudar posição`,
+        artDataUrl: media.artDataUrl,
+        isMedia: true,
+      }];
+    }
     case "cpu":
       return [{ key: id, widget: id, Icon: Cpu, text: formatPercent(snapshot.cpuPercent), title: "CPU — clique: apps que mais consomem; duplo clique: Desempenho" }];
     case "ram":
@@ -271,11 +289,18 @@ export function ShellTopBar() {
   const platform = usePlatform();
   const clock = useClock();
   const [snapshot, refresh] = useTopbarSnapshot();
+  const [clickingWidget, setClickingWidget] = useState<TopBarWidgetId | null>(null);
+  const [dragWidget, setDragWidget] = useState<TopBarWidgetId | null>(null);
+  const [dragOverWidget, setDragOverWidget] = useState<TopBarWidgetId | null>(null);
   const clickTimer = useRef(0);
+  const clickPulseTimer = useRef(0);
   const trayEnabled = snapshot ? visibleTopBarWidgets(snapshot.widgets, platform.os).includes("tray") : false;
   const trayItems = useTrayItems(trayEnabled);
 
-  useEffect(() => () => window.clearTimeout(clickTimer.current), []);
+  useEffect(() => () => {
+    window.clearTimeout(clickTimer.current);
+    window.clearTimeout(clickPulseTimer.current);
+  }, []);
 
   const clickTray = (item: ShellTrayItem, event: MouseEvent<HTMLElement>) => {
     const button = trayButtonName(event.button);
@@ -292,8 +317,17 @@ export function ShellTopBar() {
     void invoke("shell_topbar_toggle_popup", { mode, anchorX: rect.left + rect.width / 2 }).catch(ignore);
   };
 
+  const triggerClickEffect = (widget: TopBarWidgetId) => {
+    window.clearTimeout(clickPulseTimer.current);
+    setClickingWidget(widget);
+    clickPulseTimer.current = window.setTimeout(() => {
+      setClickingWidget(prev => (prev === widget ? null : prev));
+    }, 260);
+  };
+
   const handleClick = (widget: TopBarWidgetId, event: MouseEvent<HTMLButtonElement>) => {
     const target = event.currentTarget;
+    triggerClickEffect(widget);
     if (widget === "volume") {
       const muted = snapshot?.volumeMuted === true;
       void invoke("set_audio_mixer_master", { deviceId: null, volume: null, muted: !muted })
@@ -353,22 +387,89 @@ export function ShellTopBar() {
   const chipsBeforeTray = chipsFor(trayIndex < 0 ? widgets : widgets.slice(0, trayIndex));
   const chipsAfterTray = chipsFor(trayIndex < 0 ? [] : widgets.slice(trayIndex + 1));
 
+  const handleDragStart = (widget: TopBarWidgetId, event: DragEvent<HTMLButtonElement>) => {
+    setDragWidget(widget);
+    setDragOverWidget(null);
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("text/plain", widget);
+  };
+
+  const handleDragOver = (widget: TopBarWidgetId, event: DragEvent<HTMLButtonElement>) => {
+    if (!dragWidget || dragWidget === widget) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    if (dragOverWidget !== widget) setDragOverWidget(widget);
+  };
+
+  const handleDrop = (targetWidget: TopBarWidgetId, event: DragEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    const source = dragWidget ?? (event.dataTransfer.getData("text/plain") as TopBarWidgetId);
+    setDragWidget(null);
+    setDragOverWidget(null);
+    if (!snapshot || !source || source === targetWidget) return;
+    const currentWidgets = visibleTopBarWidgets(snapshot.widgets, platform.os);
+    const reordered = reorderTopBarWidgets(currentWidgets, source, targetWidget);
+    if (!reordered) return;
+    void invoke("update_dock_settings", { patch: { topBarWidgets: reordered } })
+      .then(() => refresh())
+      .catch(ignore);
+  };
+
+  const handleDragEnd = () => {
+    setDragWidget(null);
+    setDragOverWidget(null);
+  };
+
   const renderChip = (chip: Chip) => (
     <button
       key={chip.key}
       type="button"
+      draggable
       className={`shell-topbar-item shell-topbar-chip${
         chip.severity === 2 ? " is-critical" : chip.severity === 1 ? " is-warning" : ""
-      }${chip.widget === "clock" ? " is-clock" : ""}`}
+      }${chip.widget === "clock" ? " is-clock" : ""}${chip.isMedia ? " is-media" : ""}${
+        clickingWidget === chip.widget ? " is-clicking" : ""
+      }${dragWidget === chip.widget ? " is-dragging" : ""}${
+        dragOverWidget === chip.widget ? " is-drop-target" : ""
+      }`}
       title={chip.title}
       data-widget={chip.widget}
       onClick={event => handleClick(chip.widget, event)}
       onDoubleClick={() => handleDoubleClick(chip.widget)}
       onContextMenu={event => handleContextMenu(chip.widget, event)}
       onWheel={event => handleWheel(chip.widget, event)}
+      onDragStart={event => handleDragStart(chip.widget, event)}
+      onDragOver={event => handleDragOver(chip.widget, event)}
+      onDrop={event => handleDrop(chip.widget, event)}
+      onDragEnd={handleDragEnd}
     >
-      {chip.Icon && <chip.Icon size={14} aria-hidden="true" />}
-      <span>{chip.text}</span>
+      {chip.isMedia ? (
+        <>
+          {chip.artDataUrl ? (
+            <img
+              className="shell-topbar-media-art"
+              src={chip.artDataUrl}
+              alt=""
+              width={16}
+              height={16}
+              draggable={false}
+            />
+          ) : (
+            chip.Icon && <chip.Icon size={14} className="shell-topbar-media-icon" aria-hidden="true" />
+          )}
+          <span className="shell-topbar-media-eq" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+          <span className="shell-topbar-media-title">{chip.text}</span>
+        </>
+      ) : (
+        <>
+          {chip.Icon && <chip.Icon size={14} aria-hidden="true" />}
+          <span>{chip.text}</span>
+        </>
+      )}
     </button>
   );
 

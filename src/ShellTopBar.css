@@ -75,11 +75,131 @@ html[data-window="shell-topbar"] #root {
   background: var(--neu-surface-sunken);
   font-variant-numeric: tabular-nums;
   font-weight: 500;
+  transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms ease,
+    border-color 140ms ease, box-shadow 180ms ease, opacity 140ms ease;
 }
 
 .shell-topbar-chip.is-clock {
   background: transparent;
   font-weight: 600;
+}
+
+.shell-topbar-chip.is-media {
+  max-width: 220px;
+  border: 1px solid color-mix(in srgb, var(--neu-accent) 28%, transparent);
+  background: color-mix(in srgb, var(--neu-accent) 12%, var(--neu-surface-sunken));
+  color: var(--neu-text-title);
+  font-weight: 600;
+  animation: shell-topbar-media-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.shell-topbar-chip.is-media:hover {
+  border-color: color-mix(in srgb, var(--neu-accent) 48%, transparent);
+  background: color-mix(in srgb, var(--neu-accent) 18%, var(--neu-surface-hover));
+}
+
+.shell-topbar-chip.is-clicking {
+  animation: shell-topbar-click-burst 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.shell-topbar-chip.is-dragging {
+  opacity: 0.45;
+  transform: scale(0.95);
+}
+
+.shell-topbar-chip.is-drop-target {
+  box-shadow: inset 2px 0 0 var(--neu-accent);
+}
+
+.shell-topbar-media-art {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+.shell-topbar-media-icon {
+  color: var(--neu-accent);
+}
+
+.shell-topbar-media-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 1.5px;
+  height: 10px;
+  flex-shrink: 0;
+}
+
+.shell-topbar-media-eq i {
+  display: block;
+  width: 2px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--neu-accent);
+}
+
+.shell-topbar-media-eq i:nth-child(1) {
+  animation: shell-topbar-eq 0.8s ease-in-out infinite alternate;
+}
+
+.shell-topbar-media-eq i:nth-child(2) {
+  animation: shell-topbar-eq 0.6s ease-in-out 0.16s infinite alternate;
+}
+
+.shell-topbar-media-eq i:nth-child(3) {
+  animation: shell-topbar-eq 0.9s ease-in-out 0.32s infinite alternate;
+}
+
+.shell-topbar-media-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+@keyframes shell-topbar-media-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes shell-topbar-click-burst {
+  0% {
+    transform: scale(0.93);
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--neu-accent) 45%, transparent);
+  }
+  55% {
+    transform: scale(1.02);
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--neu-accent) 18%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes shell-topbar-eq {
+  0% {
+    height: 3px;
+  }
+  100% {
+    height: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-topbar-chip.is-media,
+  .shell-topbar-chip.is-clicking,
+  .shell-topbar-media-eq i {
+    animation: none;
+  }
 }
 
 .shell-topbar-brand:hover,

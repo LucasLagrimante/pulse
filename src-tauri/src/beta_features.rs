@@ -12,7 +12,8 @@ pub const MIN_DOCK_ICON_SIZE: u32 = 32;
 pub const MAX_DOCK_ICON_SIZE: u32 = 64;
 const MAX_PINNED_APPS: usize = 24;
 
-pub const ALL_TOP_BAR_WIDGETS: [&str; 11] = [
+pub const ALL_TOP_BAR_WIDGETS: [&str; 12] = [
+    "media",
     "cpu",
     "ram",
     "gpu",
@@ -28,6 +29,7 @@ pub const ALL_TOP_BAR_WIDGETS: [&str; 11] = [
 
 pub fn default_top_bar_widgets() -> Vec<String> {
     vec![
+        "media".to_owned(),
         "cpu".to_owned(),
         "ram".to_owned(),
         "gpu".to_owned(),
@@ -82,6 +84,10 @@ pub struct BetaFeaturesConfig {
     pub top_bar_quota_windows: Vec<String>,
     /// IDs de dispositivos periféricos fixados na Barra Superior (vazio = automático: menor bateria).
     pub top_bar_peripheral_devices: Vec<String>,
+    /// Marca migração única para adicionar o widget `media` por padrão sem
+    /// reativá-lo caso o usuário o remova depois.
+    #[serde(default)]
+    pub top_bar_media_migrated: bool,
 }
 
 impl Default for BetaFeaturesConfig {
@@ -103,6 +109,7 @@ impl Default for BetaFeaturesConfig {
             top_bar_quota_providers: Vec::new(),
             top_bar_quota_windows: Vec::new(),
             top_bar_peripheral_devices: Vec::new(),
+            top_bar_media_migrated: true,
         }
     }
 }
@@ -197,6 +204,14 @@ impl BetaFeaturesConfig {
             if !unique_widgets.iter().any(|w| w == id) {
                 unique_widgets.push(id.to_owned());
             }
+        }
+        // Migração única: ativa o widget `media` por padrão para configs salvas
+        // antes da existência do tocador, respeitando remoção manual depois.
+        if !self.top_bar_media_migrated {
+            if !unique_widgets.iter().any(|w| w == "media") {
+                unique_widgets.insert(0, "media".to_owned());
+            }
+            self.top_bar_media_migrated = true;
         }
         self.top_bar_widgets = unique_widgets;
 
@@ -587,6 +602,7 @@ mod tests {
         assert_eq!(
             cfg.top_bar_widgets,
             vec![
+                "media",
                 "cpu",
                 "ram",
                 "gpu",
@@ -692,6 +708,7 @@ mod tests {
         assert_eq!(
             clean.top_bar_widgets,
             vec![
+                "media".to_owned(),
                 "ram".to_owned(),
                 "gpu".to_owned(),
                 "cpu".to_owned(),
@@ -705,6 +722,7 @@ mod tests {
                 "battery".to_owned()
             ]
         );
+        assert!(clean.top_bar_media_migrated);
 
         // Segunda passada não duplica nem reordena o que já existe.
         let again = BetaFeaturesConfig {
@@ -713,6 +731,15 @@ mod tests {
         }
         .sanitized();
         assert_eq!(again.top_bar_widgets, clean.top_bar_widgets);
+
+        // Depois de migrado, remover `media` manualmente é respeitado.
+        let without_media = BetaFeaturesConfig {
+            top_bar_widgets: vec!["cpu".to_owned(), "tray".to_owned(), "clock".to_owned()],
+            top_bar_media_migrated: true,
+            ..BetaFeaturesConfig::default()
+        }
+        .sanitized();
+        assert!(!without_media.top_bar_widgets.iter().any(|w| w == "media"));
     }
 }
 

@@ -54,6 +54,7 @@ windows = { version = "0.61.3", features = [
     "Devices_Enumeration",
     "Foundation",
     "Foundation_Collections",
+    "Media_Control",
     "Storage_Streams",
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_FunctionDiscovery",
