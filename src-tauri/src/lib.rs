@@ -208,6 +208,7 @@ pub fn run() {
             self_update::set_auto_self_update,
             self_update::check_self_update,
             system_overview::get_system_overview,
+            system_overview::get_process_icons,
             system_overview::terminate_process,
             self_memory::get_pulse_self_memory,
             resource_usage::get_resource_processes,
