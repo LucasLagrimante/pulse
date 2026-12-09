@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   computeCreditsBurnEstimate,
   computeQuotaPace,
@@ -14,7 +14,7 @@ import {
   type RecentHistoryPace,
 } from "./quotaPace";
 import { StatePanel } from "./ui/StatePanel";
-import { useDialogA11y, type DialogA11yOptions } from "./ui/dialogA11y";
+import { DialogA11y } from "./ui/dialogA11y";
 
 export const QUOTA_HISTORY_DAYS = 30;
 export const RECENT_PACE_HISTORY_DAYS = 4;
@@ -887,10 +887,6 @@ export function QuotaHistoryChart({
  * assim o foco inicial não dispara no render da página e o fechamento não
  * rouba o foco de quem saiu do popover pelo teclado.
  */
-function DialogKeyboard({ target, ...options }: { target: RefObject<HTMLElement | null> } & DialogA11yOptions) {
-  useDialogA11y(target, options);
-  return null;
-}
 
 export function QuotaHistoryButton({
   providerId,
@@ -1021,7 +1017,7 @@ export function QuotaHistoryButton({
           o hook não devolver o foco a cada fechamento, inclusive quando o
           usuário saiu pelo `Tab`. */}
       {everOpened && (
-        <DialogKeyboard
+        <DialogA11y
           target={popoverRef}
           onClose={open ? closeFromEsc : undefined}
           initialFocus={triggerRef}
