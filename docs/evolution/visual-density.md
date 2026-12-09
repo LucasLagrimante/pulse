@@ -238,6 +238,10 @@ Resíduos desta tela (não são ruído de rótulo):
   `svchost.exe PID 1234` com conexões externas e portas; "Conexões e portas" mostra o
   mesmo PID com o endpoint. Fundir as duas listas é mudança estrutural, com teste
   próprio — vale como item.
+  **Fechado em 2026-12-09:** uma seção só ("Processos e conexões"), com `mergeProcessEvidence`
+  agrupando as conexões por PID — conexão de PID não classificado vira linha própria sem selo,
+  então nada desaparece. Segurança 1.761 → 1.661 caracteres e 93 → 84 nós de texto, com os
+  mesmos 23 controles; `svchost.exe`, `PID` e `1234` deixam de aparecer duas vezes.
 - **Copy do backend com `(s)`.** As frases de `checks[].summary` e algumas
   `explanation` chegam prontas do Rust (`1 componente(s) interno(s) do WSLg`) e o front
   só renderiza; cortar exige tocar `src-tauri`.
