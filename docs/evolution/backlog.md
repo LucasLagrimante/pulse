@@ -283,6 +283,17 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   byte-idênticas (prova por `diff` do bloco original contra o extraído), 581 testes e gate verde;
   chunk lazy do BetaHub +1,25 kB (38,73 → 39,98) pelo custo de fronteira, entry inalterado
   (353,90 kB). Promover a item do backlog segue decisão do Lucas — é dívida residual do P0-1.
+- **2026-12-09 · P2-4 (resíduo): o mesmo processo aparecia em duas seções da tela Segurança.**
+  `processes` e `connections` da auditoria de acesso remoto são fontes independentes: o backend
+  classifica o processo uma vez e devolve uma linha por conexão. Renderizar as duas listas mostra
+  `svchost.exe PID 1234` duas vezes (uma com contagem de conexões, outra por endpoint). Fundir não
+  é só juntar JSX: a conexão pode vir de PID que a classificação não devolveu, e descartá-la
+  esconderia justamente o listener desconhecido. `mergeProcessEvidence` agrupa por PID, cria linha
+  sem selo para o PID não classificado e deixa a porta de escuta que não tem endpoint (`escuta: …`)
+  na linha de metadados. Medido no `density-audit` (escuro 1440×900): **1.761 → 1.661 caracteres,
+  93 → 84 nós, 7 → 6 cabeçalhos**, mesmos 23 controles, `duplicateTexts` sem `svchost.exe/PID/1234`,
+  `overflowX` 0 e `clipped: []`/`errors: []` nos dois temas. O `reason` de cada endpoint, que
+  descreve a direção, foi para `title` + `aria-label`: some da dobra, não some do leitor de tela.
 - **2026-12-09 · flyout: três máquinas de estado saíram do componente sem tocar no JSX.**
   `TrayFlyout.tsx` (2.021 linhas) tinha dispositivos de áudio, mixer de volume e portas dev no meio
   do corpo, cada um com efeito, poll e limpeza próprios. O corte é o mesmo da extração de views

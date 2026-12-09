@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
-import { SecurityHub, type RemoteAccessAudit } from "./SecurityHub";
+import { SecurityHub, mergeProcessEvidence, type RemoteAccessAudit } from "./SecurityHub";
 
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
@@ -273,5 +273,140 @@ describe("SecurityHub", () => {
     for (const el of hints) {
       expect(el.textContent).not.toMatch(/\((s)\)/);
     }
+  });
+
+  it("funde processo e conexão do mesmo PID numa linha só", () => {
+    const rows = mergeProcessEvidence({
+      processes: [
+        {
+          pid: 900,
+          name: "svchost.exe",
+          executablePath: "C:\\Windows\\System32\\svchost.exe",
+          classification: "rdp_service",
+          label: "Serviço de área de trabalho remota",
+          explanation: "TermService em execução",
+          externalConnections: 1,
+          listeningPorts: [3389],
+        },
+      ],
+      connections: [
+        {
+          protocol: "TCP",
+          direction: "inbound_rdp",
+          localAddress: "192.168.1.10",
+          localPort: 3390,
+          remoteAddress: "203.0.113.42",
+          remotePort: 51234,
+          isLoopback: false,
+          isPublicBind: false,
+          pid: 900,
+          processName: "svchost.exe",
+          executablePath: "C:\\Windows\\System32\\svchost.exe",
+          reason: "Conexão estabelecida na porta RDP customizada (3390)",
+        },
+      ],
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].connections).toHaveLength(1);
+    expect(rows[0].connections[0].localPort).toBe(3390);
+  });
+
+  it("mantém conexão de PID não classificado como linha própria", () => {
+    const rows = mergeProcessEvidence({
+      processes: [],
+      connections: [
+        {
+          protocol: "TCP",
+          direction: "listening_remote_port",
+          localAddress: "0.0.0.0",
+          localPort: 5985,
+          remoteAddress: null,
+          remotePort: null,
+          isLoopback: false,
+          isPublicBind: true,
+          pid: 901,
+          processName: "winrm.exe",
+          executablePath: null,
+          reason: "Porta de acesso remoto em escuta",
+        },
+      ],
+    });
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].classification).toBeNull();
+    expect(rows[0].name).toBe("winrm.exe");
+    expect(rows[0].connections).toHaveLength(1);
+  });
+
+  it("mostra o processo uma vez só e agrupa seus endpoints sob ele", async () => {
+    const audit = makeWslgOnlyAudit();
+    audit.processes = [
+      {
+        pid: 900,
+        name: "svchost.exe",
+        executablePath: "C:\\Windows\\System32\\svchost.exe",
+        classification: "rdp_service",
+        label: "Serviço de área de trabalho remota",
+        explanation: "TermService em execução",
+        externalConnections: 1,
+        listeningPorts: [3390],
+      },
+    ];
+    audit.connections = [
+      {
+        protocol: "TCP",
+        direction: "inbound_rdp",
+        localAddress: "192.168.1.10",
+        localPort: 3390,
+        remoteAddress: "203.0.113.42",
+        remotePort: 51234,
+        isLoopback: false,
+        isPublicBind: false,
+        pid: 900,
+        processName: "svchost.exe",
+        executablePath: "C:\\Windows\\System32\\svchost.exe",
+        reason: "Conexão estabelecida na porta RDP customizada (3390)",
+      },
+    ];
+
+    mockedInvoke.mockResolvedValueOnce(audit);
+
+    render(<SecurityHub />);
+
+    await waitFor(() => {
+      expect(screen.getByText("Processos e conexões")).toBeInTheDocument();
+    });
+
+    // Uma seção só: nada de repetir o processo em "Conexões e portas".
+    expect(screen.queryByText("Processos detectados")).not.toBeInTheDocument();
+    expect(screen.queryByText("Conexões e portas")).not.toBeInTheDocument();
+    expect(screen.getAllByText("svchost.exe")).toHaveLength(1);
+    expect(screen.getByText("ESTABELECIDA")).toBeInTheDocument();
+    expect(
+      screen.getByText("192.168.1.10:3390 ↔ 203.0.113.42:51234")
+    ).toBeInTheDocument();
+  });
+
+  it("explica a fonte indisponível sem afirmar que não há processo", async () => {
+    const audit = makeWslgOnlyAudit();
+    audit.processes = [];
+    audit.connections = [];
+    audit.processesUnavailableReason = "Enumeração de processos indisponível";
+
+    mockedInvoke.mockResolvedValueOnce(audit);
+
+    render(<SecurityHub />);
+
+    await waitFor(() => {
+      expect(
+        screen.getByText("Enumeração de processos indisponível")
+      ).toBeInTheDocument();
+    });
+    expect(
+      screen.queryByText(
+        "Nenhum agente de acesso remoto, cliente RDP ou componente WSLg em execução neste momento."
+      )
+    ).not.toBeInTheDocument();
   });
 });
