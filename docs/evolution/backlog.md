@@ -310,7 +310,8 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   livres; (2) doc comment acima da `fn` fazia o prefixo de visibilidade cair na linha errada, então
   o corte precisa inserir `pub(super) ` na linha da `fn`, não na primeira do bloco; (3) depois da
   divisão, `git diff --name-only HEAD` ainda lista o arquivo apagado e o passo `fmt` do
-  `rust-check.sh` falha com "fora do rustfmt" — passe `--files` com a lista nova.- **2026-12-05 · P2-5: revisar texto por SO é barato; ação só-Windows não é.**
+  `rust-check.sh` falha com "fora do rustfmt" — passe `--files` com a lista nova.
+- **2026-12-05 · P2-5: revisar texto por SO é barato; ação só-Windows não é.**
   O contrato de `platformCopy` estava completo (49 chaves, todas consumidas), mas
   auditoria por chave não encontra texto que nunca passou por ele: "Explorador de
   Arquivos" no `aria-label`, "Disco C:" no fallback de telemetria e o botão de data e hora
