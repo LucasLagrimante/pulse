@@ -426,6 +426,31 @@
   font-family: "Cascadia Mono", Consolas, monospace;
 }
 
+/* Conexões agrupadas sob o processo que as abriu: o mesmo PID não vira
+   uma segunda linha só para mostrar o endpoint. */
+.sec-endpoints {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 6px 0 0;
+  list-style: none;
+  border-top: 1px solid var(--neu-divider);
+}
+
+.sec-endpoint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: .64rem;
+  color: var(--neu-text-secondary);
+}
+
+.sec-endpoint .sec-badge {
+  flex-shrink: 0;
+}
+
 .sec-path {
   word-break: break-all;
 }
