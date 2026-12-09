@@ -75,6 +75,13 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   ficam de fora e são reportados como aviso). df06c06 marcou o teste de áudio
   como dependente da máquina: ele derruba o harness com STATUS_ACCESS_VIOLATION
   nesta máquina desde antes da rodada.
+  **Complemento (2026-12-08):** a definição de pronto olha o **maior arquivo** do `src-tauri`, não a
+  lista citada — e `custom_dock/topbar.rs` cresceu com a barra do Linux até 2.667 linhas. Dividido
+  por bloco contíguo em `custom_dock/topbar/{mod,layout,render,input,menus,events,win32}.rs`:
+  2.667 → **624** no pai e maior filho em **752** (`render.rs`, a função de layout/pintura). Só o
+  que é consumido de fora virou `pub(crate)` (`resolve_host_exe_path`); métodos movidos ficaram
+  `pub(super)`, e os `super::` de dentro dos blocos viraram `crate::custom_dock::` porque descer um
+  nível muda o significado. Gate: rustfmt + clippy `-D warnings` + 523 testes.
 
 - [x] **P0-6 · Profundidade cortada: sombra clipada por container com `overflow`.** (abda075)
   Regra em AGENTS.md §4.5. Runner já corrigido (janela opaca `680×520` recortada pelo DWM com
@@ -99,6 +106,12 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   em 360×380, 360×320, 360×350 e 340×420 — sem erro de console e com fundo de painel igual à
   superfície nos dois temas. O detector só registra `overflowing` (conteúdo maior que a janela do
   flyout), fora do total por não ser sombra cortada.
+  **Critério fixado em código (2026-12-08):** a regra de reserva virou função pura testada em
+  `scripts/lib/shadow-clipping.mjs`, com **controle negativo** (sombra `raised` de 26px em container
+  sem padding é acusada; 24px cobre pela folga de 2px). Re-medido com o critério documentado — o
+  limiar antigo de 12px mascarava cortes entre 12px e a reserva — deu **0 cortadas** em Visão geral,
+  Atividade, Desempenho e flyout 476×796, com `invalid: []`. Números, tabela de reservas e as
+  guardas contra falso limpo em `docs/evolution/shadow-clipping.md`.
 
 ## P1 — qualidade e robustez
 
@@ -267,7 +280,37 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   obrigatórios no regex do Rust: exigir as aspas do literal na mesma linha (`foo(s)` é chamada de
   função) e descartar `http(s)` (esquema de URL). Sem eles a varredura acusa falso positivo e o
   impulso é consertar o detector em vez da copy.
-- **2026-12-05 · P2-5: revisar texto por SO é barato; ação só-Windows não é.**
+
+- **2026-12-08 · P0-6: o detector de sombra aprovava "0 cortadas" sem provar que mede algo.**
+  Três furos somados: (1) o limiar era `min(reserva, 12)`, então sombra de 26px cortada a 15px da
+  borda passava como limpa — rodando com o critério documentado (`gap + margem < reserva − 2`) o
+  resultado segue 0 nas abas medidas, ou seja, o zero é de implementação, não de critério frouxo;
+  (2) o mount do flyout importava `TrayFlyout` do `App.tsx`, de onde ele saiu no P2-3 — o componente
+  vinha `undefined`, o React estourava "Element type is invalid" e o medidor aprovava uma árvore que
+  nunca montou (agora importa `/src/TrayFlyout.tsx`); (3) janela de painel não reportava `chars`, e
+  tela sem texto é indistinguível de tela limpa. O script passou a expor `invalid` e a sair com
+  código 1 quando há tela inválida, e a regra virou função pura testada com **controle negativo** em
+  `scripts/lib/shadow-clipping.{mjs,test.mjs}`. Método, tabela de reservas e a medição de 2026-12-08
+  em `docs/evolution/shadow-clipping.md`.
+
+- **2026-12-08 · Poll de 5 s pedia dispositivos e térmica com qualquer aba aberta.**
+  `get_performance_devices` e `get_hardware_telemetry` só alimentam a aba Desempenho (que já os
+  busca ao abrir, junto de `get_performance_details`), mas o intervalo de 5 s os pedia em todas as
+  abas: dois IPC nativos por amostra sem consumidor — 24 chamadas por minuto em repouso fora da
+  aba. O poll passou a ler a aba ativa por ref (`activeAreaRef`, para não reiniciar o timer a cada
+  navegação); o overview continua no intervalo, porque o shell e o flyout o consomem. Trava em
+  `App.test.tsx` (`keeps devices and thermal telemetry out of the poll…`), com fake timers
+  contando chamadas: zero fora da aba, mais de uma com ela aberta — e o teste reprova se o gate
+  voltar.
+
+- **2026-12-08 · P0-5: `impl` enorme se divide por bloco contíguo, mas o glob do pai acusa import morto.**
+  `topbar.rs` (2.667) foi cortado em sete arquivos por faixa de método, com `use super::*;` em cada
+  filho. O que custou iteração: (1) o `use self::<filho>::*;` no **pai** para um filho que só tem
+  métodos gera `unused_imports` e derruba o clippy `-D warnings` — importe só os filhos com funções
+  livres; (2) doc comment acima da `fn` fazia o prefixo de visibilidade cair na linha errada, então
+  o corte precisa inserir `pub(super) ` na linha da `fn`, não na primeira do bloco; (3) depois da
+  divisão, `git diff --name-only HEAD` ainda lista o arquivo apagado e o passo `fmt` do
+  `rust-check.sh` falha com "fora do rustfmt" — passe `--files` com a lista nova.- **2026-12-05 · P2-5: revisar texto por SO é barato; ação só-Windows não é.**
   O contrato de `platformCopy` estava completo (49 chaves, todas consumidas), mas
   auditoria por chave não encontra texto que nunca passou por ele: "Explorador de
   Arquivos" no `aria-label`, "Disco C:" no fallback de telemetria e o botão de data e hora
