@@ -1,0 +1,7 @@
+# Logs do ciclo de evolução são append-only e cada rodada abre um PR: com merge
+# `union` os dois lados somam linhas em vez de bloquear o PR com conflito (três PRs
+# abertos ao mesmo tempo conflitavam sempre, porque todos apendam no mesmo ponto).
+# A ordem e a integridade ficam a cargo de `npm run verify:logs` (scripts/check-evolution-logs.mjs),
+# que roda no gate e no `verify`.
+docs/evolution/metrics.jsonl merge=union
+docs/evolution/backlog.md merge=union
