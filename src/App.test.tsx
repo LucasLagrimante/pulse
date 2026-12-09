@@ -1700,7 +1700,7 @@ describe("Pulse application shell", () => {
     // O painel de Desempenho é lazy (P2-3): espera o chunk resolver antes de medir o DOM.
     await waitFor(() => {
       expect(
-        screen.getByRole("heading", { name: "Desempenho — recursos em uso" }),
+        screen.getByRole("heading", { name: "Recursos em uso" }),
       ).toBeInTheDocument();
       expect(screen.getByText("NVIDIA GeForce RTX 4070", { selector: ".gpu-name" })).toBeInTheDocument();
     });
