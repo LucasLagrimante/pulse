@@ -58,6 +58,14 @@ if (!ordenado) {
 const backlog = readFileSync(BACKLOG, "utf8");
 const vistos = new Map();
 backlog.split("\n").forEach((linha, i) => {
+  // `union` concatena os dois lados: se o último bullet do nosso lado não terminar em
+  // newline, o bullet seguinte entra colado no fim da mesma linha e nenhuma regra que
+  // exija `^- ` o enxerga. Caso real: backlog.md:313 do PR #57 (P0-5 + P2-5 na mesma linha).
+  if (!linha.startsWith("- **") && /- \*\*\d{4}-\d{2}-\d{2} · /.test(linha)) {
+    problemas.push(
+      `${BACKLOG}:${i + 1} bullet colado no fim da linha anterior (merge union sem newline) — separe em duas linhas`,
+    );
+  }
   const m = linha.match(/^- \*\*(\d{4}-\d{2}-\d{2}) · (.{0,70})/);
   if (!m) return;
   const chave = `${m[1]} · ${m[2]}`;
