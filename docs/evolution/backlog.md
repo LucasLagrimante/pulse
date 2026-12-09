@@ -248,6 +248,10 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   20 controles; `browser-fixture.js` passou a devolver itens, metodologia foi para o `title` de um
   ícone de ajuda e o comando completo da linha virou `title` + `sr-only`). Método, panorama por
   tela e resíduos conhecidos em `docs/evolution/visual-density.md`.
+  **Resíduo fechado em 2026-12-08:** o texto que sobrava com `(s)`/`(ões)` vinha do backend, que
+  entrega resumo de auditoria, aviso de progresso e diagnóstico já montados — 17 frases em 8
+  arquivos passaram a usar `crate::plural::contar` e a varredura de `src/copyPlaceholders.test.ts`
+  agora lê também os `.rs` de `src-tauri/src`.
 - [x] **P2-5 · Paridade de plataforma.** (39450cf, 4c2d4d7)
   Auditar textos de `platformCopy()` e ações Windows-only (ocultar ou marcar indisponível).
   Fechado em 2026-12-05: auditoria do contrato em `docs/evolution/platform-parity.md` —
@@ -266,6 +270,16 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   novo é idêntico ao texto histórico, então nada muda para quem já usa o app instalado.
 
 ## Descobertas
+
+- **2026-12-08 · P2-4 (resíduo): o `(s)` restante vinha do Rust — a trava do front não alcançava.**
+  Oito arquivos do backend montavam resumo de auditoria, aviso de progresso e diagnóstico com
+  `sessão(ões)`, `dia(s)`, `certificado(s)`, `pacote(s)`, `janela(s)` e `processo(s)`: 17 frases que
+  a tela exibe prontas. Uma regra só no front não resolve — `crate::plural::contar(n, singular,
+  plural)` escolhe a expressão inteira (substantivo e adjetivos concordando) e a varredura de
+  `src/copyPlaceholders.test.ts` passou a ler os `.rs` de `src-tauri/src`. Dois filtros são
+  obrigatórios no regex do Rust: exigir as aspas do literal na mesma linha (`foo(s)` é chamada de
+  função) e descartar `http(s)` (esquema de URL). Sem eles a varredura acusa falso positivo e o
+  impulso é consertar o detector em vez da copy.
 
 - **2026-12-08 · P0-6: o detector de sombra aprovava "0 cortadas" sem provar que mede algo.**
   Três furos somados: (1) o limiar era `min(reserva, 12)`, então sombra de 26px cortada a 15px da

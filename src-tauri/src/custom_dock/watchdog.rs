@@ -461,7 +461,10 @@ pub fn set_native_taskbar_hidden(hidden: bool) {
         }
         shell_log::info(
             "watchdog",
-            format!("Barra nativa ocultada ({} janela(s))", bars.len()),
+            format!(
+                "Barra nativa ocultada ({})",
+                crate::plural::contar(bars.len(), "janela", "janelas")
+            ),
         );
     } else {
         restore_native_taskbar_and_workarea();

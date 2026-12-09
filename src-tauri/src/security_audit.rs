@@ -692,7 +692,9 @@ pub(crate) fn build_audit_report(
                 AuditVerdict::ActiveRemoteSession,
                 "Sessão remota ativa detectada agora".to_string(),
                 format!(
-                    "Encontrada evidência direta de acesso remoto em andamento ({active_count} sessão(ões) remota(s) ativa(s), {inbound_count} conexão(ões) TCP externa(s) na porta RDP {rdp_port}). Revise os endereços e sessões abaixo."
+                    "Encontrada evidência direta de acesso remoto em andamento ({} e {} na porta RDP {rdp_port}). Revise os endereços e sessões abaixo.",
+                    crate::plural::contar(active_count, "sessão remota ativa", "sessões remotas ativas"),
+                    crate::plural::contar(inbound_count, "conexão TCP externa", "conexões TCP externas")
                 ),
             )
     } else if has_active_remote_agent_conn {
@@ -711,7 +713,11 @@ pub(crate) fn build_audit_report(
                 .iter()
                 .filter(|p| p.classification == ProcessClassification::RemoteAgent)
                 .count();
-            reasons.push(format!("{count} agente(s) de acesso remoto em execução"));
+            reasons.push(crate::plural::contar(
+                count,
+                "agente de acesso remoto em execução",
+                "agentes de acesso remoto em execução",
+            ));
         }
         if reasons.is_empty() {
             reasons.push("porta de acesso remoto em escuta".to_string());
@@ -883,8 +889,12 @@ fn build_sessions_check(
             title: "Sessões do sistema".to_string(),
             status: CheckStatus::Alert,
             summary: format!(
-                "{} sessão(ões) remota(s) em estado Active agora.",
-                active_remote.len()
+                "{}.",
+                crate::plural::contar(
+                    active_remote.len(),
+                    "sessão remota em estado Active agora",
+                    "sessões remotas em estado Active agora"
+                )
             ),
             details,
         }
@@ -974,8 +984,12 @@ fn build_network_check(
             title: "Conexões e portas de acesso remoto".to_string(),
             status: CheckStatus::Alert,
             summary: format!(
-                "{} conexão(ões) externa(s) estabelecida(s) na porta RDP {rdp_port}.",
-                inbound_rdp.len()
+                "{} na porta RDP {rdp_port}.",
+                crate::plural::contar(
+                    inbound_rdp.len(),
+                    "conexão externa estabelecida",
+                    "conexões externas estabelecidas"
+                )
             ),
             details,
         }
@@ -985,9 +999,13 @@ fn build_network_check(
             title: "Conexões e portas de acesso remoto".to_string(),
             status: CheckStatus::Attention,
             summary: format!(
-                "{} conexão(ões) externa(s) de agente e {} porta(s) remota(s) em escuta ({port_note}).",
-                agent_established.len(),
-                listening.len()
+                "{} e {} em escuta ({port_note}).",
+                crate::plural::contar(
+                    agent_established.len(),
+                    "conexão externa de agente",
+                    "conexões externas de agente"
+                ),
+                crate::plural::contar(listening.len(), "porta remota", "portas remotas")
             ),
             details,
         }
@@ -1046,8 +1064,12 @@ fn build_processes_check(
             title: "Processos de acesso remoto e WSLg".to_string(),
             status: CheckStatus::Attention,
             summary: format!(
-                "{} agente(s) de acesso remoto em execução (ex: {}).",
-                agents.len(),
+                "{} (ex: {}).",
+                crate::plural::contar(
+                    agents.len(),
+                    "agente de acesso remoto em execução",
+                    "agentes de acesso remoto em execução"
+                ),
                 agents[0].name
             ),
             details,
@@ -1058,8 +1080,12 @@ fn build_processes_check(
             title: "Processos de acesso remoto e WSLg".to_string(),
             status: CheckStatus::Ok,
             summary: format!(
-                "Nenhum agente de entrada; {} cliente(s) RDP de saída em execução.",
-                clients.len()
+                "Nenhum agente de entrada; {} em execução.",
+                crate::plural::contar(
+                    clients.len(),
+                    "cliente RDP de saída",
+                    "clientes RDP de saída"
+                )
             ),
             details,
         }
@@ -1069,8 +1095,12 @@ fn build_processes_check(
             title: "Processos de acesso remoto e WSLg".to_string(),
             status: CheckStatus::Ok,
             summary: format!(
-                "Nenhum agente de terceiros; {} componente(s) interno(s) do WSLg detectado(s).",
-                wslg.len()
+                "Nenhum agente de terceiros; {}.",
+                crate::plural::contar(
+                    wslg.len(),
+                    "componente interno do WSLg detectado",
+                    "componentes internos do WSLg detectados"
+                )
             ),
             details,
         }

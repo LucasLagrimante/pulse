@@ -857,7 +857,10 @@ fn evaluate_proxy(
             id: "system_proxy",
             title: "Proxy do sistema",
             severity: SignalSeverity::Attention,
-            summary: format!("Proxy detectado ({} configuração(ões))", evidence.len()),
+            summary: format!(
+                "Proxy detectado ({})",
+                crate::plural::contar(evidence.len(), "configuração", "configurações")
+            ),
             rationale,
             evidence,
         }
@@ -943,8 +946,12 @@ fn evaluate_ca_roots(checked_dirs: Vec<String>, certs: Vec<String>) -> PostureSi
         let mut evidence: Vec<String> = certs.into_iter().take(MAX_CERT_EVIDENCE).collect();
         if total > MAX_CERT_EVIDENCE {
             evidence.push(format!(
-                "… e mais {} certificado(s) não listados",
-                total - MAX_CERT_EVIDENCE
+                "… e mais {}",
+                crate::plural::contar(
+                    total - MAX_CERT_EVIDENCE,
+                    "certificado não listado",
+                    "certificados não listados"
+                )
             ));
         }
         PostureSignal {
@@ -952,7 +959,12 @@ fn evaluate_ca_roots(checked_dirs: Vec<String>, certs: Vec<String>) -> PostureSi
             title: "Certificados raiz adicionados",
             severity: SignalSeverity::Attention,
             summary: format!(
-                "{total} certificado(s) raiz adicional(is) nas pastas de confiança locais"
+                "{} nas pastas de confiança locais",
+                crate::plural::contar(
+                    total,
+                    "certificado raiz adicional",
+                    "certificados raiz adicionais"
+                )
             ),
             rationale,
             evidence,

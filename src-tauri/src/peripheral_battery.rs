@@ -748,9 +748,9 @@ pub async fn export_peripheral_diagnostics() -> String {
         let (snapshot, hid_diagnostics) = get_snapshot_with_diagnostics(true);
         let mut lines = Vec::new();
         lines.push(format!(
-            "Pulse — Diagnóstico de Bateria de Periféricos (SO: {}, {} dispositivo(s))",
+            "Pulse — Diagnóstico de Bateria de Periféricos (SO: {}, {})",
             std::env::consts::OS,
-            snapshot.devices.len()
+            crate::plural::contar(snapshot.devices.len(), "dispositivo", "dispositivos")
         ));
         if let Some(note) = &snapshot.platform_note {
             lines.push(format!("Nota: {note}"));

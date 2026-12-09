@@ -769,7 +769,10 @@ pub fn upgrade_all(
             app,
             ALL_PACKAGES_ID,
             "log",
-            &format!("Atualizando {} pacote(s) via {label}…", members.len()),
+            &format!(
+                "Atualizando {} via {label}…",
+                crate::plural::contar(members.len(), "pacote", "pacotes")
+            ),
         );
         let outcome = match label {
             "apt" => apt_command(&args).and_then(|cmd| {

@@ -886,10 +886,10 @@ fn signal_group(process_ids: &[u32], display_name: &str) -> Result<(), String> {
     }
 
     if let Some(pid) = denied {
-        let partial = if delivered > 0 {
-            format!(" {delivered} processo(s) do grupo receberam o pedido.")
-        } else {
-            String::new()
+        let partial = match delivered {
+            0 => String::new(),
+            1 => " 1 processo do grupo recebeu o pedido.".to_string(),
+            outros => format!(" {outros} processos do grupo receberam o pedido."),
         };
         return Err(format!(
             "Permissão negada para encerrar {display_name} (PID {pid}): o processo pertence a outro usuário ou é protegido pelo sistema (EPERM).{partial}"
