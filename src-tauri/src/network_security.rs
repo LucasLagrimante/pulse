@@ -971,7 +971,10 @@ $out -join "`n"
                 id: "defender",
                 title: "Microsoft Defender",
                 severity: SignalSeverity::Ok,
-                summary: format!("Proteção ativa, assinaturas com {age} dia(s)"),
+                summary: format!(
+                    "Proteção ativa, assinaturas com {}",
+                    crate::plural::contar(age.max(0) as usize, "dia", "dias")
+                ),
                 rationale,
                 evidence: Vec::new(),
             }

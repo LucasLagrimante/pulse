@@ -449,8 +449,8 @@ fn run_deb(package: &str) -> Result<Executed, String> {
     if !extras.is_empty() {
         let shown: Vec<&str> = extras.iter().copied().take(12).collect();
         return Err(format!(
-            "Remover {package} também removeria {} outro(s) pacote(s): {}{}. O Pulse remove só o programa escolhido; use o gerenciador de pacotes se quiser remover o conjunto.",
-            extras.len(),
+            "Remover {package} também removeria {}: {}{}. O Pulse remove só o programa escolhido; use o gerenciador de pacotes se quiser remover o conjunto.",
+            crate::plural::contar(extras.len(), "outro pacote", "outros pacotes"),
             shown.join(", "),
             if extras.len() > shown.len() { "…" } else { "" }
         ));

@@ -21,6 +21,7 @@ pub mod performance;
 pub mod performance_devices;
 pub mod peripheral_battery;
 pub mod platform_info;
+mod plural;
 pub mod privileges;
 pub mod process;
 pub mod process_identity;
