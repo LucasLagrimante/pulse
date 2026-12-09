@@ -698,22 +698,75 @@ pub fn get_system_overview_sync() -> Result<SystemOverview, String> {
     }
 }
 
-/// Recorta o ranking só na visão devolvida ao chamador: o cache continua com
-/// os 25 processos e o flyout do tray, que exibe cinco linhas, pede o recorte.
-/// Sem isso cada ciclo de 2 s levava ~40 KB de ícones em base64.
-fn trim_top_processes(mut overview: SystemOverview, limit: Option<usize>) -> SystemOverview {
+/// Ícone de um executável sob demanda: o chamador guarda o cache por caminho e
+/// só pede as entradas que ainda não tem.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessIcon {
+    pub path: String,
+    pub icon: Option<String>,
+}
+
+/// Teto de caminhos por chamada: o comando é chamável pelo frontend e o custo
+/// de extrair ícone é GDI, então o tamanho do lote não pode vir da entrada.
+const MAX_ICON_PATHS: usize = 64;
+
+/// Recorta o ranking e decide quem leva ícone no payload desta chamada.
+///
+/// O cache do backend continua com os 25 processos: recorte e remoção dos PNGs
+/// acontecem só na cópia devolvida ao chamador. `include_icons = false` é o modo
+/// de polling — o frontend mantém um cache por caminho e pede `get_process_icons`
+/// só para executáveis novos. Processo sem caminho (pseudo-processo como
+/// `kernel`/`vmmemWSL`) mantém o ícone: não há chave para reidratá-lo e o glifo
+/// do frontend seria regressão visual.
+fn prepare_overview(
+    mut overview: SystemOverview,
+    limit: Option<usize>,
+    include_icons: bool,
+) -> SystemOverview {
     if let Some(limit) = limit {
         overview.top_processes.truncate(limit);
+    }
+    if !include_icons {
+        for process in overview.top_processes.iter_mut() {
+            if process.path.is_some() {
+                process.icon = None;
+            }
+        }
     }
     overview
 }
 
+fn process_icons_sync(paths: Vec<String>) -> Vec<ProcessIcon> {
+    paths
+        .into_iter()
+        .take(MAX_ICON_PATHS)
+        .map(|path| {
+            let icon = crate::app_icons::icon_for_path(std::path::Path::new(&path));
+            ProcessIcon { path, icon }
+        })
+        .collect()
+}
+
+/// Ícones sob demanda para o cache do frontend, na mesma ordem dos caminhos
+/// pedidos. Caminho inexistente devolve `icon: None` (nunca ícone fictício).
 #[tauri::command]
-pub async fn get_system_overview(top_processes: Option<usize>) -> Result<SystemOverview, String> {
+pub async fn get_process_icons(paths: Vec<String>) -> Result<Vec<ProcessIcon>, String> {
+    tauri::async_runtime::spawn_blocking(move || process_icons_sync(paths))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn get_system_overview(
+    top_processes: Option<usize>,
+    include_icons: Option<bool>,
+) -> Result<SystemOverview, String> {
+    let include_icons = include_icons.unwrap_or(true);
     tauri::async_runtime::spawn_blocking(get_system_overview_sync)
         .await
         .map_err(|e| e.to_string())?
-        .map(|overview| trim_top_processes(overview, top_processes))
+        .map(|overview| prepare_overview(overview, top_processes, include_icons))
 }
 
 #[tauri::command]
@@ -930,8 +983,9 @@ fn command_failure_detail(output: &std::process::Output, fallback: &str) -> Stri
 #[cfg(test)]
 mod tests {
     use super::{
-        aggregate_usage, is_wsl_host_process, parse_overview, requires_forced_termination,
-        terminate_process_sync, trim_top_processes, SystemOverview, TopProcess, OVERVIEW_SCRIPT,
+        aggregate_usage, is_wsl_host_process, parse_overview, prepare_overview, process_icons_sync,
+        requires_forced_termination, terminate_process_sync, SystemOverview, TopProcess,
+        MAX_ICON_PATHS, OVERVIEW_SCRIPT,
     };
     use std::collections::HashMap;
 
@@ -971,10 +1025,71 @@ mod tests {
     #[test]
     fn trim_recorta_apenas_a_visao_entregue() {
         let completo = overview_de_teste(25);
-        let recortado = trim_top_processes(completo.clone(), Some(5));
+        let recortado = prepare_overview(completo.clone(), Some(5), true);
         assert_eq!(recortado.top_processes.len(), 5);
         assert_eq!(completo.top_processes.len(), 25);
-        assert_eq!(trim_top_processes(completo, None).top_processes.len(), 25);
+        assert_eq!(
+            prepare_overview(completo, None, true).top_processes.len(),
+            25
+        );
+    }
+
+    /// Modo de polling: sem PNG para quem tem caminho (reidratável pelo front),
+    /// com PNG para pseudo-processo (sem chave) — e o cache fica intacto.
+    #[test]
+    fn polling_mode_drops_icons_only_for_path_backed_processes() {
+        let mut completo = overview_de_teste(3);
+        for (indice, process) in completo.top_processes.iter_mut().enumerate() {
+            if indice != 1 {
+                process.path = Some(format!("C:\\app{indice}.exe"));
+            }
+        }
+        completo.top_processes[1].icon = Some("data:image/png;base64,BBB".to_owned());
+
+        let magro = prepare_overview(completo.clone(), None, false);
+        assert_eq!(magro.top_processes[0].icon, None);
+        assert_eq!(
+            magro.top_processes[1].icon.as_deref(),
+            Some("data:image/png;base64,BBB")
+        );
+        assert_eq!(magro.top_processes[2].icon, None);
+        assert!(completo.top_processes.iter().all(|p| p.icon.is_some()));
+
+        let cheio = prepare_overview(completo, None, true);
+        assert!(cheio.top_processes.iter().all(|p| p.icon.is_some()));
+    }
+
+    /// O ganho é o payload: cada ícone custa ~1,8 kB de base64 no ciclo.
+    #[test]
+    fn polling_payload_drops_every_icon_byte() {
+        let png = format!("data:image/png;base64,{}", "A".repeat(1826));
+        let mut completo = overview_de_teste(5);
+        for process in completo.top_processes.iter_mut() {
+            process.path = Some(format!("C:\\app{}.exe", process.id));
+            process.icon = Some(png.clone());
+        }
+        let cheio =
+            serde_json::to_string(&prepare_overview(completo.clone(), Some(5), true)).unwrap();
+        let magro = serde_json::to_string(&prepare_overview(completo, Some(5), false)).unwrap();
+        assert!(
+            cheio.len() > magro.len() + 5 * 1800,
+            "cheio {} magro {}",
+            cheio.len(),
+            magro.len()
+        );
+    }
+
+    /// Lote de ícones: caminho inexistente devolve `None` (nunca ícone
+    /// fictício) e a entrada não define o tamanho do lote.
+    #[test]
+    fn process_icons_sync_bounds_the_batch_and_never_invents_icons() {
+        let pedidos: Vec<String> = (0..(MAX_ICON_PATHS + 6))
+            .map(|indice| format!("C:\\pulse-probe\\nao-existe-{indice}.exe"))
+            .collect();
+        let icones = process_icons_sync(pedidos.clone());
+        assert_eq!(icones.len(), MAX_ICON_PATHS);
+        assert!(icones.iter().all(|entrada| entrada.icon.is_none()));
+        assert_eq!(icones[0].path, pedidos[0]);
     }
 
     #[test]

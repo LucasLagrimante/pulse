@@ -265,7 +265,7 @@ describe("Formatters and Components", () => {
 
         // Caminho crítico limpo: overview dispara na abertura, térmica não.
         await act(async () => {});
-        expect(invoke).toHaveBeenCalledWith("get_system_overview", { topProcesses: 5 });
+        expect(invoke).toHaveBeenCalledWith("get_system_overview", { topProcesses: 5, includeIcons: false });
         expect(invoke).not.toHaveBeenCalledWith("get_performance_details");
 
         const thermalCalls = () =>
@@ -426,7 +426,7 @@ describe("Formatters and Components", () => {
 
       rerender(<TrayFlyout isForeground onOpenMain={vi.fn()} />);
       await waitFor(() => {
-        expect(invoke).toHaveBeenCalledWith("get_system_overview", { topProcesses: 5 });
+        expect(invoke).toHaveBeenCalledWith("get_system_overview", { topProcesses: 5, includeIcons: false });
       });
       expect(setIntervalSpy).toHaveBeenCalledWith(expect.any(Function), 5000);
       const pollingTimer =
@@ -1503,7 +1503,7 @@ describe("Pulse application shell", () => {
       registeredEventListeners["pulse://foreground-changed"]({ payload: true });
     });
     await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith("get_system_overview");
+      expect(invoke).toHaveBeenCalledWith("get_system_overview", { includeIcons: false });
     });
 
     clearTimeoutSpy.mockClear();
@@ -1541,7 +1541,7 @@ describe("Pulse application shell", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(invoke).toHaveBeenCalledWith("get_system_overview");
+      expect(invoke).toHaveBeenCalledWith("get_system_overview", { includeIcons: false });
     });
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("boot_complete");
@@ -2863,7 +2863,7 @@ describe("Pulse application shell", () => {
 
     // O flyout exibe cinco linhas e pede o recorte: não paga ícones de
     // processos que a janela nem renderiza.
-    expect(invoke).toHaveBeenCalledWith("get_system_overview", { topProcesses: 5 });
+    expect(invoke).toHaveBeenCalledWith("get_system_overview", { topProcesses: 5, includeIcons: false });
 
     // Confirma que o card de cota do OpenRouter exibe SALDO e o valor em dólares
     expect(screen.getByText("SALDO")).toBeInTheDocument();

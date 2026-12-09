@@ -50,6 +50,7 @@ import { type ResourceKind, ResourceProcessPanel } from "./ResourceProcessPanel"
 import { ShellBrightnessPanel, ShellNetworkPanel } from "./ShellSystemPanels";
 import { ShellMediaPanel } from "./ShellMediaPanel";
 import { type NavigationItem } from "./appShared";
+import { useProcessIcons } from "./processIcons";
 import { useDialogA11y, type DialogA11yOptions } from "./ui/dialogA11y";
 
 const PeripheralBattery = lazy(() => import("./PeripheralBattery").then(module => ({ default: module.PeripheralBattery })));
@@ -89,6 +90,7 @@ export function TrayFlyout({
   // Rede/Wi-Fi pelo NetworkManager só existe na Barra Superior do Linux.
   const isLinuxShell = usePlatform().os === "linux";
   const [overview, setOverview] = useState<SystemOverview>();
+  const overviewProcesses = useProcessIcons(overview?.topProcesses ?? []);
   const [processToClose, setProcessToClose] = useState<TopProcess | null>(null);
   const [terminatingId, setTerminatingId] = useState<number | null>(null);
   const [processError, setProcessError] = useState("");
@@ -363,6 +365,7 @@ export function TrayFlyout({
     try {
       const result = await invoke<SystemOverview>("get_system_overview", {
         topProcesses: FLYOUT_PROCESS_LIMIT,
+        includeIcons: false,
       });
       if (result && Array.isArray(result.topProcesses)) {
         setOverview(previous => ({
@@ -1631,8 +1634,8 @@ export function TrayFlyout({
                   <span className="flyout-skeleton-box mem" />
                 </li>
               ))
-            ) : overview.topProcesses?.length ? (
-              overview.topProcesses.slice(0, FLYOUT_PROCESS_LIMIT).map((p, i) => (
+            ) : overviewProcesses.length ? (
+              overviewProcesses.slice(0, FLYOUT_PROCESS_LIMIT).map((p, i) => (
                 <li key={p.id}>
                   <span className="flyout-process-rank">{String(i + 1).padStart(2, "0")}</span>
                   <div className="flyout-process-identity">

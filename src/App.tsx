@@ -37,6 +37,7 @@ import { DEFAULT_BETA_FEATURES, type BetaFeaturesConfig } from "./betaFeatures";
 import { Moon, Sun } from "lucide-react";
 
 import { bootCall, bootMark, exposeBootTimeline, scheduleBootTasks } from "./bootTimeline";
+import { useProcessIcons } from "./processIcons";
 
 import {
   moduleCopyFor,
@@ -497,7 +498,9 @@ function MainApp({
   const collect = async () => {
     lastOverviewCollectionAt.current = Date.now();
     try {
-      const result = await invoke<SystemOverview>("get_system_overview");
+      // Ícones saem do payload de polling: quem os desenha mantém cache por
+      // caminho e pede `get_process_icons` só para executável novo.
+      const result = await invoke<SystemOverview>("get_system_overview", { includeIcons: false });
       if (result && Array.isArray(result.topProcesses)) {
         setOverview(result);
         setError("");
@@ -1050,7 +1053,8 @@ function MainApp({
       path: file.path,
     }).catch(() => setError("Não foi possível abrir esse item."));
 
-  const processes = useMemo(() => overview?.topProcesses ?? [], [overview]);
+  const overviewProcesses = useMemo(() => overview?.topProcesses ?? [], [overview]);
+  const processes = useProcessIcons(overviewProcesses);
   const sortedProcesses = useMemo(
     () => sortProcesses(processes, processSort, processSortDirection),
     [processes, processSort, processSortDirection],
