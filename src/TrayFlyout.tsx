@@ -4,7 +4,6 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Moon, SlidersHorizontal, Sun } from "lucide-react";
 import { PulseLoading, PulseMark } from "./Identity";
@@ -24,11 +23,10 @@ import { currentPlatformCopy, usePlatform, usePlatformCopy } from "./platform";
 import type { PeripheralBatterySnapshot, PeripheralKind } from "./PeripheralBattery";
 import type { BetaFeaturesConfig } from "./betaFeatures";
 import { useNeumorphicTheme } from "./appHooks";
+import { useAudioDevices, useDevPortsPanel, useMixerPanel, sanitizeMixerLevel } from "./flyoutMedia";
 import { DiskHealthBadge } from "./appComponents";
 import {
   FLYOUT_PROCESS_LIMIT,
-  MIXER_POLL_INTERVAL_MS,
-  MIXER_VOLUME_DEBOUNCE_MS,
   TELEMETRY_POLL_INTERVAL_MS,
   THERMAL_INITIAL_DELAY_MS,
   THERMAL_POLL_INTERVAL_MS,
@@ -39,11 +37,6 @@ import {
   resourceProcessToTopProcess,
   selectCpuSensor,
   selectGpuSensor,
-  type AudioDeviceInventory,
-  type AudioMixerApp,
-  type AudioMixerInventory,
-  type DevPortEntry,
-  type DevPortsInventory,
   type Performance,
   type PerformanceDevices,
   type SystemOverview,
@@ -112,27 +105,13 @@ export function TrayFlyout({
     return [];
   });
   const [subscriptionScanStatus, setSubscriptionScanStatus] = useState("idle");
-  const [audioDevices, setAudioDevices] = useState<AudioDeviceInventory | null>(null);
-  const [audioBusy, setAudioBusy] = useState<"input" | "output" | null>(null);
-  const [audioError, setAudioError] = useState("");
   const [legacyAudioError, setLegacyAudioError] = useState("");
   // Volume Mixer: sempre recolhido por padrão; expande sob demanda e mostra
   // os apps com sessão ativa na saída padrão atual.
   const [mixerOpen, setMixerOpen] = useState(false);
-  const [mixer, setMixer] = useState<AudioMixerInventory | null>(null);
-  const [mixerLoading, setMixerLoading] = useState(false);
-  const [mixerError, setMixerError] = useState("");
-  const [mixerBusy, setMixerBusy] = useState<string | null>(null);
-  const mixerTimers = useRef(new Map<string, number>());
-  const mixerAdjusting = useRef(false);
   // Portas & Projetos Dev: recolhido por padrão; abre sob demanda e alterna com
   // o Volume Mixer para manter o flyout sempre compacto dentro dos 740 px.
   const [devPortsOpen, setDevPortsOpen] = useState(false);
-  const [devPorts, setDevPorts] = useState<DevPortsInventory | null>(null);
-  const [devPortsLoading, setDevPortsLoading] = useState(false);
-  const [devPortsError, setDevPortsError] = useState("");
-  const [killingPortId, setKillingPortId] = useState<string | null>(null);
-  const [copiedPortId, setCopiedPortId] = useState<string | null>(null);
   const [thermalSensors, setThermalSensors] = useState<ThermalSensor[]>([]);
   const [telemetryPrefs, setTelemetryPrefs] = useState<TelemetryPreferences>(DEFAULT_TELEMETRY_PREFERENCES);
   const [hardwareTelemetry, setHardwareTelemetry] = useState<HardwareTelemetrySnapshot | null>(null);
@@ -183,6 +162,48 @@ export function TrayFlyout({
   const flyoutContainerRef = useRef<HTMLElement | null>(null);
   const processConfirmRef = useRef<HTMLDivElement | null>(null);
   const processCancelRef = useRef<HTMLButtonElement | null>(null);
+
+  const { audioDevices, audioBusy, audioError, changeAudioDevice } = useAudioDevices({ isForeground });
+  const mixerOutputId = audioDevices?.outputDefaultId ?? null;
+  const {
+    mixer,
+    mixerLoading,
+    mixerError,
+    mixerBusy,
+    loadMixer,
+    toggleMixer,
+    handleAppVolumeSlider,
+    handleAppMuteToggle,
+    handleMasterVolumeSlider,
+    handleMasterMuteToggle,
+    masterLevel,
+    mixerAppCount,
+  } = useMixerPanel({
+    open: mixerOpen,
+    setOpen: setMixerOpen,
+    setPortsOpen: setDevPortsOpen,
+    isForeground,
+    openOnAudioMode: flyoutMode === "audio",
+    outputDeviceId: mixerOutputId,
+  });
+  const {
+    devPorts,
+    devPortsLoading,
+    devPortsError,
+    killingPortId,
+    copiedPortId,
+    devPortCount,
+    loadDevPorts,
+    toggleDevPorts,
+    handleCopyPortUrl,
+    handleOpenPortUrl,
+    handleKillDevPort,
+  } = useDevPortsPanel({
+    open: devPortsOpen,
+    setOpen: setDevPortsOpen,
+    setMixerOpen,
+    isForeground,
+  });
 
   useEffect(() => {
     if (isForeground !== true || flyoutMode === "full") return;
@@ -479,329 +500,6 @@ export function TrayFlyout({
     };
   }, [isForeground]);
 
-  useEffect(() => {
-    if (isForeground !== true) return;
-    let disposed = false;
-    void invoke<AudioDeviceInventory>("get_audio_devices")
-      .then(result => {
-        if (disposed) return;
-        setAudioDevices(result && Array.isArray(result.input) && Array.isArray(result.output)
-          ? result
-          : {
-              input: [],
-              output: [],
-              unavailableReason: `${currentPlatformCopy().osSubject} não retornou a lista de dispositivos de áudio.`,
-            });
-      })
-      .catch(error => {
-        if (!disposed) {
-          setAudioDevices({
-            input: [],
-            output: [],
-            unavailableReason: typeof error === "string" ? error : "Não foi possível consultar o Core Audio.",
-          });
-        }
-      });
-    return () => { disposed = true; };
-  }, [isForeground]);
-
-  const changeAudioDevice = async (direction: "input" | "output", deviceId: string) => {
-    if (!deviceId || audioBusy) return;
-    setAudioBusy(direction);
-    setAudioError("");
-    try {
-      const result = await invoke<AudioDeviceInventory>("set_default_audio_device", {
-        direction,
-        deviceId,
-      });
-      if (result && Array.isArray(result.input) && Array.isArray(result.output)) {
-        setAudioDevices(result);
-      } else {
-        setAudioError(`${currentPlatformCopy().osSubject} não confirmou a alteração do dispositivo.`);
-      }
-    } catch (error) {
-      setAudioError(typeof error === "string" ? error : `${currentPlatformCopy().osSubject} não permitiu alterar o dispositivo padrão.`);
-    } finally {
-      setAudioBusy(null);
-    }
-  };
-
-  const sanitizeMixerLevel = (value: unknown): number | undefined =>
-    typeof value === "number" && Number.isFinite(value)
-      ? Math.max(0, Math.min(1, value))
-      : undefined;
-
-  const loadMixer = useCallback(async (deviceId: string | null, silent = false) => {
-    if (!silent) {
-      setMixerLoading(true);
-      setMixerError("");
-    }
-    try {
-      const result = await invoke<AudioMixerInventory>("get_audio_mixer", {
-        deviceId,
-      });
-      if (result && Array.isArray(result.apps)) {
-        setMixer(result);
-        if (!silent) setMixerError("");
-      } else if (!silent) {
-        setMixerError(`${currentPlatformCopy().osSubject} não retornou as sessões de áudio.`);
-      }
-    } catch (error) {
-      if (!silent) {
-        setMixerError(typeof error === "string" ? error : "Não foi possível consultar o mixer de volume.");
-      }
-    } finally {
-      if (!silent) setMixerLoading(false);
-    }
-  }, []);
-
-  const mixerOutputId = audioDevices?.outputDefaultId ?? null;
-
-  useEffect(() => {
-    if (flyoutMode === "audio" && isForeground === true) {
-      setMixerOpen(true);
-      void loadMixer(mixerOutputId);
-    }
-  }, [flyoutMode, isForeground, loadMixer, mixerOutputId]);
-
-  const toggleMixer = () => {
-    const next = !mixerOpen;
-    setMixerOpen(next);
-    if (next) {
-      setDevPortsOpen(false);
-      void loadMixer(mixerOutputId);
-    }
-  };
-
-  const loadDevPorts = useCallback(async (forceRefresh = false, silent = false) => {
-    if (!silent) {
-      setDevPortsLoading(true);
-      setDevPortsError("");
-    }
-    try {
-      const result = await invoke<DevPortsInventory>("get_dev_ports", { forceRefresh });
-      if (result && Array.isArray(result.ports)) {
-        setDevPorts(result);
-        if (!silent) setDevPortsError("");
-      } else if (!silent) {
-        setDevPortsError("Não foi possível consultar as portas em escuta.");
-      }
-    } catch (error) {
-      if (!silent) {
-        setDevPortsError(typeof error === "string" ? error : "Falha ao consultar portas locais.");
-      }
-    } finally {
-      if (!silent) setDevPortsLoading(false);
-    }
-  }, []);
-
-  const toggleDevPorts = () => {
-    const next = !devPortsOpen;
-    setDevPortsOpen(next);
-    if (next) {
-      setMixerOpen(false);
-      void loadDevPorts(true);
-    }
-  };
-
-  const handleCopyPortUrl = async (entry: DevPortEntry) => {
-    try {
-      await navigator.clipboard.writeText(entry.url);
-      setCopiedPortId(entry.id);
-      window.setTimeout(() => {
-        setCopiedPortId(current => (current === entry.id ? null : current));
-      }, 1600);
-    } catch {
-      // Clipboard pode não estar disponível em ambientes restritos
-    }
-  };
-
-  const handleOpenPortUrl = (entry: DevPortEntry) => {
-    void Promise.resolve(openUrl(entry.url)).catch(() => undefined);
-  };
-
-  const handleKillDevPort = async (entry: DevPortEntry) => {
-    if (killingPortId) return;
-    setKillingPortId(entry.id);
-    setDevPortsError("");
-    try {
-      const updated = await invoke<DevPortsInventory>("kill_dev_port", {
-        port: entry.port,
-        pid: entry.pid,
-        environment: entry.environment,
-        wslDistro: entry.wslDistro ?? null,
-      });
-      if (updated && Array.isArray(updated.ports)) {
-        setDevPorts(updated);
-      } else {
-        setDevPorts(previous =>
-          previous
-            ? { ...previous, ports: previous.ports.filter(item => item.id !== entry.id) }
-            : previous,
-        );
-      }
-    } catch (error) {
-      setDevPortsError(
-        typeof error === "string"
-          ? error
-          : `Não foi possível encerrar ${entry.projectName} (PID ${entry.pid}).`,
-      );
-    } finally {
-      setKillingPortId(null);
-    }
-  };
-
-  useEffect(() => {
-    if (isForeground !== true) return;
-    void loadDevPorts(false, true);
-  }, [isForeground, loadDevPorts]);
-
-  useEffect(() => {
-    if (!devPortsOpen || isForeground !== true) return;
-    const timer = window.setInterval(() => {
-      if (killingPortId) return;
-      void loadDevPorts(true, true);
-    }, MIXER_POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [devPortsOpen, isForeground, killingPortId, loadDevPorts]);
-
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    listen("pulse://dev-ports-changed", () => {
-      void loadDevPorts(false, true);
-    })
-      .then(cleanup => {
-        unlisten = cleanup;
-      })
-      .catch(() => undefined);
-    return () => {
-      if (unlisten) unlisten();
-    };
-  }, [loadDevPorts]);
-
-  // Acompanha a saída padrão atual: trocou a saída com o mixer aberto,
-  // o mixer passa a controlar a nova saída.
-  useEffect(() => {
-    if (!mixerOpen || isForeground !== true) return;
-    void loadMixer(mixerOutputId, true);
-  }, [mixerOpen, isForeground, mixerOutputId, loadMixer]);
-
-  // Polling leve enquanto aberto; pausa durante ajustes e comandos para
-  // não brigar com o slider arrastado.
-  useEffect(() => {
-    if (!mixerOpen || isForeground !== true) return;
-    const timer = window.setInterval(() => {
-      if (mixerAdjusting.current || mixerBusy) return;
-      void loadMixer(mixerOutputId, true);
-    }, MIXER_POLL_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [mixerOpen, isForeground, mixerOutputId, mixerBusy, loadMixer]);
-
-  useEffect(() => () => {
-    mixerTimers.current.forEach(timer => window.clearTimeout(timer));
-    mixerTimers.current.clear();
-  }, []);
-
-  const scheduleMixerCommit = (key: string, commit: () => void) => {
-    const previous = mixerTimers.current.get(key);
-    if (previous) window.clearTimeout(previous);
-    mixerTimers.current.set(key, window.setTimeout(() => {
-      mixerTimers.current.delete(key);
-      mixerAdjusting.current = false;
-      commit();
-    }, MIXER_VOLUME_DEBOUNCE_MS));
-  };
-
-  const handleAppVolumeSlider = (appName: string, percent: number) => {
-    if (!Number.isFinite(percent)) return;
-    const level = Math.max(0, Math.min(1, percent / 100));
-    mixerAdjusting.current = true;
-    setMixer(previous => previous
-      ? { ...previous, apps: previous.apps.map(app => app.appName === appName ? { ...app, volume: level } : app) }
-      : previous);
-    scheduleMixerCommit(`vol:${appName}`, () => {
-      setMixerBusy(`vol:${appName}`);
-      void invoke<AudioMixerInventory>("set_audio_mixer_app_volume", {
-        deviceId: mixerOutputId,
-        appName,
-        volume: level,
-      }).then(result => {
-        if (result && Array.isArray(result.apps)) {
-          setMixer(result);
-          setMixerError("");
-        }
-      }).catch(error => {
-        setMixerError(typeof error === "string" ? error : `${currentPlatformCopy().osSubject} não permitiu ajustar o volume.`);
-        void loadMixer(mixerOutputId, true);
-      }).finally(() => setMixerBusy(null));
-    });
-  };
-
-  const handleAppMuteToggle = (app: AudioMixerApp) => {
-    const next = !app.muted;
-    const key = `mute:${app.appName}`;
-    setMixer(previous => previous
-      ? { ...previous, apps: previous.apps.map(entry => entry.appName === app.appName ? { ...entry, muted: next } : entry) }
-      : previous);
-    setMixerBusy(key);
-    void invoke<AudioMixerInventory>("set_audio_mixer_app_muted", {
-      deviceId: mixerOutputId,
-      appName: app.appName,
-      muted: next,
-    }).then(result => {
-      if (result && Array.isArray(result.apps)) {
-        setMixer(result);
-        setMixerError("");
-      }
-    }).catch(error => {
-      setMixerError(typeof error === "string" ? error : `${currentPlatformCopy().osSubject} não permitiu silenciar o app.`);
-      void loadMixer(mixerOutputId, true);
-    }).finally(() => setMixerBusy(null));
-  };
-
-  const handleMasterVolumeSlider = (percent: number) => {
-    if (!Number.isFinite(percent)) return;
-    const level = Math.max(0, Math.min(1, percent / 100));
-    mixerAdjusting.current = true;
-    setMixer(previous => previous ? { ...previous, masterVolume: level } : previous);
-    scheduleMixerCommit("__master_vol", () => {
-      setMixerBusy("__master_vol");
-      void invoke<AudioMixerInventory>("set_audio_mixer_master", {
-        deviceId: mixerOutputId,
-        volume: level,
-      }).then(result => {
-        if (result && Array.isArray(result.apps)) {
-          setMixer(result);
-          setMixerError("");
-        }
-      }).catch(error => {
-        setMixerError(typeof error === "string" ? error : `${currentPlatformCopy().osSubject} não permitiu ajustar o volume geral.`);
-        void loadMixer(mixerOutputId, true);
-      }).finally(() => setMixerBusy(null));
-    });
-  };
-
-  const handleMasterMuteToggle = () => {
-    const next = !(mixer?.masterMuted ?? false);
-    setMixer(previous => previous ? { ...previous, masterMuted: next } : previous);
-    setMixerBusy("__master_mute");
-    void invoke<AudioMixerInventory>("set_audio_mixer_master", {
-      deviceId: mixerOutputId,
-      muted: next,
-    }).then(result => {
-      if (result && Array.isArray(result.apps)) {
-        setMixer(result);
-        setMixerError("");
-      }
-    }).catch(error => {
-      setMixerError(typeof error === "string" ? error : `${currentPlatformCopy().osSubject} não permitiu ajustar o volume geral.`);
-      void loadMixer(mixerOutputId, true);
-    }).finally(() => setMixerBusy(null));
-  };
-
-  const masterLevel = sanitizeMixerLevel(mixer?.masterVolume);
-  const mixerAppCount = mixer && Array.isArray(mixer.apps) ? mixer.apps.length : 0;
-  const devPortCount = devPorts && Array.isArray(devPorts.ports) ? devPorts.ports.length : 0;
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
