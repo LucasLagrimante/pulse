@@ -202,6 +202,67 @@ function formatAuditReportText(audit: RemoteAccessAudit): string {
 }
 
 /* ------------------------------------------------------------------ */
+/* Evidência unificada: processo + suas conexões                       */
+/* ------------------------------------------------------------------ */
+
+export type ProcessEvidenceRow = {
+  pid: number;
+  name: string;
+  executablePath: string | null;
+  classification: ProcessClassification | null;
+  label: string | null;
+  explanation: string | null;
+  externalConnections: number;
+  listeningPorts: number[];
+  connections: RemoteNetworkEntry[];
+};
+
+/**
+ * Funde `processes` e `connections` da auditoria numa linha por PID: o mesmo
+ * processo aparecia duas vezes na tela (cartão de classificação e uma linha por
+ * conexão). Conexão de PID fora da classificação vira linha própria sem selo —
+ * o dado não pode sumir só porque o backend não classificou aquele processo.
+ */
+export function mergeProcessEvidence(
+  audit: Pick<RemoteAccessAudit, "processes" | "connections">
+): ProcessEvidenceRow[] {
+  const rows: ProcessEvidenceRow[] = audit.processes.map(process => ({
+    pid: process.pid,
+    name: process.name,
+    executablePath: process.executablePath,
+    classification: process.classification,
+    label: process.label,
+    explanation: process.explanation,
+    externalConnections: process.externalConnections,
+    listeningPorts: process.listeningPorts,
+    connections: [],
+  }));
+  const byPid = new Map(rows.map(row => [row.pid, row]));
+
+  for (const connection of audit.connections) {
+    let row = byPid.get(connection.pid);
+    if (!row) {
+      row = {
+        pid: connection.pid,
+        name: connection.processName,
+        executablePath: connection.executablePath,
+        classification: null,
+        label: null,
+        explanation: null,
+        externalConnections: 0,
+        listeningPorts: [],
+        connections: [],
+      };
+      byPid.set(connection.pid, row);
+      rows.push(row);
+    }
+    row.connections.push(connection);
+  }
+
+  return rows;
+}
+
+/* ------------------------------------------------------------------ */
 /* Componente                                                          */
 /* ------------------------------------------------------------------ */
 
@@ -268,6 +329,8 @@ export function SecurityHub({
       listeningConns,
     };
   }, [audit]);
+
+  const evidence = useMemo(() => (audit ? mergeProcessEvidence(audit) : []), [audit]);
 
   const rdpLabel = useMemo(() => {
     if (!audit) return "—";
@@ -456,103 +519,99 @@ export function SecurityHub({
         ))}
       </div>
 
-      {/* ---------------- Processos detectados ---------------- */}
+      {/* ---------------- Processos e conexões ---------------- */}
       <header className="sec-section-head">
         <h3>
-          <Terminal size={14} aria-hidden="true" /> Processos detectados
+          <Terminal size={14} aria-hidden="true" /> Processos e conexões
         </h3>
       </header>
 
       {audit?.processesUnavailableReason ? (
         <p className="sec-empty">{audit.processesUnavailableReason}</p>
-      ) : audit && audit.processes.length > 0 ? (
-        <div className="sec-list" aria-label="Processos detectados: acesso remoto e WSLg">
-          {audit.processes.map(proc => (
-            <article key={proc.pid} className="sec-item">
-              <div className="sec-item-top">
-                <div className="sec-item-id">
-                  <strong>{proc.name}</strong>
-                  <span className="sec-mono">PID {proc.pid}</span>
-                </div>
-                <span className={`sec-class-pill sec-class-${proc.classification}`}>
-                  {PROCESS_CLASS_LABEL[proc.classification]}
-                </span>
-              </div>
-              <p className="sec-item-label">{proc.label}</p>
-              <p className="sec-item-desc">{proc.explanation}</p>
-              <div className="sec-item-meta">
-                <span className="sec-mono sec-path">
-                  {proc.executablePath ?? "Caminho protegido pelo sistema"}
-                </span>
-                <span className="sec-mono">
-                  {quantia(
-                    proc.externalConnections,
-                    "conexão externa",
-                    "conexões externas",
-                    "nenhuma conexão externa",
-                  )}
-                  {proc.listeningPorts.length > 0
-                    ? ` · escuta: ${proc.listeningPorts.join(", ")}`
-                    : ""}
-                </span>
-              </div>
-            </article>
-          ))}
-        </div>
-      ) : audit ? (
-        <p className="sec-empty">
-          Nenhum agente de acesso remoto, cliente RDP ou componente WSLg em execução neste momento.
-        </p>
       ) : null}
-
-      {/* ---------------- Conexões relevantes ---------------- */}
-      <header className="sec-section-head">
-        <h3>
-          <Network size={14} aria-hidden="true" /> Conexões e portas
-        </h3>
-      </header>
 
       {audit?.connectionsUnavailableReason ? (
         <p className="sec-empty">{audit.connectionsUnavailableReason}</p>
-      ) : audit && audit.connections.length > 0 ? (
-        <div className="sec-list" aria-label="Conexões e portas de acesso remoto">
-          {audit.connections.map((conn, idx) => (
-            <article key={`${conn.pid}-${conn.localPort}-${idx}`} className="sec-item">
-              <div className="sec-item-top">
-                <div className="sec-item-id">
-                  <strong>{conn.processName}</strong>
-                  <span className="sec-mono">PID {conn.pid}</span>
+      ) : null}
+
+      {audit && evidence.length > 0 ? (
+        <div className="sec-list" aria-label="Processos e conexões de acesso remoto">
+          {evidence.map(row => {
+            const endpointPorts = new Set(row.connections.map(conn => conn.localPort));
+            const uncoveredListening = row.listeningPorts.filter(port => !endpointPorts.has(port));
+            return (
+              <article key={row.pid} className="sec-item">
+                <div className="sec-item-top">
+                  <div className="sec-item-id">
+                    <strong>{row.name}</strong>
+                    <span className="sec-mono">PID {row.pid}</span>
+                  </div>
+                  {row.classification ? (
+                    <span className={`sec-class-pill sec-class-${row.classification}`}>
+                      {PROCESS_CLASS_LABEL[row.classification]}
+                    </span>
+                  ) : null}
                 </div>
-                <span
-                  className={`sec-badge ${
-                    conn.direction === "inbound_rdp" && !conn.isLoopback
-                      ? "sec-badge-alert"
-                      : "sec-badge-attention"
-                  }`}
-                >
-                  {conn.remoteAddress != null ? "ESTABELECIDA" : "EM ESCUTA"}
-                </span>
-              </div>
-              <p className="sec-item-desc">{conn.reason}</p>
-              <div className="sec-item-meta">
-                <span className="sec-mono">
-                  {conn.localAddress}:{conn.localPort}
-                  {conn.remoteAddress != null && conn.remotePort != null
-                    ? ` ↔ ${conn.remoteAddress}:${conn.remotePort}`
-                    : ""}
-                </span>
-                {conn.isPublicBind ? (
-                  <span className="sec-mono">alcançável pela rede local</span>
-                ) : conn.isLoopback ? (
-                  <span className="sec-mono">somente loopback local</span>
+                {row.label ? <p className="sec-item-label">{row.label}</p> : null}
+                {row.explanation ? <p className="sec-item-desc">{row.explanation}</p> : null}
+                <div className="sec-item-meta">
+                  <span className="sec-mono sec-path">
+                    {row.executablePath ?? "Caminho protegido pelo sistema"}
+                  </span>
+                  {row.externalConnections > 0 || uncoveredListening.length > 0 ? (
+                    <span className="sec-mono">
+                      {row.externalConnections > 0
+                        ? quantia(row.externalConnections, "conexão externa", "conexões externas")
+                        : ""}
+                      {uncoveredListening.length > 0
+                        ? `${row.externalConnections > 0 ? " · " : ""}escuta: ${uncoveredListening.join(", ")}`
+                        : ""}
+                    </span>
+                  ) : null}
+                </div>
+                {row.connections.length > 0 ? (
+                  <ul className="sec-endpoints">
+                    {row.connections.map((conn, idx) => {
+                      const established = conn.remoteAddress != null;
+                      const endpoint =
+                        `${conn.localAddress}:${conn.localPort}` +
+                        (established && conn.remotePort != null
+                          ? ` \u2194 ${conn.remoteAddress}:${conn.remotePort}`
+                          : "");
+                      return (
+                        <li
+                          key={`${conn.pid}-${conn.localAddress}-${conn.localPort}-${idx}`}
+                          className="sec-endpoint"
+                          title={conn.reason}
+                          aria-label={`${established ? "ESTABELECIDA" : "EM ESCUTA"} \u2014 ${endpoint}. ${conn.reason}`}
+                        >
+                          <span
+                            className={`sec-badge ${
+                              conn.direction === "inbound_rdp" && !conn.isLoopback
+                                ? "sec-badge-alert"
+                                : "sec-badge-attention"
+                            }`}
+                          >
+                            {established ? "ESTABELECIDA" : "EM ESCUTA"}
+                          </span>
+                          <span className="sec-mono">{endpoint}</span>
+                          {conn.isPublicBind ? (
+                            <span className="sec-mono">alcançável pela rede local</span>
+                          ) : conn.isLoopback ? (
+                            <span className="sec-mono">somente loopback local</span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
+                  </ul>
                 ) : null}
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
-      ) : audit ? (
+      ) : audit && !audit.processesUnavailableReason && !audit.connectionsUnavailableReason ? (
         <p className="sec-empty">
-          Nenhuma conexão TCP ativa ou porta em escuta encontrada na porta RDP configurada ou em portas conhecidas de acesso remoto.
+          Nenhum agente de acesso remoto, cliente RDP ou componente WSLg em execução neste momento.
         </p>
       ) : null}
 
