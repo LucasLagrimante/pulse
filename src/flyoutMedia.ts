@@ -435,3 +435,8 @@ export function useDevPortsPanel({
     handleKillDevPort,
   };
 }
+
+/** Contratos dos hooks acima, para telas que recebem o estado por props. */
+export type AudioDevicesApi = ReturnType<typeof useAudioDevices>;
+export type MixerPanelApi = ReturnType<typeof useMixerPanel>;
+export type DevPortsApi = ReturnType<typeof useDevPortsPanel>;
