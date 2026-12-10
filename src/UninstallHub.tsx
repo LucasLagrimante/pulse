@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ensureUninstallScan, loadInstalledApps, measureAppFully, useUninstallScan } from "./uninstallScan";
 import {
@@ -18,7 +18,7 @@ import "./DataTable.css";
 import "./UninstallHub.css";
 import { currentPlatformCopy, usePlatformCopy } from "./platform";
 import { StatePanel } from "./ui/StatePanel";
-import { useDialogA11y } from "./ui/dialogA11y";
+import { DialogA11y } from "./ui/dialogA11y";
 
 export type InstalledApp = {
   id: string;
@@ -381,19 +381,8 @@ export function canCleanRegistry(keys: RegistryKeyRef[], selected: Set<string>):
 /**
  * Liga `Esc`/foco/`Tab` ao modal de desinstalação sem reescrever o JSX dele: o
  * hook age no momento em que monta, e o modal só existe quando há sessão, então
- * este adaptador sem DOM é montado dentro do diálogo e recebe a `ref` do root.
- * O wrapper do componente é sempre montado — chamar o hook ali o ligaria a um
- * container ainda nulo e o modal abriria sem teclado.
+ * `DialogA11y` é montado dentro do diálogo e recebe a `ref` do root.
  */
-function UninstallDialogA11y({ dialogRef, onClose, busy, initialFocus }: {
-  dialogRef: RefObject<HTMLDivElement | null>;
-  onClose: () => void;
-  busy: boolean;
-  initialFocus: RefObject<HTMLButtonElement | null>;
-}) {
-  useDialogA11y(dialogRef, { onClose, busy, initialFocus });
-  return null;
-}
 
 export function UninstallHub() {
   const pc = usePlatformCopy();
@@ -832,8 +821,8 @@ export function UninstallHub() {
       {app && session && (
         <div className="un-modal-backdrop">
           <div className="un-modal" role="dialog" aria-modal="true" aria-labelledby="un-modal-title" ref={uninstallDialogRef}>
-            <UninstallDialogA11y
-              dialogRef={uninstallDialogRef}
+            <DialogA11y
+              target={uninstallDialogRef}
               onClose={() => void closeModal()}
               busy={stage === "running" || cleaning}
               initialFocus={uninstallCancelRef}

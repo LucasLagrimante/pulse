@@ -51,4 +51,18 @@ describe("PrivilegeIndicator", () => {
     fireEvent.click(await screen.findByRole("button", { name: /indisponível/i }));
     expect(screen.getByText(/Não foi possível verificar a permissão: comando desconhecido/)).toBeTruthy();
   });
+
+  it("fecha o painel no Esc e devolve o foco ao gatilho", async () => {
+    vi.mocked(invoke).mockResolvedValue(standard);
+    render(<PrivilegeIndicator />);
+
+    const gatilho = await screen.findByRole("button", { name: /permissão do pulse: padrão/i });
+    fireEvent.click(gatilho);
+    expect(screen.getByRole("dialog", { name: "Permissão do Pulse" })).toBeTruthy();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog", { name: "Permissão do Pulse" })).toBeNull();
+    expect(gatilho).toHaveFocus();
+  });
 });

@@ -1,7 +1,8 @@
 import { KeyRound } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
+import { DialogA11y } from "../ui/dialogA11y";
 import type { NetworkAuthRequest } from "./types";
 
 export type NetworkLoginInput = {
@@ -31,14 +32,15 @@ export function ExplorerNetworkLogin({ request, busy, error, onSubmit, onCancel 
   const [remember, setRemember] = useState(true);
   const userRef = useRef<HTMLInputElement | null>(null);
   const passwordRef = useRef<HTMLInputElement | null>(null);
+  const cardRef = useRef<HTMLFormElement | null>(null);
   const native = request.mode === "native";
   const target = request.share ? `\\\\${request.host}\\${request.share}` : request.host;
 
-  useEffect(() => {
-    if (native) return;
-    // Usuário já conhecido (senha recusada): o foco vai direto para a senha.
-    if (request.username) passwordRef.current?.focus();
-    else userRef.current?.focus();
+  // Usuário já conhecido (senha recusada): o foco vai direto para a senha.
+  // `Esc` e a devolução do foco ficam com o `DialogA11y`.
+  const initialFocus = useMemo(() => {
+    if (native) return null;
+    return request.username ? passwordRef : userRef;
   }, [native, request.username]);
 
   const submit = (e?: FormEvent) => {
@@ -61,14 +63,10 @@ export function ExplorerNetworkLogin({ request, busy, error, onSubmit, onCancel 
         aria-modal="true"
         aria-labelledby="fe-login-title"
         onClick={e => e.stopPropagation()}
-        onKeyDown={e => {
-          if (e.key === "Escape" && !busy) {
-            e.preventDefault();
-            onCancel();
-          }
-        }}
         onSubmit={submit}
+        ref={cardRef}
       >
+        <DialogA11y target={cardRef} onClose={onCancel} busy={busy} initialFocus={initialFocus} />
         <h3 id="fe-login-title" className="fe-login-title">
           <KeyRound size={16} aria-hidden="true" />
           <span>Entrar em {target}</span>

@@ -1,5 +1,6 @@
-import type { RefObject } from "react";
+import { useRef, type RefObject } from "react";
 
+import { DialogA11y } from "../ui/dialogA11y";
 import type { DialogState } from "./types";
 
 type Props = {
@@ -16,6 +17,9 @@ type Props = {
 export function ExplorerDialogs(props: Props) {
   const { dialog, dialogBusy, dialogError, currentPath, modalInputRef, onChangeName, onClose, onSubmit } =
     props;
+  // O card só existe com diálogo aberto, então o teclado é ligado aqui dentro:
+  // fora do `if`, o hook leria uma `ref` nula e o modal abriria sem `Esc`.
+  const cardRef = useRef<HTMLDivElement | null>(null);
 
   return (
     <>
@@ -32,7 +36,14 @@ export function ExplorerDialogs(props: Props) {
             aria-modal="true"
             aria-labelledby="fe-dialog-title"
             onClick={e => e.stopPropagation()}
+            ref={cardRef}
           >
+            <DialogA11y
+              target={cardRef}
+              onClose={onClose}
+              busy={dialogBusy}
+              initialFocus={modalInputRef}
+            />
             {dialog.kind === "createFolder" && (
               <>
                 <h3 id="fe-dialog-title">Criar nova pasta</h3>
@@ -50,8 +61,6 @@ export function ExplorerDialogs(props: Props) {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       void onSubmit();
-                    } else if (e.key === "Escape" && !dialogBusy) {
-                      onClose();
                     }
                   }}
                 />
@@ -97,8 +106,6 @@ export function ExplorerDialogs(props: Props) {
                     if (e.key === "Enter") {
                       e.preventDefault();
                       void onSubmit();
-                    } else if (e.key === "Escape" && !dialogBusy) {
-                      onClose();
                     }
                   }}
                 />
