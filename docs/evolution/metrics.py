@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Coleta métricas estáticas do Pulse e faz append em docs/evolution/metrics.jsonl.
+"""Coleta métricas estáticas do Pulse e grava uma amostra por arquivo.
 
 Uso:
     python3 docs/evolution/metrics.py [--typecheck 12.3] [--lint 4.1] [--vitest 30.2] [--build 22.0]
 
-Os tempos são opcionais: passe o que o gate já mediu. Nunca reescreve linhas antigas.
+Cada execução escreve `docs/evolution/metrics/<at>-<commit>.json` (um objeto por
+arquivo). Não existe mais `metrics.jsonl`: arquivo único apendado por todas as rodadas
+fazia todo PR de evolução nascer em conflito com a main.
 """
 from __future__ import annotations
 
@@ -17,7 +19,7 @@ import sys
 from datetime import datetime, timedelta, timezone
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-OUT = os.path.join(ROOT, "docs", "evolution", "metrics.jsonl")
+OUT_DIR = os.path.join(ROOT, "docs", "evolution", "metrics")
 BRT = timezone(timedelta(hours=-3))
 SKIP_DIRS = {".git", "node_modules", "target", "dist", "build", "bundle", ".vite"}
 CODE_EXT = {".rs": "rust", ".ts": "ts", ".tsx": "tsx", ".css": "css", ".js": "js", ".mjs": "js"}
@@ -124,9 +126,11 @@ def main() -> int:
 
     totals, files = loc_table()
     rust_tests, ts_tests = count_tests()
+    at = datetime.now(BRT).isoformat(timespec="seconds")
+    commit = head_commit()
     record = {
-        "at": datetime.now(BRT).isoformat(timespec="seconds"),
-        "commit": head_commit(),
+        "at": at,
+        "commit": commit,
         "loc": totals,
         "loc_total": sum(totals.values()),
         "maior_arquivo": files[0][1] if files else None,
@@ -138,10 +142,13 @@ def main() -> int:
         "bundle_kb": bundle_kb(),
         "tempos_s": {k: v for k, v in vars(args).items() if v is not None},
     }
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "a", encoding="utf-8") as fh:
+    os.makedirs(OUT_DIR, exist_ok=True)
+    nome = f"{at.replace(':', '-').replace('+', '-')}-{commit}.json"
+    destino = os.path.join(OUT_DIR, nome)
+    with open(destino, "w", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     print(json.dumps(record, ensure_ascii=False, indent=2))
+    print(f"amostra gravada em docs/evolution/metrics/{nome}", file=sys.stderr)
     return 0
 
 

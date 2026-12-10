@@ -13,13 +13,15 @@
  * Regras conferidas aqui:
  * - amostra: JSON válido, campo `at`, nome `<at>-<commit>.json`, sem `at` repetido;
  * - descoberta: nome `<data>-<slug>.md`, primeira linha `- **data · …`, sem repetida;
- * - backlog: sem a seção `## Descobertas` de volta e sem bullet colado.
+ * - backlog: sem a seção `## Descobertas` de volta e sem bullet colado;
+ * - o legado `docs/evolution/metrics.jsonl` **não pode existir**: se reaparecer, a
+ *   próxima rodada voltou a apendar num arquivo compartilhado e o conflito com a
+ *   `main` volta junto.
  *
  * Uso:
- *   node scripts/check-evolution-logs.mjs         # valida (exit 1 = gate vermelho)
- *   node scripts/check-evolution-logs.mjs --fix   # legacy: reordena metrics.jsonl se ele existir
+ *   node scripts/check-evolution-logs.mjs   # valida (exit 1 = gate vermelho)
  */
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { analisarBacklog, analisarDiscoveries, analisarMetrics } from "./lib/evolution-logs.mjs";
 
@@ -28,7 +30,6 @@ const METRICS_DIR = join(RAIZ, "metrics");
 const DISCOVERIES_DIR = join(RAIZ, "discoveries");
 const METRICS_LEGADO = join(RAIZ, "metrics.jsonl");
 const BACKLOG = join(RAIZ, "backlog.md");
-const corrigir = process.argv.includes("--fix");
 
 const problemas = [];
 
@@ -49,29 +50,12 @@ if (!amostras.length) {
   problemas.push(`${METRICS_DIR}: nenhuma amostra (formato novo) — migração aplicada?`);
 }
 
-// ---------- legado: metrics.jsonl ainda no repo (transição)
+// ---------- legado proibido: se reaparecer, a rodada voltou a apendar em arquivo único
 if (existsSync(METRICS_LEGADO)) {
-  const texto = readFileSync(METRICS_LEGADO, "utf8");
-  const linhas = texto.split("\n").filter((l) => l.trim());
-  let registros;
-  try {
-    registros = linhas.map((linha) => ({ at: JSON.parse(linha).at, linha }));
-  } catch {
-    problemas.push(`${METRICS_LEGADO}: tem linha que não é JSON válido`);
-    registros = null;
-  }
-  if (registros) {
-    const ordenado = registros.every((r, i) => i === 0 || registros[i - 1].at <= r.at);
-    if (!ordenado) {
-      if (corrigir) {
-        registros.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-        writeFileSync(METRICS_LEGADO, registros.map((r) => r.linha).join("\n") + "\n");
-        console.log(`${METRICS_LEGADO}: reordenado por at (${registros.length} amostras)`);
-      } else {
-        problemas.push(`${METRICS_LEGADO}: série fora de ordem por at (arquivo legado)`);
-      }
-    }
-  }
+  problemas.push(
+    `${METRICS_LEGADO}: arquivo legado reapareceu — o ciclo grava uma amostra por rodada em ${METRICS_DIR}/ ` +
+      "(veja `docs/evolution/metrics.py`); para migrar o conteúdo, rode `node scripts/migrate-evolution-logs.mjs`",
+  );
 }
 
 // ---------- descobertas
