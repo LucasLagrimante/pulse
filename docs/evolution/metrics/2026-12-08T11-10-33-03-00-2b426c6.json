@@ -1,0 +1,1 @@
+{"at":"2026-12-08T11:10:33-03:00","commit":"2b426c6","loc":{"rust":109568,"ts":8092,"tsx":43871,"css":23977,"js":0},"loc_total":185508,"maior_arquivo":"src/App.test.tsx","maior_arquivo_linhas":3339,"arquivos_2000_mais":6,"testes_rust":798,"arquivos_teste_ts":42,"hex_hardcoded":103,"bundle_kb":1330,"tempos_s":{"typecheck":6,"lint":4,"vitest":9,"build":8}}

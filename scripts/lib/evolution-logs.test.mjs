@@ -1,13 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { analisarBacklog } from "./evolution-logs.mjs";
+import { analisarBacklog, analisarDiscoveries, analisarMetrics } from "./evolution-logs.mjs";
 
 const bullets = (linhas) => analisarBacklog(linhas).descobertas;
 
 describe("analisarBacklog", () => {
   it("aceita bullets em linhas separadas", () => {
     const r = analisarBacklog([
-      "## Descobertas",
-      "",
       "- **2026-12-06 · P2-5 paridade de plataforma** — texto",
       "- **2026-12-05 · P0-5 módulo Rust gigante** — texto",
     ]);
@@ -30,19 +28,69 @@ describe("analisarBacklog", () => {
     expect(r.descobertas.size).toBe(1);
   });
 
-  it("acusa bullet duplicado pelo union", () => {
+  it("acusa bullet duplicado", () => {
     const r = analisarBacklog([
       "- **2026-12-05 · alpha** — texto",
       "- **2026-12-05 · alpha** — texto",
     ]);
-    expect(r.problemas).toEqual([
-      "docs/evolution/backlog.md:2 bullet repetido (já em :1) — merge union duplicou texto?",
-    ]);
+    expect(r.problemas).toEqual(["docs/evolution/backlog.md:2 bullet repetido (já em :1)"]);
   });
 
   it("aceita a linha que o guard antigo pulava quando o bullet abre a linha", () => {
     const r = analisarBacklog(["- **2026-12-06 · beta** — sozinho na linha"]);
     expect(r.problemas).toEqual([]);
     expect(r.descobertas.size).toBe(1);
+  });
+
+  it("recusa a volta da seção `## Descobertas` (agora é arquivo por rodada)", () => {
+    const r = analisarBacklog(["## Descobertas", "", "- **2026-12-06 · alpha** — texto"]);
+    expect(r.problemas.some((p) => p.includes("seção \"## Descobertas\" voltou"))).toBe(true);
+  });
+});
+
+describe("analisarMetrics", () => {
+  const amostra = (at, commit = "abcdef1") => ({ at, commit, loc_total: 1 });
+
+  it("aceita uma amostra por arquivo", () => {
+    const r = analisarMetrics([
+      { nome: "2026-12-09T20-04-56-03-00-abcdef1.json", conteudo: JSON.stringify(amostra("2026-12-09T20:04:56-03:00")) },
+      { nome: "2026-12-09T21-11-29-03-00-abcdef1.json", conteudo: JSON.stringify(amostra("2026-12-09T21:11:29-03:00")) },
+    ]);
+    expect(r.problemas).toEqual([]);
+    expect(r.ultima).toBe("2026-12-09T21:11:29-03:00");
+  });
+
+  it("acusa nome fora do padrão, JSON inválido e at repetido", () => {
+    const r = analisarMetrics([
+      { nome: "foo.json", conteudo: "{}" },
+      { nome: "2026-12-09T20-04-56-03-00-abcdef1.json", conteudo: "nao-json" },
+      { nome: "2026-12-09T21-11-29-03-00-abcdef1.json", conteudo: JSON.stringify(amostra("2026-12-09T21:11:29-03:00")) },
+      { nome: "2026-12-09T21-12-00-03-00-abcdef2.json", conteudo: JSON.stringify(amostra("2026-12-09T21:11:29-03:00")) },
+    ]);
+    expect(r.problemas.some((p) => p.includes("nome fora do padrão"))).toBe(true);
+    expect(r.problemas.some((p) => p.includes("não é JSON válido"))).toBe(true);
+    expect(r.problemas.some((p) => p.includes("amostra duplicada"))).toBe(true);
+  });
+});
+
+describe("analisarDiscoveries", () => {
+  it("aceita descoberta com data no nome e no cabeçalho", () => {
+    const r = analisarDiscoveries([
+      { nome: "2026-12-09-p2-4-secao-unica.md", conteudo: "- **2026-12-09 · P2-4 seção única.** corpo\n" },
+    ]);
+    expect(r.problemas).toEqual([]);
+    expect(r.total).toBe(1);
+  });
+
+  it("acusa data divergente entre nome e cabeçalho", () => {
+    const r = analisarDiscoveries([
+      { nome: "2026-12-08-p2-4-secao-unica.md", conteudo: "- **2026-12-09 · P2-4 seção única.** corpo\n" },
+    ]);
+    expect(r.problemas.some((p) => p.includes("data do nome"))).toBe(true);
+  });
+
+  it("acusa descoberta sem o cabeçalho esperado", () => {
+    const r = analisarDiscoveries([{ nome: "2026-12-09-x.md", conteudo: "# outra coisa\n" }]);
+    expect(r.problemas.some((p) => p.includes("primeira linha deveria ser"))).toBe(true);
   });
 });
