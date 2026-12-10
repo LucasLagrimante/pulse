@@ -15,6 +15,7 @@ import {
   type OverlayPhase,
   type VoiceModelStateName,
 } from "./assistantApi";
+import { DialogA11y } from "../ui/dialogA11y";
 import "./VoiceModelSelector.css";
 
 export type VoiceSelectorVisualState = "ready" | "loading" | "unloaded" | "error" | "none";
@@ -100,6 +101,8 @@ export function VoiceModelSelector({ onOpenAssistant }: VoiceModelSelectorProps)
 
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
+  /** `Esc` fecha e devolve o foco; o `DialogA11y` do popover cuida dos dois. */
+  const closePopover = useCallback(() => setOpen(false), []);
 
   const refreshStatus = useCallback(async () => {
     try {
@@ -194,21 +197,12 @@ export function VoiceModelSelector({ onOpenAssistant }: VoiceModelSelectorProps)
       setOpen(false);
     };
 
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        buttonRef.current?.focus();
-      }
-    };
-
     const onResize = () => updatePopoverPosition();
 
     document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
     window.addEventListener("resize", onResize);
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("resize", onResize);
     };
   }, [open, updatePopoverPosition]);
@@ -356,6 +350,7 @@ export function VoiceModelSelector({ onOpenAssistant }: VoiceModelSelectorProps)
           aria-label="Selecionar modelo de reconhecimento de voz"
           style={popoverStyle ? { left: `${popoverStyle.left}px`, bottom: `${popoverStyle.bottom}px` } : undefined}
         >
+          <DialogA11y target={popoverRef} onClose={closePopover} trapFocus={false} />
           {locked && (
             <div className="voice-model-notice" role="status">
               Troca bloqueada enquanto o microfone está ouvindo.
