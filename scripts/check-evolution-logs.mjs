@@ -1,69 +1,95 @@
 #!/usr/bin/env node
 /**
- * Confere os logs do ciclo de evolução (P0 — higiene de PR).
+ * Gate dos logs do ciclo de evolução.
  *
- * `docs/evolution/metrics.jsonl` e `docs/evolution/backlog.md` são append-only e
- * cada rodada abre um PR: com `merge=union` no `.gitattributes` o Git soma os dois
- * lados em vez de conflitar. O preço é que a ordem passa a ser responsabilidade do
- * repositório — este script é o gate.
+ * Desde a migração para "arquivo por rodada" não existe mais arquivo compartilhado
+ * que cada PR apenda — era isso que fazia todo PR de evolução nascer `CONFLICTING`
+ * (o GitHub não aplica `merge=union` no cálculo de mergeabilidade). Layout:
  *
- * Regras:
- * - toda linha de `metrics.jsonl` é JSON válido e a série é ascendente por `at`;
- * - nenhum bullet de descoberta repetido em `backlog.md` (union mal resolvido
- *   duplica a mesma linha; um conflito de edição real juntaria dois textos);
- * - nenhum bullet colado no fim da linha anterior (union sem newline final cola
- *   os dois lados, inclusive quando a linha colada já começa com `- **`).
+ * - `docs/evolution/metrics/<at>-<commit>.json` — uma amostra por arquivo;
+ * - `docs/evolution/discoveries/<data>-<slug>.md` — uma descoberta por arquivo;
+ * - `docs/evolution/backlog.md` — só a fila (P0/P1/P2).
+ *
+ * Regras conferidas aqui:
+ * - amostra: JSON válido, campo `at`, nome `<at>-<commit>.json`, sem `at` repetido;
+ * - descoberta: nome `<data>-<slug>.md`, primeira linha `- **data · …`, sem repetida;
+ * - backlog: sem a seção `## Descobertas` de volta e sem bullet colado.
  *
  * Uso:
  *   node scripts/check-evolution-logs.mjs         # valida (exit 1 = gate vermelho)
- *   node scripts/check-evolution-logs.mjs --fix   # reordena metrics.jsonl por `at`
+ *   node scripts/check-evolution-logs.mjs --fix   # legacy: reordena metrics.jsonl se ele existir
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { analisarBacklog } from "./lib/evolution-logs.mjs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { analisarBacklog, analisarDiscoveries, analisarMetrics } from "./lib/evolution-logs.mjs";
 
-const METRICS = "docs/evolution/metrics.jsonl";
-const BACKLOG = "docs/evolution/backlog.md";
+const RAIZ = "docs/evolution";
+const METRICS_DIR = join(RAIZ, "metrics");
+const DISCOVERIES_DIR = join(RAIZ, "discoveries");
+const METRICS_LEGADO = join(RAIZ, "metrics.jsonl");
+const BACKLOG = join(RAIZ, "backlog.md");
 const corrigir = process.argv.includes("--fix");
 
 const problemas = [];
 
-const linhas = readFileSync(METRICS, "utf8")
-  .split("\n")
-  .map((l, i) => ({ linha: l, numero: i + 1 }))
-  .filter(({ linha }) => linha.trim());
-
-// Append sem newline final cola a linha nova na última e corrompe o JSONL — foi o
-// que aconteceu antes deste gate existir. Exigir o \n final evita a classe inteira.
-if (!readFileSync(METRICS, "utf8").endsWith("\n")) {
-  problemas.push(`${METRICS}: não termina com newline (append com \`>>\` corrompe a última linha)`);
+function lerPasta(pasta, extensao) {
+  if (!existsSync(pasta)) return [];
+  return readdirSync(pasta)
+    .filter((nome) => nome.endsWith(extensao))
+    .sort()
+    .map((nome) => ({ nome, conteudo: readFileSync(join(pasta, nome), "utf8") }));
 }
 
-const registros = [];
-for (const { linha, numero } of linhas) {
+// ---------- amostras
+const amostras = lerPasta(METRICS_DIR, ".json");
+const metrics = analisarMetrics(amostras);
+problemas.push(...metrics.problemas);
+
+if (!amostras.length) {
+  problemas.push(`${METRICS_DIR}: nenhuma amostra (formato novo) — migração aplicada?`);
+}
+
+// ---------- legado: metrics.jsonl ainda no repo (transição)
+if (existsSync(METRICS_LEGADO)) {
+  const texto = readFileSync(METRICS_LEGADO, "utf8");
+  const linhas = texto.split("\n").filter((l) => l.trim());
+  let registros;
   try {
-    registros.push({ at: JSON.parse(linha).at, linha });
+    registros = linhas.map((linha) => ({ at: JSON.parse(linha).at, linha }));
   } catch {
-    problemas.push(`${METRICS}:${numero} não é JSON válido`);
+    problemas.push(`${METRICS_LEGADO}: tem linha que não é JSON válido`);
+    registros = null;
+  }
+  if (registros) {
+    const ordenado = registros.every((r, i) => i === 0 || registros[i - 1].at <= r.at);
+    if (!ordenado) {
+      if (corrigir) {
+        registros.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
+        writeFileSync(METRICS_LEGADO, registros.map((r) => r.linha).join("\n") + "\n");
+        console.log(`${METRICS_LEGADO}: reordenado por at (${registros.length} amostras)`);
+      } else {
+        problemas.push(`${METRICS_LEGADO}: série fora de ordem por at (arquivo legado)`);
+      }
+    }
   }
 }
 
-const ordenado = registros.every((r, i) => i === 0 || registros[i - 1].at <= r.at);
-if (!ordenado) {
-  if (corrigir) {
-    registros.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0));
-    writeFileSync(METRICS, registros.map((r) => r.linha).join("\n") + "\n");
-    console.log(`${METRICS}: reordenado por at (${registros.length} amostras)`);
-  } else {
-    problemas.push(`${METRICS}: série fora de ordem por at — rode \`npm run verify:logs -- --fix\``);
-  }
+// ---------- descobertas
+const descobertas = lerPasta(DISCOVERIES_DIR, ".md");
+const discoveries = analisarDiscoveries(descobertas);
+problemas.push(...discoveries.problemas);
+
+if (!descobertas.length) {
+  problemas.push(`${DISCOVERIES_DIR}: nenhuma descoberta (formato novo) — migração aplicada?`);
 }
 
-const backlog = readFileSync(BACKLOG, "utf8");
-const { descobertas: vistos, problemas: problemasBacklog } = analisarBacklog(
-  backlog.split("\n"),
-  BACKLOG,
-);
-problemas.push(...problemasBacklog);
+// ---------- fila
+if (!existsSync(BACKLOG)) {
+  problemas.push(`${BACKLOG}: não existe`);
+} else {
+  const { problemas: problemasBacklog } = analisarBacklog(readFileSync(BACKLOG, "utf8").split("\n"), BACKLOG);
+  problemas.push(...problemasBacklog);
+}
 
 if (problemas.length) {
   console.error("logs do ciclo de evolução inconsistentes:\n- " + problemas.join("\n- "));
@@ -71,5 +97,6 @@ if (problemas.length) {
 }
 
 console.log(
-  `logs ok: ${registros.length} amostras (última ${registros.at(-1)?.at ?? "—"}), ${vistos.size} descobertas no backlog`,
+  `logs ok: ${amostras.length} amostras (última ${metrics.ultima ?? "—"}), ` +
+    `${discoveries.total} descobertas, fila em backlog.md`,
 );

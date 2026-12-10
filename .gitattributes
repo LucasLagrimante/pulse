@@ -1,7 +1,9 @@
-# Logs do ciclo de evolução são append-only e cada rodada abre um PR: com merge
-# `union` os dois lados somam linhas em vez de bloquear o PR com conflito (três PRs
-# abertos ao mesmo tempo conflitavam sempre, porque todos apendam no mesmo ponto).
-# A ordem e a integridade ficam a cargo de `npm run verify:logs` (scripts/check-evolution-logs.mjs),
-# que roda no gate e no `verify`.
-docs/evolution/metrics.jsonl merge=union
-docs/evolution/backlog.md merge=union
+# Histórico: `docs/evolution/metrics.jsonl` e a seção `## Descobertas` do
+# `backlog.md` viviam com `merge=union` porque toda rodada do ciclo apendava neles.
+# O GitHub não aplica `merge=union` no cálculo de mergeabilidade, então todo PR de
+# evolução nascia `CONFLICTING` assim que outro mergeava.
+#
+# Desde a migração para arquivo por rodada (metrics/<at>-<commit>.json e
+# discoveries/<data>-<slug>.md) não existe mais arquivo compartilhado sendo apendado,
+# e o `union` saiu: conflito no `backlog.md` agora é edição real da fila e deve
+# aparecer, não ser somado em silêncio.
