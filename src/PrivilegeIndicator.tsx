@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { usePlatformCopy } from "./platform";
+import { DialogA11y } from "./ui/dialogA11y";
 
 export type PrivilegeLimitation = { area: string; feature: string; detail: string };
 
@@ -61,23 +62,21 @@ export function PrivilegeIndicator() {
   const [relaunching, setRelaunching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
   const panelId = useId();
+  const closePanel = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
     if (!open) return;
     const onPointer = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (!rootRef.current?.contains(event.target as Node)) closePanel();
     };
     document.addEventListener("pointerdown", onPointer);
-    document.addEventListener("keydown", onKey);
     return () => {
       document.removeEventListener("pointerdown", onPointer);
-      document.removeEventListener("keydown", onKey);
     };
-  }, [open]);
+  }, [open, closePanel]);
 
   const relaunch = async () => {
     setRelaunching(true);
@@ -110,12 +109,25 @@ export function PrivilegeIndicator() {
         aria-controls={panelId}
         aria-label={`Permissão do Pulse: ${label.toLowerCase()}. Ver detalhes`}
         onClick={() => setOpen(value => !value)}
+        ref={triggerRef}
       >
         <span>PERMISSÃO</span>
         <b className={tone}>{label}</b>
       </button>
       {open && (
-        <section className="privilege-panel" id={panelId} role="dialog" aria-label="Permissão do Pulse">
+        <section
+          className="privilege-panel"
+          id={panelId}
+          role="dialog"
+          aria-label="Permissão do Pulse"
+          ref={panelRef}
+        >
+          <DialogA11y
+            target={panelRef}
+            onClose={closePanel}
+            initialFocus={triggerRef}
+            trapFocus={false}
+          />
           {state.kind === "loading" && <p>Verificando o nível de permissão…</p>}
           {state.kind === "unavailable" && (
             <p>Não foi possível verificar a permissão: {state.reason}</p>

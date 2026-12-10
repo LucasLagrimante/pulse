@@ -109,3 +109,19 @@ export function useDialogA11y(
     return () => document.removeEventListener("keydown", onKeyDown, true);
   }, [ref, onClose, busy, trapFocus]);
 }
+
+/**
+ * Ponte para diálogos cujo container já existe no JSX: monta o hook e não
+ * desenha nada. Tem que ser um componente separado — `useDialogA11y` lê a `ref`
+ * só na montagem, então chamá-lo no corpo de quem renderiza o diálogo
+ * condicionalmente ligaria o teclado a um container ainda nulo (o modal abriria
+ * sem `Esc` e sem foco). Renderize dentro do próprio diálogo: um componente que
+ * devolve `null` não muda o DOM.
+ */
+export function DialogA11y({
+  target,
+  ...options
+}: { target: RefObject<HTMLElement | null> } & DialogA11yOptions): null {
+  useDialogA11y(target, options);
+  return null;
+}
