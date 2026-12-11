@@ -8,6 +8,10 @@
 #   variable SIGNPATH_ORGANIZATION_ID    ID da organização na SignPath
 #   variable SIGNPATH_PROJECT_SLUG       slug do projeto (ex.: pulse)
 #   variable SIGNPATH_SIGNING_POLICY     slug da política (ex.: release-signing)
+#   secret   LP_SYNC_TOKEN               PAT fine-grained com Contents: read/write
+#                                        no repo LucasLagrimante/pulse-lp (publica o
+#                                        site). Sem ele a Release sai, mas a landing
+#                                        fica na versão anterior — o job avisa.
 # Sem SIGNPATH_ORGANIZATION_ID a Release da tag é
 # publicada SEM assinatura e as notas dizem isso; configurar as variables liga a
 # assinatura nas próximas tags sem outra mudança.

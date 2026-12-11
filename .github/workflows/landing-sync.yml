@@ -1,0 +1,102 @@
+# Sincroniza a landing com a Release publicada.
+#
+# O `release.yml` publica a Release (binários + SHA-256), mas quem serve o site
+# é o repositório `pulse-lp` (deploy na Cloudflare). A versão anunciada,
+# `release.json`, o checksum em `index.html`, `index.md` e `llms.txt` vivem lá.
+# Sem este workflow a Release sai e o site continua na versão anterior — foi
+# exatamente o que aconteceu entre 1.11.0 e 1.11.3.
+#
+# Dispara sozinho quando o `release` termina com sucesso e também pode ser
+# rodado à mão (Actions → landing-sync → Run workflow), útil para recuperar
+# versões que ficaram para trás.
+#
+# Requer o secret LP_SYNC_TOKEN: PAT fine-grained com "Contents: read and write"
+# APENAS em LucasLagrimante/pulse-lp. O GITHUB_TOKEN não serve, porque não tem
+# permissão em outro repositório.
+name: landing-sync
+
+on:
+  workflow_run:
+    workflows: ["release"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: landing-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LP_TOKEN: ${{ secrets.LP_SYNC_TOKEN }}
+    steps:
+      - name: Sem LP_SYNC_TOKEN — encerrando com aviso
+        if: env.LP_TOKEN == ''
+        run: |
+          echo "::warning::LP_SYNC_TOKEN não configurado. A landing não foi sincronizada e o site continua na versão anterior."
+          echo "Crie um PAT fine-grained com Contents: read/write em LucasLagrimante/pulse-lp e salve como secret LP_SYNC_TOKEN." >> "$GITHUB_STEP_SUMMARY"
+
+      # No workflow_run o ref do run é a tag; no dispatch é a default branch.
+      - name: Resolver ref de origem
+        id: ref
+        if: env.LP_TOKEN != ''
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            echo "ref=${{ github.event.workflow_run.head_branch }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=${{ github.event.repository.default_branch }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.LP_TOKEN != ''
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+
+      - uses: actions/setup-node@v4
+        if: env.LP_TOKEN != ''
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências
+        if: env.LP_TOKEN != ''
+        run: npm ci
+
+      # `sync-landing.mjs` espelha em `../pulse-lp` a partir da raiz do repo do
+      # app. No runner, isso é `$GITHUB_WORKSPACE/pulse-lp` — o mesmo caminho
+      # criado por este checkout.
+      - name: Checkout do repositório da landing
+        if: env.LP_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: LucasLagrimante/pulse-lp
+          path: pulse-lp
+          token: ${{ env.LP_TOKEN }}
+          fetch-depth: 0
+
+      - name: Sincronizar landing a partir da Release
+        if: env.LP_TOKEN != ''
+        run: npm run lp:sync:release
+
+      - name: Commit e push no repositório da landing
+        if: env.LP_TOKEN != ''
+        run: |
+          cd pulse-lp
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Landing já estava sincronizada."
+            exit 0
+          fi
+          versao="$(node -p "require('../landing/public/release.json').version")"
+          git commit -m "chore(release): sincronizar landing com Pulse v${versao}"
+          git push
+          echo "Landing publicada na versão v${versao}." >> "$GITHUB_STEP_SUMMARY"
