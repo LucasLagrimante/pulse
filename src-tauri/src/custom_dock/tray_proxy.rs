@@ -26,17 +26,10 @@ use std::{
     thread::{self, JoinHandle},
 };
 use windows::{
-    core::{w, GUID, PCWSTR, PWSTR},
+    core::{w, GUID, PCWSTR},
     Win32::{
-        Foundation::{CloseHandle, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        System::{
-            DataExchange::COPYDATASTRUCT,
-            LibraryLoader::GetModuleHandleW,
-            Threading::{
-                OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-                PROCESS_QUERY_LIMITED_INFORMATION,
-            },
-        },
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        System::{DataExchange::COPYDATASTRUCT, LibraryLoader::GetModuleHandleW},
         UI::WindowsAndMessaging::{
             AllowSetForegroundWindow, ChangeWindowMessageFilterEx, CopyIcon, CreateWindowExW,
             DefWindowProcW, DestroyIcon, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowW,
@@ -599,31 +592,8 @@ thread_local! {
     static ASKED_CALLBACKS: RefCell<HashSet<(u32, u32)>> = RefCell::new(HashSet::new());
 }
 
-fn process_image_path_lower(pid: u32) -> Option<String> {
-    if pid == 0 {
-        return None;
-    }
-    unsafe {
-        let proc_h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 512];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(
-            proc_h,
-            PROCESS_NAME_WIN32,
-            PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-        .is_ok();
-        let _ = CloseHandle(proc_h);
-        if !ok || len == 0 {
-            return None;
-        }
-        Some(String::from_utf16_lossy(&buf[..len as usize]).to_ascii_lowercase())
-    }
-}
-
 fn process_exe_lower(pid: u32) -> String {
-    process_image_path_lower(pid).unwrap_or_default()
+    crate::process_identity::image_path_lower(pid).unwrap_or_default()
 }
 
 /// O `msrdc.exe` interno do WSLg registra ícones de Remote Desktop na bandeja
@@ -636,7 +606,7 @@ fn is_wslg_msrdc_path(lower_path: &str) -> bool {
 }
 
 fn is_wslg_msrdc_process(pid: u32) -> bool {
-    process_image_path_lower(pid).is_some_and(|p| is_wslg_msrdc_path(&p))
+    crate::process_identity::image_path_lower(pid).is_some_and(|p| is_wslg_msrdc_path(&p))
 }
 
 fn ask_missing_callbacks() {

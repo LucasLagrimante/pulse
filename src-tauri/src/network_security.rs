@@ -223,17 +223,12 @@ mod platform {
     use std::collections::HashMap;
     use std::net::{Ipv4Addr, Ipv6Addr};
 
-    use windows::core::PWSTR;
-    use windows::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
+    use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
     use windows::Win32::NetworkManagement::IpHelper::{
         GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID,
         MIB_TCPROW_OWNER_PID, MIB_TCPTABLE_OWNER_PID, MIB_TCP_STATE_ESTAB, MIB_TCP_STATE_LISTEN,
         MIB_UDP6ROW_OWNER_PID, MIB_UDP6TABLE_OWNER_PID, MIB_UDPROW_OWNER_PID,
         MIB_UDPTABLE_OWNER_PID, TCP_TABLE_OWNER_PID_ALL, UDP_TABLE_OWNER_PID,
-    };
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     const AF_INET: u32 = 2;
@@ -364,7 +359,7 @@ mod platform {
             }
             let path = resolved
                 .entry(*pid)
-                .or_insert_with(|| image_path(*pid))
+                .or_insert_with(|| crate::process_identity::image_path(*pid))
                 .clone();
             match path {
                 Some(path) => {
@@ -593,30 +588,6 @@ mod platform {
             }
         }
         Ok(())
-    }
-
-    fn image_path(pid: u32) -> Option<String> {
-        if pid == 0 {
-            return None;
-        }
-        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
-        let mut buffer = [0u16; 1024];
-        let mut size = buffer.len() as u32;
-        let result = unsafe {
-            QueryFullProcessImageNameW(
-                handle,
-                PROCESS_NAME_WIN32,
-                PWSTR(buffer.as_mut_ptr()),
-                &mut size,
-            )
-        };
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        if result.is_err() {
-            return None;
-        }
-        Some(String::from_utf16_lossy(&buffer[..size as usize]))
     }
 
     // -- Postura -------------------------------------------------------------
