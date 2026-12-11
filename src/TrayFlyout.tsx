@@ -28,6 +28,7 @@ import { FlyoutAudioSection } from "./FlyoutAudioSection";
 import { DiskHealthBadge } from "./appComponents";
 import {
   FLYOUT_PROCESS_LIMIT,
+  OVERVIEW_FAILURE_THRESHOLD,
   TELEMETRY_POLL_INTERVAL_MS,
   THERMAL_INITIAL_DELAY_MS,
   THERMAL_POLL_INTERVAL_MS,
@@ -78,6 +79,11 @@ export function TrayFlyout({
   // Rede/Wi-Fi pelo NetworkManager só existe na Barra Superior do Linux.
   const isLinuxShell = usePlatform().os === "linux";
   const [overview, setOverview] = useState<SystemOverview>();
+  // Telemetria local pode falhar em silêncio (backend travado/panic): sem estado
+  // visível o flyout fica em "CONECTANDO" para sempre. Conta falhas consecutivas
+  // e guarda o horário da última leitura boa para marcar os valores como antigos.
+  const [overviewFailures, setOverviewFailures] = useState(0);
+  const [overviewUpdatedAt, setOverviewUpdatedAt] = useState<number>();
   const overviewProcesses = useProcessIcons(overview?.topProcesses ?? []);
   const [processToClose, setProcessToClose] = useState<TopProcess | null>(null);
   const [terminatingId, setTerminatingId] = useState<number | null>(null);
@@ -360,6 +366,8 @@ export function TrayFlyout({
           ...result,
           topProcesses: result.topProcesses.length > 0 ? result.topProcesses : (previous?.topProcesses ?? []),
         }));
+        setOverviewFailures(0);
+        setOverviewUpdatedAt(Date.now());
         const cpu =
           typeof result.cpuPercent === "number" && !Number.isNaN(result.cpuPercent)
             ? Math.max(0, Math.min(100, result.cpuPercent))
@@ -383,7 +391,10 @@ export function TrayFlyout({
         }
       }
     } catch {
-      // Continua silencioso no flyout
+      // Falha do overview não apaga os valores anteriores nem a tela: o poll
+      // continua e, após OVERVIEW_FAILURE_THRESHOLD ciclos, o painel declara a
+      // telemetria indisponível com horário da última leitura boa e retry.
+      setOverviewFailures(failures => failures + 1);
     }
   };
 
@@ -394,6 +405,13 @@ export function TrayFlyout({
     const timer = window.setInterval(() => void loadData(), TELEMETRY_POLL_INTERVAL_MS);
     return () => window.clearInterval(timer);
   }, [isForeground]);
+
+  // Retry manual limpa o contador: se falhar de novo, volta a "conectando" e
+  // só declara indisponível depois de outro ciclo completo de 3 falhas.
+  const retryOverview = () => {
+    setOverviewFailures(0);
+    void loadData();
+  };
 
   // Temperaturas em streaming adiado: a primeira leitura só parte 1,2 s após
   // abrir (caminho crítico limpo: overview + áudio), depois a cada 15 s.
@@ -584,6 +602,10 @@ export function TrayFlyout({
   // Durante o loading o card de GPU entra como skeleton: o layout nasce em 2×2
   // e só colapsa o Disco para a linha inteira se a coleta confirmar que não há GPU.
   const flyoutLoading = overview == null;
+  const telemetryOffline = overviewFailures >= OVERVIEW_FAILURE_THRESHOLD;
+  const overviewLastReadLabel = overviewUpdatedAt
+    ? new Date(overviewUpdatedAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+    : "";
   const showFlyoutGpuCard = flyoutLoading || flyoutGpuSensor !== undefined || flyoutGpuUsage !== undefined;
   const flyoutNetTotals = useMemo(() => {
     const adapters = Array.isArray(flyoutDevices?.adapters?.value) ? flyoutDevices.adapters.value : [];
@@ -822,16 +844,16 @@ export function TrayFlyout({
             <span
               className="flyout-brand-mark"
               role={!overview || isQuotaRefreshing ? "status" : undefined}
-              aria-label={!overview ? "Conectando à telemetria local" : isQuotaRefreshing ? "Atualizando cotas de IA" : undefined}
-              title={!overview ? "Conectando à telemetria local…" : isQuotaRefreshing ? "Atualizando cotas de IA…" : undefined}
+              aria-label={telemetryOffline ? "Telemetria local indisponível" : !overview ? "Conectando à telemetria local" : isQuotaRefreshing ? "Atualizando cotas de IA" : undefined}
+              title={telemetryOffline ? "Telemetria local indisponível" : !overview ? "Conectando à telemetria local…" : isQuotaRefreshing ? "Atualizando cotas de IA…" : undefined}
             >
-              <PulseMark animated={!overview || isQuotaRefreshing} />
+              <PulseMark animated={(!overview && !telemetryOffline) || isQuotaRefreshing} />
             </span>
             <div>
               <h2>Pulse</h2>
               <div className="flyout-brand-sub">
                 <p>{flyoutSubtitle}</p>
-                {!overview && flyoutMode === "full" && <span className="flyout-loading-tag">CONECTANDO</span>}
+                {!overview && !telemetryOffline && flyoutMode === "full" && <span className="flyout-loading-tag">CONECTANDO</span>}
               </div>
             </div>
             {showQuotasSection && typeof openrouterCredits === "number" && Number.isFinite(openrouterCredits) && (
@@ -863,6 +885,18 @@ export function TrayFlyout({
             </button>
           </div>
         </header>
+
+        {telemetryOffline && flyoutMode === "full" && (
+          <div className="flyout-telemetry-offline" role="status">
+            <span className="flyout-telemetry-offline-text">
+              Telemetria local indisponível
+              {overviewLastReadLabel ? ` · última leitura às ${overviewLastReadLabel}` : ""}
+            </span>
+            <button type="button" className="flyout-telemetry-retry" onClick={retryOverview}>
+              Tentar novamente
+            </button>
+          </div>
+        )}
 
         {flyoutMode === "clock" && (
           <Suspense fallback={<PulseLoading />}>

@@ -318,6 +318,45 @@
   to { opacity: 1; transform: scale(1); }
 }
 
+/* Telemetria local indisponível: faixa explícita com horário da última leitura
+   boa e retry. Fica na mesma linha para não empurrar os cards de métrica. */
+.flyout-telemetry-offline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid color-mix(in srgb, var(--neu-danger) 45%, var(--neu-line-strong));
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--neu-danger) 14%, var(--neu-surface));
+  flex-shrink: 0;
+}
+
+.flyout-telemetry-offline-text {
+  color: var(--neu-text-secondary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .56rem;
+  line-height: 1.35;
+}
+
+.flyout-telemetry-retry {
+  flex-shrink: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--neu-line-strong);
+  border-radius: 4px;
+  background: var(--neu-surface-raised);
+  color: var(--neu-text-primary);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: .52rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.flyout-telemetry-retry:hover {
+  border-color: var(--neu-danger);
+  color: var(--neu-text-title);
+}
+
 .flyout-skeleton-value {
   display: inline-block;
   width: 44px;
