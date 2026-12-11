@@ -16,28 +16,89 @@ name: release
 on:
   push:
     tags: ["v*"]
+  # Release automática (pedido de 2026-12-11): o merge na main publica quando o
+  # padrão dos commits desde a última tag pede versão (feat/fix/perf/refactor);
+  # docs/teste/chore/CI não geram release. O gatilho é a CONCLUSÃO do ci.yml —
+  # `needs` não cruza workflows, então CI verde no mesmo SHA é a guarda.
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: write
   actions: read
 
+# Grupo único: tag manual e merge na main não podem publicar ao mesmo tempo.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-pulse
   cancel-in-progress: false
 
 jobs:
+  # Só decide (barato, Ubuntu): o build Windows de ~20 min só começa quando há
+  # versão a publicar.
+  decidir:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.plan.outputs.release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Decidir se o merge merece release
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          case "$EVENT" in
+            workflow_run) node scripts/release.mjs plan --event main ;;
+            workflow_dispatch) node scripts/release.mjs plan --event dispatch ;;
+            *) node scripts/release.mjs plan --event tag --tag "$REF_NAME" ;;
+          esac
+
   build-sign-publish:
+    needs: decidir
+    if: needs.decidir.outputs.release == 'true'
     runs-on: windows-latest
+    outputs:
+      release_tag: ${{ steps.meta.outputs.tag }}
     env:
       SIGNING_ENABLED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
+
+      - name: Preparar versão e notas (merge na main)
+        id: plan
+        if: github.event_name == 'workflow_run'
+        shell: pwsh
+        env:
+          NOTES: ${{ runner.temp }}\release-notes.md
+        run: |
+          # `plan` já grava release/version/tag/notes em GITHUB_OUTPUT (JSON em
+          # minúsculas); aqui só validamos a decisão antes de pagar o build.
+          $json = node scripts/release.mjs plan --apply --event main --notes "$env:NOTES"
+          if ($LASTEXITCODE -ne 0) { throw "decisão de versão falhou" }
+          $plan = $json | ConvertFrom-Json
+          if (-not $plan.release) { throw "sem release agora: $($plan.reasons)" }
 
       - uses: dtolnay/rust-toolchain@stable
 
@@ -56,7 +117,12 @@ jobs:
           if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$version") {
             throw "Tag ${{ github.ref_name }} não corresponde à versão v$version do tauri.conf.json"
           }
+          # Tag de referência: a do merge automático (criada abaixo) ou a manual.
+          # Fica vazia em workflow_dispatch, que só compila e não publica.
+          $tag = "${{ steps.plan.outputs.tag }}"
+          if (-not $tag -and "${{ github.ref_type }}" -eq "tag") { $tag = "${{ github.ref_name }}" }
           "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
           "asset=Pulse_${version}_x64-setup.exe" >> $env:GITHUB_OUTPUT
 
       - name: Testes e typecheck
@@ -124,17 +190,39 @@ jobs:
           "label=$label" >> $env:GITHUB_OUTPUT
           "SHA-256: ``$sha``" >> $env:GITHUB_STEP_SUMMARY
 
+      # Versão só entra na main depois do instalador pronto: tag sem Release
+      # (build vermelho) deixaria o intervalo nunca publicado.
+      - name: Commitar versão e criar a tag (merge na main)
+        if: steps.plan.outputs.release == 'true'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
+          NOTES: ${{ steps.plan.outputs.notes }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json landing/package.json src-tauri/Cargo.toml src-tauri/Cargo.lock src-tauri/tauri.conf.json
+          git commit -m "chore(release): versao $($env:TAG.TrimStart('v'))"
+          if ($LASTEXITCODE -ne 0) { throw "commit da versão falhou (a árvore já estava bumpada?)" }
+          git push origin "HEAD:main"
+          if ($LASTEXITCODE -ne 0) { throw "push da versão para a main falhou (main andou durante o build?)" }
+          git tag -a --cleanup=verbatim $env:TAG -F $env:NOTES
+          git push origin $env:TAG
+          if ($LASTEXITCODE -ne 0) { throw "push da tag $($env:TAG) falhou" }
+
       - name: Publicar na GitHub Release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || steps.plan.outputs.release == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $tag = "${{ github.ref_name }}"
+          $tag = "${{ steps.meta.outputs.tag }}"
           $file = "${{ steps.final.outputs.path }}"
           # As notas vêm da mensagem da tag anotada, gerada por
-          # `node scripts/release.mjs bump`. O checkout raso pode trazer a tag
-          # como leve, então buscamos o objeto da tag explicitamente.
+          # `node scripts/release.mjs bump` (manual) ou `plan --apply` (merge).
+          # O checkout raso pode trazer a tag como leve, então buscamos o objeto
+          # da tag explicitamente.
           git fetch --force --depth=1 origin "+refs/tags/${tag}:refs/tags/${tag}" 2>$null
           $changes = (git tag -l --format='%(contents)' $tag | Out-String).Trim()
           $installer = @(
@@ -165,6 +253,10 @@ jobs:
       APPIMAGE_EXTRACT_AND_RUN: 1
     steps:
       - uses: actions/checkout@v4
+        with:
+          # No merge automático o build Windows é quem commita a versão e cria a
+          # tag; compilar o SHA antigo geraria .deb/.AppImage com a versão velha.
+          ref: ${{ needs.build-sign-publish.outputs.release_tag || github.ref }}
 
       - name: Dependências de sistema do Tauri
         run: |
@@ -219,10 +311,10 @@ jobs:
           if-no-files-found: error
 
       - name: Anexar à GitHub Release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || needs.build-sign-publish.outputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" out/* --clobber
+        run: gh release upload "${{ needs.build-sign-publish.outputs.release_tag || github.ref_name }}" out/* --clobber
 
   # DESATIVADO (`if: false`): macOS aguarda desenvolvimento (sem hardware para
   # validar). Para reativar, remova a linha `if: false` abaixo.
@@ -236,6 +328,8 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build-sign-publish.outputs.release_tag || github.ref }}
 
       - uses: actions/setup-node@v4
         with:
@@ -268,7 +362,7 @@ jobs:
           if-no-files-found: error
 
       - name: Anexar à GitHub Release
-        if: github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || needs.build-sign-publish.outputs.release_tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ github.ref_name }}" out/* --clobber
+        run: gh release upload "${{ needs.build-sign-publish.outputs.release_tag || github.ref_name }}" out/* --clobber
