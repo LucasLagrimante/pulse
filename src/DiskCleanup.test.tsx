@@ -118,4 +118,42 @@ describe("DiskCleanup grouped layout", () => {
     expect(within(guided).getAllByRole("button", { name: "COPIAR COMANDOS" })).toHaveLength(2);
     expect(invoke).not.toHaveBeenCalledWith(expect.stringMatching(/compact|dism/i), expect.anything());
   });
+
+  it("reports a failed analysis as unavailable instead of a fake 0 B", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_privilege_status") {
+        return Promise.resolve({ elevated: false, limitations: [] }) as never;
+      }
+      if (command === "analyze_disk_cleanup") {
+        return Promise.reject("A análise da limpeza falhou: panic na varredura") as never;
+      }
+      return Promise.resolve() as never;
+    });
+
+    render(<DiskCleanup />);
+
+    expect(await screen.findByText(/A análise da limpeza falhou/)).toBeInTheDocument();
+    const hero = screen.getByText("RECUPERÁVEL").closest(".cleanup-hero-stat") as HTMLElement;
+    expect(hero).toHaveTextContent("Indisponível");
+    expect(hero).not.toHaveTextContent("0 B");
+    expect(screen.queryByText(/^Analisado em/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the guided section visible with a warning when insights fail", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_cleanup_insights") {
+        return Promise.reject("A recuperação guiada falhou: panic no DISM") as never;
+      }
+      if (command === "analyze_disk_cleanup") {
+        return Promise.resolve({ scannedAtUnixMs: Date.now(), categories: [] }) as never;
+      }
+      return Promise.resolve() as never;
+    });
+
+    render(<DiskCleanup />);
+
+    const guided = await screen.findByRole("region", { name: "Recuperação guiada" });
+    expect(within(guided).getByRole("alert")).toHaveTextContent("Recuperação guiada indisponível");
+    expect(within(guided).getByRole("alert")).toHaveTextContent("panic no DISM");
+  });
 });

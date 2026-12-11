@@ -143,7 +143,7 @@ export function DiskCleanup() {
     getDiskCleanupState,
     getDiskCleanupState,
   );
-  const { analysis, insights, loading, cleaning, error, lastResult: result } = store;
+  const { analysis, insights, insightsError, loading, cleaning, error, lastResult: result } = store;
 
   const [selected, setSelected] = useState<Set<string>>(() =>
     analysis ? recommendedIds(analysis.categories) : new Set(),
@@ -317,15 +317,21 @@ export function DiskCleanup() {
           </section>
         ))}
 
-        {insights.length > 0 && (
+        {(insights.length > 0 || insightsError) && (
           <section className="cleanup-group" aria-label="Recuperação guiada">
             <header className="cleanup-group-head">
               <span className="disk-toolbar-label">RECUPERAÇÃO GUIADA · VOCÊ EXECUTA</span>
               <small>Exigem administrador ou fechar programas; o Pulse só detecta e explica</small>
             </header>
-            <div className="cleanup-group-grid">
-              {insights.map(insight => <GuidedInsightCard insight={insight} key={insight.id} />)}
-            </div>
+            {insightsError ? (
+              <div className="cleanup-message error" role="alert">
+                Recuperação guiada indisponível: {insightsError}
+              </div>
+            ) : (
+              <div className="cleanup-group-grid">
+                {insights.map(insight => <GuidedInsightCard insight={insight} key={insight.id} />)}
+              </div>
+            )}
           </section>
         )}
       </div>
