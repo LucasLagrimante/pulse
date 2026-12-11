@@ -4,6 +4,9 @@
 // e checáveis, sem commitar nem dar push (isso é da skill `commit`).
 //
 //   node scripts/release.mjs check [--from <tag>]     pré-condições + tipo DECIDIDO (com razões) + prévia das notas
+//   node scripts/release.mjs plan [--event main|tag|dispatch] [--apply] [--tag ref] [--notes arquivo]
+//        decisão de release do CI (release.yml): responde em JSON se o intervalo
+//        merece release e qual versão; --apply grava a versão e as notas.
 //   node scripts/release.mjs bump [tipo] [--confirmado] [--from <tag>]
 //        sem tipo: usa o tipo decidido pelo classificador (padrão).
 //        tipo diferente do decidido, ou major: exige --confirmado do usuário.
@@ -12,7 +15,7 @@
 //   node scripts/release.mjs verify [versão]             confere Release, asset, landing e release.json no ar
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +24,7 @@ import {
   VERSION_FILES,
   bumpAll,
   bumpVersion,
+  decideRelease,
   parseVersion,
   readVersions,
   renderReleaseNotes,
@@ -149,7 +153,81 @@ function writeNotes(version, commits) {
 
 const [command, arg] = process.argv.slice(2);
 
+/**
+ * Resultado do `plan` em JSON (uma linha, para o workflow ler com
+ * `ConvertFrom-Json`) e nos outputs do GitHub Actions quando há `GITHUB_OUTPUT`.
+ */
+function emitPlan(payload) {
+  const pairs = Object.entries(payload)
+    .filter(([, value]) => typeof value !== "object")
+    .map(([key, value]) => `${key}=${String(value).replace(/\s*\n\s*/g, " ")}`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `${pairs.join("\n")}\n`);
+  console.log(JSON.stringify(payload));
+}
+
 switch (command) {
+  // Decisão de release para o workflow: não commita nem cria tag (isso é do
+  // release.yml, num único workspace). `--apply` grava a versão nos 6 arquivos
+  // e as notas; sem ele, só responde se o intervalo merece release.
+  case "plan": {
+    const event = argValue("--event") ?? "main";
+    const apply = process.argv.includes("--apply");
+
+    if (event === "dispatch") {
+      emitPlan({ event, release: true, type: "manual", version: currentVersion(), tag: "", reason: "workflow_dispatch só compila, não publica" });
+      break;
+    }
+    if (event === "tag") {
+      const version = currentVersion();
+      emitPlan({ event, release: true, type: "manual", version, tag: argValue("--tag") ?? `v${version}`, reason: "tag manual publica exatamente como antes" });
+      break;
+    }
+    if (event !== "main") fail(`evento inválido para plan: ${event} (use main | tag | dispatch)`);
+
+    git("fetch", "--quiet", "--tags", "origin", "main");
+    const head = git("rev-parse", "HEAD");
+    const tip = git("rev-parse", "origin/main");
+    if (head !== tip) {
+      emitPlan({
+        event,
+        release: false,
+        type: "",
+        version: "",
+        tag: "",
+        reasons: `HEAD ${head.slice(0, 7)} não é o topo da main (${tip.slice(0, 7)}); a rodada mais nova decide`,
+      });
+      break;
+    }
+
+    const baseTag = lastTag();
+    const baseVersion = baseTag ? versionOfTag(baseTag) : currentVersion();
+    const commits = commitsSince(baseTag);
+    const decision = decideRelease(commits, addedFilesSince(baseTag));
+    const reasons = decision.reasons.join("; ");
+    if (!decision.release) {
+      emitPlan({ event, release: false, type: "", version: "", tag: "", base: baseTag ?? "", commits: commits.length, reasons });
+      break;
+    }
+
+    const version = bumpVersion(baseVersion, decision.type);
+    const tag = `v${version}`;
+    if (git("tag", "--list", tag)) {
+      emitPlan({ event, release: false, type: decision.type, version, tag, base: baseTag ?? "", commits: commits.length, reasons: `${tag} já existe` });
+      break;
+    }
+
+    let notes = argValue("--notes") ?? "";
+    if (apply) {
+      const fileVersion = currentVersion();
+      const bumped = bumpAll(readContents(), fileVersion, version);
+      for (const [file, text] of Object.entries(bumped)) writeFileSync(join(root, file), text);
+      if (notes) writeFileSync(notes, renderReleaseNotes(version, commits));
+      else notes = writeNotes(version, commits);
+    }
+    emitPlan({ event, release: true, type: decision.type, version, tag, base: baseTag ?? "", commits: commits.length, notes, reasons });
+    break;
+  }
+
   case "check": {
     if (arg && RELEASE_TYPES.includes(arg)) console.log("(check ignora o tipo: a decisão vem do classificador)");
     const problems = preconditions({ requireClean: false });
