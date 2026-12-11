@@ -226,13 +226,18 @@ pub fn choose_display_name(stem: &str, official: Option<&str>, friendly: Option<
 #[cfg(windows)]
 use win32 as native;
 
-/// Caminho do executável do processo, com acesso limitado.
-///
-/// Expõe `native::image_path` para os módulos que só precisam do caminho
-/// (launcher, áudio, detecção de reunião): um buffer e um critério de
-/// pseudo-processo (sem pasta → `None`) em vez de cada chamador repetir a FFI.
+/// Caminho do executável do processo: `QueryFullProcessImageNameW` no Windows,
+/// `/proc/<pid>/exe` no Linux. É o **único** ponto de acesso — nenhum outro
+/// módulo declara wrapper próprio de `OpenProcess` + `QueryFullProcessImageNameW`
+/// (launcher, áudio e detecção de reunião consomem este wrapper).
 pub fn image_path(pid: u32) -> Option<String> {
     native::image_path(pid)
+}
+
+/// `image_path` em caixa baixa, para comparação de caminho sem diferenciar
+/// caixa (bandeja e dock).
+pub fn image_path_lower(pid: u32) -> Option<String> {
+    image_path(pid).map(|path| path.to_ascii_lowercase())
 }
 
 #[cfg(target_os = "linux")]
@@ -262,6 +267,25 @@ mod win32 {
     /// Bloco binário do recurso de versão + pares idioma/codepage declarados.
     type VersionBlock = (Vec<u8>, Vec<(u16, u16)>);
 
+    /// Capacidade do buffer de `QueryFullProcessImageNameW`. Um caminho longo do
+    /// Windows chega a 32.767 caracteres; o buffer antigo de 512 do proxy da
+    /// bandeja devolvia `ERROR_INSUFFICIENT_BUFFER` para instalações profundas.
+    const IMAGE_PATH_CAPACITY: usize = 32_768;
+
+    /// Interpreta o buffer preenchido por `QueryFullProcessImageNameW`: o
+    /// caminho completo, sem espaço nas pontas. Pseudo-processos (ex.: Memory
+    /// Compression) devolvem só o nome, sem pasta, e viram `None`.
+    fn path_from_buffer(buffer: &[u16], size: u32) -> Option<String> {
+        let end = (size as usize).min(buffer.len());
+        let path = String::from_utf16_lossy(&buffer[..end]);
+        let path = path.trim();
+        if path.is_empty() || !path.contains('\\') {
+            None
+        } else {
+            Some(path.to_owned())
+        }
+    }
+
     /// Caminho do executável com acesso limitado; `None` para PID 0,
     /// processo encerrado, acesso negado ou pseudo-processo sem imagem.
     pub fn image_path(pid: u32) -> Option<String> {
@@ -269,7 +293,7 @@ mod win32 {
             return None;
         }
         let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
-        let mut buffer = [0u16; 1024];
+        let mut buffer = vec![0u16; IMAGE_PATH_CAPACITY];
         let mut size = buffer.len() as u32;
         let result = unsafe {
             QueryFullProcessImageNameW(
@@ -283,14 +307,7 @@ mod win32 {
             let _ = CloseHandle(handle);
         }
         result.ok()?;
-        let path = String::from_utf16_lossy(&buffer[..size as usize]);
-        let path = path.trim();
-        // Pseudo-processos (ex.: Memory Compression) devolvem só o nome, sem pasta.
-        if path.is_empty() || !path.contains('\\') {
-            None
-        } else {
-            Some(path.to_owned())
-        }
+        path_from_buffer(&buffer, size)
     }
 
     /// Bloco de recurso de versão e os pares idioma/codepage declarados.
@@ -385,6 +402,46 @@ mod win32 {
             read_version_field(&block, &translations, "FileDescription"),
             read_version_field(&block, &translations, "CompanyName"),
         )
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// Trava do aceite do item: caminho maior que o antigo buffer de 512 do
+        /// proxy da bandeja tem que caber inteiro.
+        #[test]
+        fn buffer_cabe_um_caminho_longo_do_windows() {
+            let buffer = vec![0u16; IMAGE_PATH_CAPACITY];
+            assert!(buffer.len() > 1024);
+        }
+
+        #[test]
+        fn buffer_devolve_o_caminho_inteiro() {
+            let longo = format!("C:\\{}\\app.exe", "a".repeat(600));
+            let utf16: Vec<u16> = longo.encode_utf16().collect();
+            assert_eq!(
+                path_from_buffer(&utf16, utf16.len() as u32).as_deref(),
+                Some(longo.as_str())
+            );
+        }
+
+        #[test]
+        fn buffer_rejeita_vazio_e_nome_sem_pasta() {
+            assert_eq!(path_from_buffer(&[], 0), None);
+            let solto: Vec<u16> = "System".encode_utf16().collect();
+            assert_eq!(path_from_buffer(&solto, solto.len() as u32), None);
+        }
+
+        /// `size` maior que o buffer não pode estourar o índice.
+        #[test]
+        fn buffer_tolera_tamanho_maior_que_a_capacidade() {
+            let curto: Vec<u16> = "C:\\Windows\\notepad.exe".encode_utf16().collect();
+            assert_eq!(
+                path_from_buffer(&curto, 9_999).as_deref(),
+                Some("C:\\Windows\\notepad.exe")
+            );
+        }
     }
 }
 

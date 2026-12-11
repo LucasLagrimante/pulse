@@ -306,7 +306,7 @@ pub(super) fn friendly_name_from_aumid(aumid: &str) -> Option<String> {
 }
 
 pub(crate) fn resolve_host_exe_path(pid: u32) -> Option<String> {
-    let path = process_image_path(pid)?;
+    let path = crate::process_identity::image_path(pid)?;
     let is_webview2 = Path::new(&path)
         .file_name()
         .and_then(|n| n.to_str())
@@ -320,7 +320,7 @@ pub(crate) fn resolve_host_exe_path(pid: u32) -> Option<String> {
         let Some(&parent) = parents.get(&cur) else {
             break;
         };
-        if let Some(parent_path) = process_image_path(parent) {
+        if let Some(parent_path) = crate::process_identity::image_path(parent) {
             let still_wv2 = Path::new(&parent_path)
                 .file_name()
                 .and_then(|n| n.to_str())
@@ -332,32 +332,6 @@ pub(crate) fn resolve_host_exe_path(pid: u32) -> Option<String> {
         cur = parent;
     }
     Some(path)
-}
-
-pub(super) fn process_image_path(pid: u32) -> Option<String> {
-    if pid == 0 {
-        return None;
-    }
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = vec![0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-        .is_ok();
-        let _ = windows::Win32::Foundation::CloseHandle(handle);
-        if !ok || len == 0 {
-            return None;
-        }
-        let s = OsString::from_wide(&buf[..len as usize])
-            .to_string_lossy()
-            .into_owned();
-        (!s.is_empty()).then_some(s)
-    }
 }
 
 pub(super) fn snapshot_parent_pids() -> std::collections::HashMap<u32, u32> {
