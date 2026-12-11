@@ -347,6 +347,6 @@ switch (command) {
   }
 
   default:
-    console.error("uso: node scripts/release.mjs <check [--from <tag>] | bump [tipo] [--confirmado] [--from <tag>] | notes | verify [versão]>");
+    console.error("uso: node scripts/release.mjs <check [--from <tag>] | plan [--apply] [--event tag|main|dispatch] [--tag <t>] [--notes <arq>] | bump [tipo] [--confirmado] [--from <tag>] | notes | verify [versão]>");
     process.exit(2);
 }

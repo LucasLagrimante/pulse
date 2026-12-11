@@ -39,7 +39,17 @@ jobs:
   # Só decide (barato, Ubuntu): o build Windows de ~20 min só começa quando há
   # versão a publicar.
   decidir:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # Guarda de segurança (QA #74): `workflow_run` dispara também na conclusão do
+    # `ci` de um pull_request, e o filtro `branches: [main]` casa pelo NOME da
+    # branch da run — um fork pode chamar a branch de `main`. Fazer checkout de
+    # `head_sha` nesse caso executa código de terceiro com `contents: write` e
+    # secrets ("pwn request"). Só segue quando a run veio de push no próprio
+    # repositório; qualquer outra origem é descartada antes de rodar código.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     outputs:
       release: ${{ steps.plan.outputs.release }}
@@ -69,7 +79,15 @@ jobs:
 
   build-sign-publish:
     needs: decidir
-    if: needs.decidir.outputs.release == 'true'
+    # Mesma guarda de `decidir` (QA #74): este job também faz checkout de
+    # `head_sha` e lê os secrets de assinatura. `needs` vazio já pularia o job,
+    # mas a condição explícita deixa a exigência auditável sem depender do job
+    # anterior ter rodado.
+    if: >-
+      needs.decidir.outputs.release == 'true' &&
+      (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: windows-latest
     outputs:
       release_tag: ${{ steps.meta.outputs.tag }}

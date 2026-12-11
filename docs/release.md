@@ -24,6 +24,11 @@ Commit fora do padrão convencional conta como mudança (conservador); merge de 
 1. O `ci.yml` do push na `main` termina. O `release.yml` é disparado por **`workflow_run`
    (completed)** — `needs` não cruza workflows, então "CI verde no mesmo SHA" só é exigível assim.
    CI vermelho ou `cancelled` = nenhuma release.
+   O gatilho **não** exige `push`: `workflow_run` também conclui para o `ci` de um pull_request, e o
+   filtro `branches` casa pelo nome da branch (um fork pode chamar a branch de `main`). Por isso
+   `decidir` (e `build-sign-publish`, que faz o mesmo checkout) exigem
+   `workflow_run.event == 'push'` **e** `head_repository.full_name == github.repository` antes de
+   qualquer passo — sem isso o job rodaria código de terceiro com `contents: write` e secrets.
 2. Job `decidir` (Ubuntu, ~1 min): roda `node scripts/release.mjs plan --event main` e publica
    `release`, `version` e `tag` como outputs. Sem release, o build Windows nem começa.
 3. Job `build-sign-publish` (Windows): `plan --apply` grava a versão nos 6 arquivos e as notas;
@@ -69,6 +74,6 @@ próximos.
   novo (o intervalo continua aberto desde a última tag).
 - **Falha entre a tag e a Release** (raro, só depois do build): apague a tag
   (`git push origin :refs/tags/vX.Y.Z`), refaça no commit novo com as mesmas notas. A versão não muda.
-- **`main` andou durante o build**: o run mais antigo falha no passo de preparação com a razão; o
-  run do merge mais novo é quem publica.
+- **`main` andou durante o build**: o run mais antigo falha no `git push origin HEAD:main` do fim do
+  job (a decisão já passou; ~20 min depois); o run do merge mais novo é quem publica.
 - **Release publicada com asset**: nunca reaproveite a versão nem mova a tag — lance um patch.
