@@ -228,7 +228,8 @@ use win32 as native;
 
 /// Caminho do executável do processo: `QueryFullProcessImageNameW` no Windows,
 /// `/proc/<pid>/exe` no Linux. É o **único** ponto de acesso — nenhum outro
-/// módulo declara wrapper próprio de `OpenProcess` + `QueryFullProcessImageNameW`.
+/// módulo declara wrapper próprio de `OpenProcess` + `QueryFullProcessImageNameW`
+/// (launcher, áudio e detecção de reunião consomem este wrapper).
 pub fn image_path(pid: u32) -> Option<String> {
     native::image_path(pid)
 }
@@ -509,6 +510,13 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O wrapper público não consulta PID inválido — guarda que vale nas duas
+    /// plataformas (Windows abre o processo; Linux lê `/proc/0`).
+    #[test]
+    fn image_path_do_pid_zero_e_none() {
+        assert!(image_path(0).is_none());
+    }
 
     fn process(name: &str) -> TopProcess {
         TopProcess {

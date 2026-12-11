@@ -309,9 +309,8 @@ mod platform {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::System::Shutdown::LockWorkStation;
     use windows::Win32::System::Threading::{
-        CreateEventW, GetCurrentThread, GetCurrentThreadId, OpenEventW, OpenProcess,
-        QueryFullProcessImageNameW, SetEvent, SetThreadPriority, WaitForMultipleObjects,
-        WaitForSingleObject, INFINITE, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+        CreateEventW, GetCurrentThread, GetCurrentThreadId, OpenEventW, OpenProcess, SetEvent,
+        SetThreadPriority, WaitForMultipleObjects, WaitForSingleObject, INFINITE,
         PROCESS_SYNCHRONIZE, SYNCHRONIZATION_SYNCHRONIZE, THREAD_PRIORITY_TIME_CRITICAL,
     };
     use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -461,8 +460,7 @@ mod platform {
             GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY,
         };
         use windows::Win32::System::Threading::{
-            OpenProcess, OpenProcessToken, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-            PROCESS_QUERY_LIMITED_INFORMATION,
+            OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
         };
         use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
         use windows::Win32::UI::WindowsAndMessaging::{
@@ -539,7 +537,7 @@ mod platform {
             let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
                 return;
             };
-            if is_start_menu_host(process) {
+            if is_start_menu_host(pid) {
                 let _ = CloseHandle(process);
                 // Diagnóstico: registra toda vez que o Iniciar ganha o foco,
                 // para cruzar com os WIN_TAP do mesmo log.
@@ -558,20 +556,10 @@ mod platform {
             LAST_ELEVATED.with(|last| last.set(elevated));
         }
 
-        unsafe fn is_start_menu_host(process: HANDLE) -> bool {
-            let mut buf = [0u16; 512];
-            let mut len = buf.len() as u32;
-            if QueryFullProcessImageNameW(
-                process,
-                PROCESS_NAME_WIN32,
-                windows::core::PWSTR(buf.as_mut_ptr()),
-                &mut len,
-            )
-            .is_err()
-            {
+        fn is_start_menu_host(pid: u32) -> bool {
+            let Some(path) = crate::process_identity::image_path(pid) else {
                 return false;
-            }
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
+            };
             let name = path.rsplit(['\\', '/']).next().unwrap_or(&path);
             START_MENU_HOSTS
                 .iter()
@@ -844,25 +832,12 @@ mod platform {
 
     /// O processo é uma instância do Pulse (`pulse-windows.exe`).
     fn is_pulse_process(pid: u32) -> bool {
-        unsafe {
-            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-                return false;
-            };
-            let mut buffer = [0u16; 1024];
-            let mut len = buffer.len() as u32;
-            let ok = QueryFullProcessImageNameW(
-                process,
-                PROCESS_NAME_WIN32,
-                windows::core::PWSTR(buffer.as_mut_ptr()),
-                &mut len,
-            )
-            .is_ok();
-            let _ = CloseHandle(process);
-            ok && String::from_utf16_lossy(&buffer[..len as usize])
-                .rsplit('\\')
-                .next()
-                .is_some_and(|file| file.eq_ignore_ascii_case("pulse-windows.exe"))
-        }
+        let Some(path) = crate::process_identity::image_path(pid) else {
+            return false;
+        };
+        path.rsplit('\\')
+            .next()
+            .is_some_and(|file| file.eq_ignore_ascii_case("pulse-windows.exe"))
     }
 
     /// Modo processo auxiliar. Comum: `--win-key-hook <thread de despacho> <pid do Pulse>`.
