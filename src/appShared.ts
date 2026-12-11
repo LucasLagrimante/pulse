@@ -29,6 +29,10 @@ export const INITIAL_CHART_SKELETON_MS = INITIAL_BOOT_MINIMUM_MS + 850;
 export const INITIAL_CHART_SAMPLE_DELAY_MS = 3600;
 export const MIN_CHART_HISTORY_SAMPLES = 2;
 export const TELEMETRY_POLL_INTERVAL_MS = 5000;
+/** Falhas consecutivas do overview antes de o flyout declarar a telemetria
+ *  indisponível: 3 ciclos de 5 s = 15 s, tempo suficiente para uma leitura lenta
+ *  não piscar erro e curto o bastante para não deixar "CONECTANDO" perpétuo. */
+export const OVERVIEW_FAILURE_THRESHOLD = 3;
 // Térmica fora do caminho crítico de abertura: o flyout pinta CPU/RAM/disco
 // primeiro e as temperaturas entram em streaming ~1,2 s depois, a cada 15 s.
 // Cada leitura gera subprocessos (nvidia-smi + 1 PowerShell), por isso nunca
