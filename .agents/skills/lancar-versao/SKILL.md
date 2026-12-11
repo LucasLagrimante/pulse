@@ -19,6 +19,15 @@ A parte mecânica fica em `scripts/release.mjs` (testado em `scripts/lib/release
 | `landing/public/release.json` | SHA-256 dos assets **do CI** (Windows + Linux + macOS quando presente); o auto-update do app (`self_update.rs` / `unix.rs`) lê esse arquivo em `https://pulse.lagrimante.com.br/release.json` e **recusa** binário com hash diferente |
 | `../pulse-lp` | único repo que faz deploy da landing (Cloudflare). Push nele só **depois** da Release existir com os assets de Windows e Linux |
 
+## Release automática (desde 2026-12-11)
+
+Merge na `main` já publica quando o intervalo desde a última tag tem `feat/fix/perf/refactor`:
+o `release.yml` decide pelo `workflow_run` do `ci`, compila, commita a versão e cria a tag
+(mecanismo e guardas em `docs/release.md`). Este skill manual continua valendo para major aprovado,
+renumeração (`--from`), correção de release já publicada e para o que o CI **não** faz: a
+sincronização da landing (`lp:sync:release` + push no `../pulse-lp`, passo 5), sem a qual o
+auto-update não enxerga a versão nova.
+
 ## 0. A skill decide o tipo — pequena ou grande mudança
 
 Não pergunte ao usuário "patch ou minor?" e não escolha no olho. O classificador
