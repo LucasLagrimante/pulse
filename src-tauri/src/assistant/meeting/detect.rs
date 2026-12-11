@@ -188,7 +188,6 @@ pub fn detect_active_call() -> Option<Detection> {
 #[cfg(windows)]
 fn audio_users() -> Vec<AudioUser> {
     use windows::core::Interface;
-    use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::Media::Audio::{
         eCapture, eRender, AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2,
         IMMDeviceEnumerator, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
@@ -196,35 +195,15 @@ fn audio_users() -> Vec<AudioUser> {
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
     };
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
-    };
 
     fn process_binary_name(pid: u32) -> String {
-        unsafe {
-            let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-                return String::new();
-            };
-            let mut buf = [0u16; 512];
-            let mut len = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(
-                handle,
-                PROCESS_NAME_WIN32,
-                windows::core::PWSTR(buf.as_mut_ptr()),
-                &mut len,
-            )
-            .is_ok();
-            let _ = CloseHandle(handle);
-            if !ok || len == 0 {
-                return String::new();
-            }
-            let full = String::from_utf16_lossy(&buf[..len as usize]);
-            std::path::Path::new(&full)
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default()
-        }
+        let Some(full) = crate::process_identity::image_path(pid) else {
+            return String::new();
+        };
+        std::path::Path::new(&full)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 
     let mut out = Vec::new();

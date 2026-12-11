@@ -226,6 +226,15 @@ pub fn choose_display_name(stem: &str, official: Option<&str>, friendly: Option<
 #[cfg(windows)]
 use win32 as native;
 
+/// Caminho do executável do processo, com acesso limitado.
+///
+/// Expõe `native::image_path` para os módulos que só precisam do caminho
+/// (launcher, áudio, detecção de reunião): um buffer e um critério de
+/// pseudo-processo (sem pasta → `None`) em vez de cada chamador repetir a FFI.
+pub fn image_path(pid: u32) -> Option<String> {
+    native::image_path(pid)
+}
+
 #[cfg(target_os = "linux")]
 mod linux;
 
@@ -444,6 +453,13 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// O wrapper público não consulta PID inválido — guarda que vale nas duas
+    /// plataformas (Windows abre o processo; Linux lê `/proc/0`).
+    #[test]
+    fn image_path_do_pid_zero_e_none() {
+        assert!(image_path(0).is_none());
+    }
 
     fn process(name: &str) -> TopProcess {
         TopProcess {

@@ -56,9 +56,9 @@ mod windows_impl {
     use super::{AudioDevice, AudioDeviceInventory, AudioMixerApp, AudioMixerInventory};
     use std::collections::HashMap;
     use std::path::PathBuf;
-    use windows::core::{Interface, GUID, HRESULT, PCWSTR, PWSTR};
+    use windows::core::{Interface, GUID, HRESULT, PCWSTR};
     use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
-    use windows::Win32::Foundation::{CloseHandle, HANDLE, S_OK};
+    use windows::Win32::Foundation::S_OK;
     use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
     use windows::Win32::Media::Audio::{
         eCapture, eCommunications, eConsole, eMultimedia, eRender, EDataFlow, IAudioSessionControl,
@@ -69,10 +69,6 @@ mod windows_impl {
     use windows::Win32::System::Com::{
         CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
         COINIT_MULTITHREADED, STGM_READ,
-    };
-    use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-        PROCESS_QUERY_LIMITED_INFORMATION,
     };
 
     const RPC_E_CHANGED_MODE: HRESULT = HRESULT(0x8001_0106u32 as i32);
@@ -295,36 +291,11 @@ mod windows_impl {
         level.clamp(0.0, 1.0)
     }
 
-    /// Caminho completo do executável (ex: `C:\...\chrome.exe`) a partir
-    /// do PID, via OpenProcess + QueryFullProcessImageNameW. Retorna None
-    /// se o processo já morreu ou não permite consulta (PID 0, acesso negado).
+    /// Caminho completo do executável (ex: `C:\...\chrome.exe`) a partir do PID.
+    /// Retorna None se o processo já morreu ou não permite consulta (PID 0,
+    /// acesso negado).
     fn process_exe_path(pid: u32) -> Option<PathBuf> {
-        if pid == 0 {
-            return None;
-        }
-        let handle: HANDLE =
-            unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
-        let mut buffer = [0u16; 1024];
-        let mut size = buffer.len() as u32;
-        let result = unsafe {
-            QueryFullProcessImageNameW(
-                handle,
-                PROCESS_NAME_WIN32,
-                PWSTR(buffer.as_mut_ptr()),
-                &mut size,
-            )
-        };
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        result.ok()?;
-        let path = String::from_utf16_lossy(&buffer[..size as usize]);
-        let path = PathBuf::from(path.trim());
-        if path.as_os_str().is_empty() {
-            None
-        } else {
-            Some(path)
-        }
+        crate::process_identity::image_path(pid).map(PathBuf::from)
     }
 
     struct RawSession {
