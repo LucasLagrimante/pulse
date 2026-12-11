@@ -70,10 +70,7 @@ use windows::{
         System::{
             Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED},
             LibraryLoader::GetModuleHandleW,
-            Threading::{
-                AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
-                PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-            },
+            Threading::{AttachThreadInput, GetCurrentThreadId},
         },
         UI::{
             Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
@@ -740,33 +737,13 @@ fn is_start_menu_window(hwnd: HWND) -> bool {
     if pid == 0 {
         return false;
     }
-    let Some(path) = process_image_path(pid) else {
+    let Some(path) = crate::process_identity::image_path(pid) else {
         return false;
     };
     let name = path.rsplit(['\\', '/']).next().unwrap_or(&path);
     START_MENU_HOSTS
         .iter()
         .any(|host| name.eq_ignore_ascii_case(host))
-}
-
-fn process_image_path(pid: u32) -> Option<String> {
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = vec![0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            windows::core::PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-        .is_ok();
-        let _ = windows::Win32::Foundation::CloseHandle(handle);
-        if !ok || len == 0 {
-            return None;
-        }
-        Some(String::from_utf16_lossy(&buf[..len as usize]))
-    }
 }
 
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
