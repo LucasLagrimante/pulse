@@ -179,3 +179,93 @@ describe("release-workflow-guard", () => {
     expect(guardProblems(yaml)).toEqual([]);
   });
 });
+
+describe("trava da corrida na main (#81)", () => {
+  // Recorte do release.yml real: decisão de corrida, passo da tag, publicação e
+  // um job que depende do que publica. As opções removem uma trava por vez.
+  const raceWorkflow = ({
+    raceGate = true,
+    taggedPublish = true,
+    consumerClause = true,
+  } = {}) =>
+    [
+      "on:",
+      "  workflow_run:",
+      "    workflows: [ci]",
+      "jobs:",
+      "  publicar:",
+      "    needs: decidir",
+      "    outputs:",
+      "      release_tag: ${{ steps.version.outputs.tagged == 'true' && steps.meta.outputs.tag || '' }}",
+      "      tagged: ${{ steps.version.outputs.tagged }}",
+      "    steps:",
+      "      - name: Conferir corrida na main antes de publicar",
+      "        id: race",
+      "        run: |",
+      '          "moved=true" >> $GITHUB_OUTPUT',
+      "      - name: Commitar versão e criar a tag",
+      "        id: version",
+      raceGate
+        ? "        if: steps.plan.outputs.release == 'true' && steps.race.outputs.moved != 'true'"
+        : "        if: steps.plan.outputs.release == 'true'",
+      "        run: |",
+      "          git tag -a --cleanup=verbatim $env:TAG -F $env:NOTES",
+      "      - name: Publicar na GitHub Release",
+      "        id: publish",
+      taggedPublish
+        ? "        if: github.ref_type == 'tag' || steps.version.outputs.tagged == 'true'"
+        : "        if: github.ref_type == 'tag'",
+      "        run: |",
+      "          gh release create $tag",
+      "  build-linux:",
+      "    needs: publicar",
+      "    if: >-",
+      "      needs.publicar.result == 'success' &&",
+      consumerClause
+        ? "      needs.publicar.outputs.tagged == 'true'"
+        : "      github.event_name == 'workflow_dispatch'",
+      "    runs-on: ubuntu-22.04",
+      "    steps:",
+      "      - uses: actions/checkout@v4",
+      "",
+    ].join("\n");
+
+  it("workflow com decisão de corrida e as três travas passa", () => {
+    expect(guardProblems(raceWorkflow())).toEqual([]);
+  });
+
+  it("acusa o passo da tag sem a decisão, mesmo citada em outro ponto", () => {
+    expect(guardProblems(raceWorkflow({ raceGate: false }))).toEqual([
+      'publicar/version: falta "steps.race.outputs.moved" (corrida cancelada ainda taguearia)',
+    ]);
+  });
+
+  it("acusa publicar sem a condição de tag criada", () => {
+    expect(guardProblems(raceWorkflow({ taggedPublish: false }))).toEqual([
+      'publicar/publish: falta "outputs.tagged == \'true\'"',
+    ]);
+  });
+
+  it("menção em outputs: não satisfaz o if do job que depende", () => {
+    expect(guardProblems(raceWorkflow({ consumerClause: false }))).toEqual([
+      'build-linux: falta "needs.publicar.outputs.tagged == \'true\'" (corrida cancelada não gera tag)',
+    ]);
+  });
+
+  it("workflow sem decisão de corrida (anterior à #81) não é acusado", () => {
+    const semTrava = raceWorkflow().replace(
+      / {6}- name: Conferir corrida[\s\S]*?"moved=true" >> \$GITHUB_OUTPUT\n/,
+      ""
+    );
+    expect(semTrava).not.toContain("id: race");
+    expect(guardProblems(semTrava)).toEqual([]);
+  });
+
+  it("job desligado com if: false não é cobrado", () => {
+    const yaml = raceWorkflow({ consumerClause: false }).replace(
+      /  build-linux:\n {4}needs: publicar\n {4}if: >-\n(?: {6}.*\n)+/,
+      "  build-linux:\n    if: false\n    needs: publicar\n"
+    );
+    expect(guardProblems(yaml)).toEqual([]);
+  });
+});

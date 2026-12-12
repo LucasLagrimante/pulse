@@ -14,6 +14,10 @@
 // `landing-sync.yml`, que recebe `LP_SYNC_TOKEN` (`Contents: write` no
 // `pulse-lp`) e instalaria dependências do ref do run. É a varredura: o job novo
 // nasce protegido ou o teste cai.
+//
+// A mesma varredura cobre a trava da corrida entre merges (issue #81): quando o
+// workflow tem a decisão (`id: race`), ela precisa aparecer no `if` do passo que
+// cria a tag — presença em qualquer outro lugar do job não conta.
 
 const GUARD_PUSH = "github.event.workflow_run.event == 'push'";
 const GUARD_REPO =
@@ -65,12 +69,15 @@ export function jobBlocks(text) {
   return blocks.map(({ name, lines }) => ({ name, body: lines.join("\n") }));
 }
 
-/** Extrai o texto da condição `if:` do job (aceita `>` / `>-` / `|` dobrado). */
-export function jobCondition(body) {
-  const lines = body.split(/\r?\n/);
-  const start = lines.findIndex(line => /^ {4}if:/.test(line));
+/**
+ * Extrai o texto do item `if:` na indentação dada (aceita `>` / `>-` / `|`
+ * dobrado). Job usa 4 espaços; passo, 8.
+ */
+function conditionAt(lines, indent) {
+  const prefix = " ".repeat(indent);
+  const start = lines.findIndex(line => line.startsWith(`${prefix}if:`));
   if (start === -1) return "";
-  const first = lines[start].replace(/^ {4}if:\s*/, "").trim();
+  const first = lines[start].slice(prefix.length + 3).trim();
   if (!/^[>|][-+]?$/.test(first)) return first;
   // O conteúdo do escalar dobrado é indentado além da chave `if:`; a primeira
   // linha não vazia define a base e uma linha menos indentada encerra o bloco.
@@ -78,7 +85,7 @@ export function jobCondition(body) {
   const base = rest
     .filter(line => line.trim() !== "")
     .map(line => line.match(/^ */)[0].length)
-    .find(indent => indent > 4);
+    .find(value => value > indent);
   if (base === undefined) return "";
   const parts = [];
   for (const line of rest) {
@@ -87,6 +94,102 @@ export function jobCondition(body) {
     parts.push(line.trim());
   }
   return parts.join(" ");
+}
+
+/** Extrai o texto da condição `if:` do job. */
+export function jobCondition(body) {
+  return conditionAt(body.split(/\r?\n/), 4);
+}
+
+/**
+ * Divide o corpo do job em passos (`      - `), cada um com `id` e condição
+ * próprios. O `- ` vira 8 espaços para `id:`/`if:` do passo caírem na coluna
+ * que `conditionAt` espera.
+ */
+export function stepBlocks(body) {
+  const steps = [];
+  let current = null;
+  for (const raw of body.split(/\r?\n/)) {
+    if (/^ {6}- /.test(raw)) {
+      if (current) steps.push(current);
+      current = [`        ${raw.slice(8)}`];
+      continue;
+    }
+    if (!current) continue;
+    if (/^ {0,5}\S/.test(raw)) {
+      steps.push(current);
+      current = null;
+      continue;
+    }
+    current.push(raw);
+  }
+  if (current) steps.push(current);
+  return steps.map(lines => {
+    const text = lines.join("\n");
+    const id = text.match(/^ {8}id:\s*([A-Za-z0-9_-]+)\s*$/m);
+    return { id: id ? id[1] : "", condition: conditionAt(lines, 8), text };
+  });
+}
+
+// A decisão da corrida (issue #81) só vale se ela realmente segurar o passo que
+// commita a versão e cria a tag. A varredura de presença deixou passar o
+// defeito: removido `steps.race.outputs.moved` do `if` do passo de versão,
+// todos os testes continuavam verdes porque a string aparecia em outro lugar do
+// job (o mesmo vale para `outputs.tagged == 'true'`, presente na linha de
+// `outputs.release_tag`). Aqui a leitura é da CONDIÇÃO do passo certo e do `if`
+// do job que depende dele, nunca do corpo inteiro.
+const RACE_OUTPUT = "steps.race.outputs.moved";
+
+/** Problemas na trava da corrida; vazio = a decisão gateia a tag de verdade. */
+export function raceGateProblems(text) {
+  const jobs = jobBlocks(text).map(({ name, body }) => ({
+    name,
+    body,
+    steps: stepBlocks(body),
+  }));
+  const raceGate = jobs.some(job =>
+    job.steps.some(step => step.id === "race" && step.text.includes("moved"))
+  );
+  // Release anterior à trava: nada a exigir (o workflow passa a ser vigiado
+  // assim que a decisão de corrida entrar).
+  if (!raceGate) return [];
+
+  const problems = [];
+  for (const job of jobs) {
+    // 1. O passo que cria a tag consulta a decisão antes de commitar.
+    const tagStep = job.steps.find(step => /git tag -a/.test(step.text));
+    if (tagStep && !tagStep.condition.includes(RACE_OUTPUT)) {
+      problems.push(
+        `${job.name}/${tagStep.id || "tag"}: falta "${RACE_OUTPUT}" (corrida cancelada ainda taguearia)`
+      );
+    }
+    // 2. Publicar a Release depende de a tag existir de fato.
+    const publishStep = job.steps.find(step => /gh release create/.test(step.text));
+    if (publishStep && !publishStep.condition.includes("outputs.tagged == 'true'")) {
+      problems.push(
+        `${job.name}/${publishStep.id || "publish"}: falta "outputs.tagged == 'true'"`
+      );
+    }
+    if (!tagStep) continue;
+    // 3. Quem depende do job que publica precisa olhar o output `tagged` no
+    //    próprio `if` — a menção dentro de `outputs:` não conta.
+    if (!/^ {6}tagged:/m.test(job.body)) continue;
+    for (const consumer of jobs) {
+      if (consumer === job) continue;
+      const needs = consumer.body.match(/^ {4}needs:.*$/m);
+      if (!needs || !needs[0].includes(job.name)) continue;
+      // Job desligado de propósito (`if: false`, macOS sem hardware) não roda:
+      // exigir a cláusula ali seria ruído para quem for reativar.
+      if (jobCondition(consumer.body).trim() === "false") continue;
+      const expected = `needs.${job.name}.outputs.tagged == 'true'`;
+      if (!jobCondition(consumer.body).includes(expected)) {
+        problems.push(
+          `${consumer.name}: falta "${expected}" (corrida cancelada não gera tag)`
+        );
+      }
+    }
+  }
+  return problems;
 }
 
 /** O workflow é disparado por `workflow_run` (conclusão de outro workflow)? */
@@ -129,5 +232,6 @@ export function guardProblems(text) {
       );
     }
   }
+  problems.push(...raceGateProblems(text));
   return problems;
 }
