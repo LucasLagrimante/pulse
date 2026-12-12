@@ -94,7 +94,11 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: windows-latest
     outputs:
-      release_tag: ${{ steps.meta.outputs.tag }}
+      # A tag só existe quando o passo de versão a criou; vazio aqui (dispatch,
+      # ou corrida cancelada pela issue #81) faz o checkout cair no `github.ref`
+      # em vez de pedir uma tag que não foi publicada.
+      release_tag: ${{ steps.version.outputs.tagged == 'true' && steps.meta.outputs.tag || '' }}
+      tagged: ${{ steps.version.outputs.tagged }}
     env:
       SIGNING_ENABLED: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
@@ -212,14 +216,42 @@ jobs:
           "label=$label" >> $env:GITHUB_OUTPUT
           "SHA-256: ``$sha``" >> $env:GITHUB_STEP_SUMMARY
 
-      # Versão só entra na main depois do instalador pronto: tag sem Release
-      # (build vermelho) deixaria o intervalo nunca publicado.
-      - name: Commitar versão e criar a tag (merge na main)
+      # Corrida entre merges (issue #81): o `plan` só decide enquanto `HEAD` é o
+      # topo da main, mas o build leva ~20 min. Se a main andou nesse intervalo,
+      # o run do merge mais novo é quem publica — este encerra VERDE, sem commit
+      # e sem tag. Falha de verdade (permissão, ruleset, rede) continua vermelha.
+      - name: Conferir corrida na main antes de publicar
+        id: race
         if: steps.plan.outputs.release == 'true'
         shell: pwsh
         env:
           TAG: ${{ steps.plan.outputs.tag }}
+          BASE: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          git fetch --quiet origin main
+          if ($LASTEXITCODE -ne 0) { throw "fetch da main falhou" }
+          $remote = (git rev-parse origin/main).Trim()
+          $action = (node scripts/release-race.mjs --base $env:BASE --remote $remote).Trim()
+          if ($LASTEXITCODE -ne 0) { throw "decisão de corrida falhou" }
+          if ($action -eq "skip") {
+            Write-Host "::notice::release $($env:TAG) cancelada: a main andou durante o build; o run do merge mais novo publica"
+            "Corrida na main: $($env:TAG) não foi tagueada; o run do merge mais novo publica." >> $env:GITHUB_STEP_SUMMARY
+            "moved=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "moved=false" >> $env:GITHUB_OUTPUT
+          }
+
+      # Versão só entra na main depois do instalador pronto: tag sem Release
+      # (build vermelho) deixaria o intervalo nunca publicado.
+      - name: Commitar versão e criar a tag (merge na main)
+        id: version
+        if: steps.plan.outputs.release == 'true' && steps.race.outputs.moved != 'true'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.plan.outputs.tag }}
           NOTES: ${{ steps.plan.outputs.notes }}
+          BASE: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
           $ErrorActionPreference = "Stop"
           git config user.name "github-actions[bot]"
@@ -228,13 +260,24 @@ jobs:
           git commit -m "chore(release): versao $($env:TAG.TrimStart('v'))"
           if ($LASTEXITCODE -ne 0) { throw "commit da versão falhou (a árvore já estava bumpada?)" }
           git push origin "HEAD:main"
-          if ($LASTEXITCODE -ne 0) { throw "push da versão para a main falhou (main andou durante o build?)" }
+          if ($LASTEXITCODE -ne 0) {
+            # Push recusado pode ser a mesma corrida que o fetch não viu ou falha
+            # real: só "a main andou" encerra verde; o resto continua throw.
+            git fetch --quiet origin main
+            $remote = (git rev-parse origin/main).Trim()
+            $action = (node scripts/release-race.mjs --base $env:BASE --remote $remote).Trim()
+            if ($action -ne "skip") { throw "push da versão para a main falhou (não foi corrida: origin/main segue a base)" }
+            Write-Host "::notice::release $($env:TAG) cancelada: a main andou durante o build; o run do merge mais novo publica"
+            "Corrida na main: $($env:TAG) não foi tagueada; o run do merge mais novo publica." >> $env:GITHUB_STEP_SUMMARY
+            exit 0
+          }
           git tag -a --cleanup=verbatim $env:TAG -F $env:NOTES
           git push origin $env:TAG
           if ($LASTEXITCODE -ne 0) { throw "push da tag $($env:TAG) falhou" }
+          "tagged=true" >> $env:GITHUB_OUTPUT
 
       - name: Publicar na GitHub Release
-        if: github.ref_type == 'tag' || steps.plan.outputs.release == 'true'
+        if: github.ref_type == 'tag' || steps.version.outputs.tagged == 'true'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -269,6 +312,14 @@ jobs:
   # Linux: .deb + .AppImage (x86_64), sem assinatura GPG.
   build-linux:
     needs: build-sign-publish
+    # Corrida cancelada (issue #81) não criou tag: não há ref para o checkout
+    # nem Release para anexar, e o job sairia vermelho sem trabalho perdido.
+    # workflow_dispatch só compila e continua.
+    if: >-
+      needs.build-sign-publish.result == 'success' &&
+      (github.ref_type == 'tag' ||
+      needs.build-sign-publish.outputs.tagged == 'true' ||
+      github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-22.04
     env:
       # O linuxdeploy é um AppImage; no runner sem FUSE ele precisa se extrair.
