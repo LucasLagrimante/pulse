@@ -31,7 +31,16 @@ concurrency:
 
 jobs:
   sync:
-    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    # `workflow_run` dispara a partir do run do `release`, e este job faz
+    # `npm ci` (que executa os scripts de `package.json`) com `LP_SYNC_TOKEN` no
+    # ambiente — um PAT que escreve em outro repositório. É o mesmo risco de
+    # "pwn request" do `release.yml`: o run de origem tem de ser deste
+    # repositório. `event == 'push'` não serve aqui, porque o `release`
+    # automático roda com evento `workflow_run`.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}

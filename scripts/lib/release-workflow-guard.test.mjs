@@ -11,6 +11,8 @@ import {
 const cwd = () => globalThis.process?.cwd?.() ?? ".";
 const workflowPath = join(cwd(), ".github", "workflows", "release.yml");
 const workflow = () => readFileSync(workflowPath, "utf8");
+const landingPath = join(cwd(), ".github", "workflows", "landing-sync.yml");
+const landing = () => readFileSync(landingPath, "utf8");
 
 describe("release-workflow-guard", () => {
   it("o release.yml real está protegido", () => {
@@ -98,5 +100,82 @@ describe("release-workflow-guard", () => {
       "needs.decidir.outputs.release == 'true' && (github.event_name != 'workflow_run' || github.event.workflow_run.head_repository.full_name == github.repository)"
     );
     expect(stripYamlComments("a: 1 # nota\nb: 2")).toBe("a: 1 \nb: 2");
+  });
+
+  it("o landing-sync.yml real está protegido", () => {
+    expect(guardProblems(landing())).toEqual([]);
+  });
+
+  it("acusa job de workflow_run com token de outro repositório sem a cláusula de origem", () => {
+    // Controle negativo: o mesmo job com a cláusula passa.
+    const semGuarda = [
+      "on:",
+      "  workflow_run:",
+      '    workflows: ["release"]',
+      "    types: [completed]",
+      "jobs:",
+      "  sync:",
+      "    if: github.event.workflow_run.conclusion == 'success'",
+      "    env:",
+      "      LP_TOKEN: ${{ secrets.LP_SYNC_TOKEN }}",
+      "    steps:",
+      "      - run: npm ci",
+      "",
+    ].join("\n");
+    expect(guardProblems(semGuarda)).toEqual([
+      'sync: falta "github.event.workflow_run.head_repository.full_name == github.repository" (roda código ou usa token no workflow_run)',
+    ]);
+
+    const comGuarda = [
+      "on:",
+      "  workflow_run:",
+      '    workflows: ["release"]',
+      "    types: [completed]",
+      "jobs:",
+      "  sync:",
+      "    if: >-",
+      "      github.event.workflow_run.conclusion == 'success' &&",
+      "      github.event.workflow_run.head_repository.full_name == github.repository",
+      "    env:",
+      "      LP_TOKEN: ${{ secrets.LP_SYNC_TOKEN }}",
+      "    steps:",
+      "      - run: npm ci",
+      "",
+    ].join("\n");
+    expect(guardProblems(comGuarda)).toEqual([]);
+  });
+
+  it("acusa checkout de head_branch sem a cláusula de origem", () => {
+    const yaml = [
+      "on:",
+      "  workflow_run:",
+      "    workflows: [release]",
+      "jobs:",
+      "  sync:",
+      "    if: github.event.workflow_run.conclusion == 'success'",
+      "    steps:",
+      "      - uses: actions/checkout@v4",
+      "        with:",
+      "          ref: ${{ github.event.workflow_run.head_branch }}",
+      "",
+    ].join("\n");
+    expect(guardProblems(yaml)).toEqual([
+      'sync: falta "github.event.workflow_run.head_repository.full_name == github.repository" (roda código ou usa token no workflow_run)',
+    ]);
+  });
+
+  it("workflow fora de workflow_run com token não é acusado", () => {
+    const yaml = [
+      "on:",
+      "  workflow_dispatch:",
+      "jobs:",
+      "  publicar:",
+      "    env:",
+      "      TOKEN: ${{ secrets.LP_SYNC_TOKEN }}",
+      "    steps:",
+      "      - run: npm ci",
+      "",
+    ].join("\n");
+    expect(guardProblems(yaml)).toEqual([]);
   });
 });
