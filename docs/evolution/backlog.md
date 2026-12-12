@@ -205,6 +205,13 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   como moderado, contra o `heavy` real (>260 MB em `self_memory.rs`). Falta a coluna por módulo, que
   exige dirigir a UI do app instalado — segue para sessão manual, agora com um comando por tela.
   Método, regras e ressalvas em `docs/evolution/memory-baseline.md`.
+  **Progresso (2026-12-12):** amostra nova em v1.11.6 com o host de voz carregado — 13 processos,
+  WorkingSet 496,5 MB, privada **3.540,3 MB**, CPU 1,67% de 24 núcleos (40,0% de um núcleo). A
+  privada 6,5x maior que a de 2026-12-08 não é regressão: 2.828 MB são do `pulse-assistant-host`
+  (ASR `parakeet-ultra-fp32`, 2,4 GB em commit; WorkingSet 24,8 MB porque o `Unload` já rodou e o
+  alocador do ONNX mantém as arenas) e a CPU do repouso está em dois renderers do WebView2, com o
+  processo principal em 0,23 s de 30 s. Baseline agora só se compara com o conjunto de processos
+  anotado no `note`. Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
