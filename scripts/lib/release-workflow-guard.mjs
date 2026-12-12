@@ -197,6 +197,30 @@ export function runsOnWorkflowRun(text) {
   return stripYamlComments(text).includes("workflow_run:");
 }
 
+// Secret ausente tem de DERRUBAR o job. Com `::warning::` o run termina verde
+// em ~8 s, a Release sai e a landing fica na versão anterior sem nenhum sinal
+// (o site parou em 1.11.3 com a Release em 1.11.5). A regra olha o passo cuja
+// CONDIÇÃO trata o token ausente: um `exit 1` em outro passo, ou um
+// `::warning::` em outro ponto do arquivo, não satisfaz — é o mesmo furo da
+// guarda por presença de texto.
+const MISSING_TOKEN_STEP = /env\.LP_TOKEN\s*==\s*''/;
+
+/** Problemas no tratamento do token ausente; vazio = o job falha de verdade. */
+export function landingSyncTokenProblems(text) {
+  const problems = [];
+  for (const { name, body } of jobBlocks(text)) {
+    for (const step of stepBlocks(body)) {
+      if (!MISSING_TOKEN_STEP.test(step.condition)) continue;
+      if (!/exit\s+1/.test(step.text)) {
+        problems.push(
+          `${name}/${step.id || "sem-token"}: token ausente sem "exit 1" (run verde sem sincronizar a landing)`
+        );
+      }
+    }
+  }
+  return problems;
+}
+
 // Job que carrega token (`secrets.*`/`token:`) ou faz checkout de
 // `workflow_run.head_branch` corre o mesmo risco de "pwn request" que um
 // checkout de `head_sha`: executa código do ref do run com credencial de
@@ -233,5 +257,6 @@ export function guardProblems(text) {
     }
   }
   problems.push(...raceGateProblems(text));
+  problems.push(...landingSyncTokenProblems(text));
   return problems;
 }

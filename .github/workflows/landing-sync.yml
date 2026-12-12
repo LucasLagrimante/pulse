@@ -46,11 +46,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       LP_TOKEN: ${{ secrets.LP_SYNC_TOKEN }}
     steps:
-      - name: Sem LP_SYNC_TOKEN — encerrando com aviso
+      # Secret ausente é o ponto mais silencioso do pipeline: o job terminava
+      # VERDE em ~8 s, a Release saía e a landing ficava na versão anterior — foi
+      # assim que o site parou em 1.11.3 enquanto a Release ia a 1.11.5. Falhar
+      # aqui é o único sinal que aparece na lista de runs.
+      - name: Sem LP_SYNC_TOKEN — falhando
         if: env.LP_TOKEN == ''
         run: |
-          echo "::warning::LP_SYNC_TOKEN não configurado. A landing não foi sincronizada e o site continua na versão anterior."
+          echo "::error::LP_SYNC_TOKEN não configurado. A landing não foi sincronizada e o site continua na versão anterior."
           echo "Crie um PAT fine-grained com Contents: read/write em LucasLagrimante/pulse-lp e salve como secret LP_SYNC_TOKEN." >> "$GITHUB_STEP_SUMMARY"
+          echo "Depois de configurar, rode este workflow à mão (Run workflow) para recuperar a versão." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
 
       # No workflow_run o ref do run é a tag; no dispatch é a default branch.
       - name: Resolver ref de origem
