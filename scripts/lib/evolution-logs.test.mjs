@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analisarBacklog, analisarDiscoveries, analisarMetrics } from "./evolution-logs.mjs";
+import { analisarBacklog, analisarDiscoveries, analisarMemoryBaseline, analisarMetrics } from "./evolution-logs.mjs";
 
 const bullets = (linhas) => analisarBacklog(linhas).descobertas;
 
@@ -92,5 +92,68 @@ describe("analisarDiscoveries", () => {
   it("acusa descoberta sem o cabeçalho esperado", () => {
     const r = analisarDiscoveries([{ nome: "2026-12-09-x.md", conteudo: "# outra coisa\n" }]);
     expect(r.problemas.some((p) => p.includes("primeira linha deveria ser"))).toBe(true);
+  });
+});
+
+describe("analisarMemoryBaseline", () => {
+  const linha = (extra = {}) =>
+    JSON.stringify({
+      at: "2026-12-12T16:14:00.000Z",
+      label: "idle",
+      processes: 13,
+      roots: 3,
+      cores: 24,
+      ws_mb: { min: 494.9, avg: 496.5, max: 498.2 },
+      private_mb: { min: 3520.1, avg: 3540.3, max: 3561.8 },
+      cpu_pct_all_cores: 1.67,
+      cpu_pct_one_core: 40.08,
+      ...extra,
+    });
+
+  it("aceita uma amostra por linha, com newline final", () => {
+    const r = analisarMemoryBaseline(`${linha()}\n${linha({ at: "2026-12-13T10:00:00.000Z" })}\n`);
+    expect(r.problemas).toEqual([]);
+    expect(r.total).toBe(2);
+    expect(r.ultima).toBe("2026-12-13T10:00:00.000Z");
+  });
+
+  it("acusa linha truncada, `at` ausente e amostra duplicada", () => {
+    const r = analisarMemoryBaseline(
+      ['{"at":"2026-12-12T16:14', linha(), linha(), JSON.stringify({ label: "idle" })].join("\n"),
+    );
+    expect(r.problemas.some((p) => p.includes("não é JSON válido"))).toBe(true);
+    expect(r.problemas.some((p) => p.includes("amostra duplicada"))).toBe(true);
+    expect(r.problemas.some((p) => p.includes('falta o campo "at"'))).toBe(true);
+    expect(r.total).toBe(1);
+  });
+
+  it("acusa faixa fora de ordem (controle negativo: min > avg é erro)", () => {
+    const r = analisarMemoryBaseline(linha({ ws_mb: { min: 500, avg: 496.5, max: 498.2 } }));
+    expect(r.problemas).toHaveLength(1);
+    expect(r.problemas[0]).toContain("ws_mb fora de ordem");
+  });
+
+  it("acusa avg > max e faixa incompleta", () => {
+    const fora = analisarMemoryBaseline(linha({ private_mb: { min: 1, avg: 9, max: 2 } }));
+    expect(fora.problemas.some((p) => p.includes("private_mb fora de ordem"))).toBe(true);
+
+    const incompleta = analisarMemoryBaseline(linha({ private_mb: { min: 1, max: 2 } }));
+    expect(incompleta.problemas.some((p) => p.includes("min/avg/max numéricos"))).toBe(true);
+  });
+
+  it("exige contagem inteira positiva e CPU não negativa", () => {
+    const zero = analisarMemoryBaseline(linha({ processes: 0 }));
+    expect(zero.problemas.some((p) => p.includes("processes precisa ser inteiro > 0"))).toBe(true);
+
+    const negativa = analisarMemoryBaseline(linha({ cpu_pct_all_cores: -1 }));
+    expect(negativa.problemas.some((p) => p.includes("cpu_pct_all_cores precisa ser número ≥ 0"))).toBe(true);
+  });
+
+  it("tolera campo ausente (amostra antiga continua válida)", () => {
+    const r = analisarMemoryBaseline(
+      '{"at":"2026-12-08T12:05:34.009Z","processes":13,"ws_mb":{"min":763.5,"avg":765.3,"max":767.5}}\n',
+    );
+    expect(r.problemas).toEqual([]);
+    expect(r.total).toBe(1);
   });
 });

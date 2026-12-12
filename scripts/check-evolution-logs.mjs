@@ -8,11 +8,13 @@
  *
  * - `docs/evolution/metrics/<at>-<commit>.json` — uma amostra por arquivo;
  * - `docs/evolution/discoveries/<data>-<slug>.md` — uma descoberta por arquivo;
+ * - `docs/evolution/memory-baseline.jsonl` — baseline de memória/CPU, uma amostra por linha;
  * - `docs/evolution/backlog.md` — só a fila (P0/P1/P2).
  *
  * Regras conferidas aqui:
  * - amostra: JSON válido, campo `at`, nome `<at>-<commit>.json`, sem `at` repetido;
  * - descoberta: nome `<data>-<slug>.md`, primeira linha `- **data · …`, sem repetida;
+ * - baseline de memória: JSON válido por linha, `at` único, faixas `min ≤ avg ≤ max`;
  * - backlog: sem a seção `## Descobertas` de volta e sem bullet colado;
  * - o legado `docs/evolution/metrics.jsonl` **não pode existir**: se reaparecer, a
  *   próxima rodada voltou a apendar num arquivo compartilhado e o conflito com a
@@ -23,12 +25,13 @@
  */
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { analisarBacklog, analisarDiscoveries, analisarMetrics } from "./lib/evolution-logs.mjs";
+import { analisarBacklog, analisarDiscoveries, analisarMemoryBaseline, analisarMetrics } from "./lib/evolution-logs.mjs";
 
 const RAIZ = "docs/evolution";
 const METRICS_DIR = join(RAIZ, "metrics");
 const DISCOVERIES_DIR = join(RAIZ, "discoveries");
 const METRICS_LEGADO = join(RAIZ, "metrics.jsonl");
+const MEMORY_BASELINE = join(RAIZ, "memory-baseline.jsonl");
 const BACKLOG = join(RAIZ, "backlog.md");
 
 const problemas = [];
@@ -67,6 +70,18 @@ if (!descobertas.length) {
   problemas.push(`${DISCOVERIES_DIR}: nenhuma descoberta (formato novo) — migração aplicada?`);
 }
 
+// ---------- baseline de memória (apendado linha por linha: linha quebrada envenena a série)
+let memoria = { total: 0, ultima: null };
+if (!existsSync(MEMORY_BASELINE)) {
+  problemas.push(
+    `${MEMORY_BASELINE}: não existe — o baseline de memória é versionado (veja ` +
+      "`scripts/mem-baseline.mjs`); sem ele a série de repouso some do histórico",
+  );
+} else {
+  memoria = analisarMemoryBaseline(readFileSync(MEMORY_BASELINE, "utf8"));
+  problemas.push(...memoria.problemas);
+}
+
 // ---------- fila
 if (!existsSync(BACKLOG)) {
   problemas.push(`${BACKLOG}: não existe`);
@@ -82,5 +97,6 @@ if (problemas.length) {
 
 console.log(
   `logs ok: ${amostras.length} amostras (última ${metrics.ultima ?? "—"}), ` +
-    `${discoveries.total} descobertas, fila em backlog.md`,
+    `${discoveries.total} descobertas, ${memoria.total} amostras de memória ` +
+    `(última ${memoria.ultima ?? "—"}), fila em backlog.md`,
 );
