@@ -8,8 +8,12 @@
 // `if` do job, `event == 'push'` e `head_repository.full_name == github.repository`.
 //
 // Este módulo lê o YAML como texto (sem dependência nova): qualquer job que cite
-// `head_sha` precisa carregar as duas cláusulas na condição. É a varredura — o
-// job novo nasce protegido ou o teste cai.
+// `head_sha` precisa carregar as duas cláusulas na condição. Job de workflow
+// disparado por `workflow_run` que roda `npm ci`/`npm install` ou carrega token
+// de outro repositório precisa da cláusula de origem — é o caso do
+// `landing-sync.yml`, que recebe `LP_SYNC_TOKEN` (`Contents: write` no
+// `pulse-lp`) e instalaria dependências do ref do run. É a varredura: o job novo
+// nasce protegido ou o teste cai.
 
 const GUARD_PUSH = "github.event.workflow_run.event == 'push'";
 const GUARD_REPO =
@@ -85,17 +89,44 @@ export function jobCondition(body) {
   return parts.join(" ");
 }
 
+/** O workflow é disparado por `workflow_run` (conclusão de outro workflow)? */
+export function runsOnWorkflowRun(text) {
+  return stripYamlComments(text).includes("workflow_run:");
+}
+
+// Job que carrega token (`secrets.*`/`token:`) ou faz checkout de
+// `workflow_run.head_branch` corre o mesmo risco de "pwn request" que um
+// checkout de `head_sha`: executa código do ref do run com credencial de
+// escrita. Job que só compila a ref do próprio repositório (`github.ref`,
+// `release_tag`) fica de fora. Aqui `event == 'push'` não serve — a
+// `landing-sync` roda atrás do `release`, cujo evento é `workflow_run`; a
+// cláusula que vale é a da origem (`head_repository.full_name`).
+const CARRIES_EXTERNAL_TOKEN =
+  /secrets\.[A-Za-z0-9_]*(TOKEN|KEY)|workflow_run\.head_branch|^\s+token:/m;
+
 /** Lista de problemas; vazio = workflow protegido. */
 export function guardProblems(text) {
   const problems = [];
+  const workflowRun = runsOnWorkflowRun(text);
   for (const { name, body } of jobBlocks(text)) {
-    if (!body.includes("workflow_run.head_sha")) continue;
     const condition = jobCondition(body);
-    if (!condition.includes(GUARD_PUSH)) {
-      problems.push(`${name}: falta "${GUARD_PUSH}"`);
+    if (body.includes("workflow_run.head_sha")) {
+      if (!condition.includes(GUARD_PUSH)) {
+        problems.push(`${name}: falta "${GUARD_PUSH}"`);
+      }
+      if (!condition.includes(GUARD_REPO)) {
+        problems.push(`${name}: falta "${GUARD_REPO}"`);
+      }
+      continue;
     }
-    if (!condition.includes(GUARD_REPO)) {
-      problems.push(`${name}: falta "${GUARD_REPO}"`);
+    if (
+      workflowRun &&
+      CARRIES_EXTERNAL_TOKEN.test(body) &&
+      !condition.includes(GUARD_REPO)
+    ) {
+      problems.push(
+        `${name}: falta "${GUARD_REPO}" (roda código ou usa token no workflow_run)`
+      );
     }
   }
   return problems;
