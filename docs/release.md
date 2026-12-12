@@ -39,6 +39,12 @@ Commit fora do padrão convencional conta como mudança (conservador); merge de 
 4. Job `build-linux` anexa `.deb`, `.AppImage` e `SHA256SUMS-linux.txt` à mesma Release.
 5. `concurrency: release-pulse` (`cancel-in-progress: false`) serializa tag manual e merge: as duas
    nunca publicam ao mesmo tempo.
+6. `landing-sync.yml` dispara quando o `release` conclui com sucesso (`workflow_run`) e também por
+   `workflow_dispatch`: roda `npm run lp:sync:release` e commita/push no `pulse-lp`, que é quem
+   publica o site. Depende do secret `LP_SYNC_TOKEN` (PAT fine-grained com `Contents: read/write`
+   **só** no `pulse-lp` — o `GITHUB_TOKEN` não escreve em outro repositório). Sem o secret o job
+   **falha**: antes ele saía verde em ~8 s e a landing ficava na versão anterior sem nenhum sinal —
+   foi assim que o site parou em 1.11.3 com a Release já em 1.11.5.
 
 Tag e commit criados com o `GITHUB_TOKEN` **não disparam** outros workflows — é isso que evita
 loop entre `ci`, `release` e a release do próprio release.
@@ -61,10 +67,12 @@ próximos.
 
 ## O que continua manual
 
-- **Landing/auto-update**: o workflow publica a GitHub Release, mas **não** roda
-  `npm run lp:sync:release` nem empurra o `../pulse-lp`. O `release.json` que o auto-update lê é
-  atualizado por esse passo. Depois de uma release automática, o passo 5 de
-  `.agents/skills/lancar-versao` continua obrigatório para o app instalado enxergar a versão.
+- **Landing/auto-update**: a sincronização do site é automática (`landing-sync.yml`, passo 6), mas
+  depende do secret `LP_SYNC_TOKEN`. Sem ele o job falha e o site continua na versão anterior;
+  configure o secret e rode o workflow à mão (`workflow_dispatch`, que roda na default branch) para
+  recuperar a versão — lançar um release novo não é o caminho. O aceite está em
+  `https://pulse.lagrimante.com.br/release.json`, não no run verde: o run prova o push no `pulse-lp`,
+  e é o deploy de lá que publica.
 - **Major**: sai sozinho se o commit declarar a quebra (`!` / `BREAKING CHANGE`). Sem essa marcação,
   quem decide é o fluxo manual — o classificador não adivinha.
 

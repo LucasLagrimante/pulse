@@ -5,6 +5,7 @@ import {
   guardProblems,
   jobBlocks,
   jobCondition,
+  landingSyncTokenProblems,
   stripYamlComments,
 } from "./release-workflow-guard.mjs";
 
@@ -104,6 +105,41 @@ describe("release-workflow-guard", () => {
 
   it("o landing-sync.yml real está protegido", () => {
     expect(guardProblems(landing())).toEqual([]);
+  });
+
+  it("o landing-sync.yml real falha quando o token falta", () => {
+    // Sem `exit 1` o job terminava verde em ~8 s e a landing ficava para trás
+    // em silêncio (1.11.3 no ar com a Release em 1.11.5).
+    expect(landingSyncTokenProblems(landing())).toEqual([]);
+    expect(landing()).toContain("exit 1");
+  });
+
+  it("acusa token ausente que só avisa, mesmo com exit 1 em outro passo", () => {
+    const avisoOnly = [
+      "on:",
+      "  workflow_run:",
+      '    workflows: ["release"]',
+      "    types: [completed]",
+      "jobs:",
+      "  sync:",
+      "    if: github.event.workflow_run.conclusion == 'success'",
+      "    env:",
+      "      LP_TOKEN: $" + "{{ secrets.LP_SYNC_TOKEN }}",
+      "    steps:",
+      "      - name: Sem LP_SYNC_TOKEN — encerrando com aviso",
+      "        if: env.LP_TOKEN == ''",
+      "        run: |",
+      '          echo "::warning::A landing não foi sincronizada."',
+      "      - name: Instalar dependências",
+      "        if: env.LP_TOKEN != ''",
+      "        run: |",
+      "          npm ci",
+      // `exit 1` existe no arquivo, mas no passo errado: presença não satisfaz.
+      "          exit 1",
+    ].join("\n");
+    expect(landingSyncTokenProblems(avisoOnly)).toEqual([
+      'sync/sem-token: token ausente sem "exit 1" (run verde sem sincronizar a landing)',
+    ]);
   });
 
   it("acusa job de workflow_run com token de outro repositório sem a cláusula de origem", () => {
