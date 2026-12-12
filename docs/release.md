@@ -74,6 +74,9 @@ próximos.
   novo (o intervalo continua aberto desde a última tag).
 - **Falha entre a tag e a Release** (raro, só depois do build): apague a tag
   (`git push origin :refs/tags/vX.Y.Z`), refaça no commit novo com as mesmas notas. A versão não muda.
-- **`main` andou durante o build**: o run mais antigo falha no `git push origin HEAD:main` do fim do
-  job (a decisão já passou; ~20 min depois); o run do merge mais novo é quem publica.
+- **`main` andou durante o build**: o passo *Conferir corrida na main antes de publicar* compara o
+  commit compilado com `origin/main` antes de commitar/taguear. Se andou, o run termina **verde** com
+  `::notice::` e nada é tagueado — o run do merge mais novo é quem publica (issue #81). Push recusado
+  sem a `main` ter andado continua vermelho: é falha de permissão, ruleset ou rede, não corrida.
+  Regra em `scripts/lib/release-race.mjs`, coberta por `release-race.test.mjs`.
 - **Release publicada com asset**: nunca reaproveite a versão nem mova a tag — lance um patch.
