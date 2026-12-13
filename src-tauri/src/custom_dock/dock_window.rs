@@ -129,11 +129,21 @@ const TIMER_RECONCILE_ID: usize = 1;
 const TIMER_RECONCILE_MS: u32 = 1100;
 const TIMER_AUTOHIDE_ID: usize = 2;
 const TIMER_AUTOHIDE_MS: u32 = 120;
+/// Saída do hot corner fica mais lenta que a entrada: o cursor costuma encostar
+/// na borda de passagem e a Dock sumia de imediato no meio da interação.
+const TIMER_AUTOHIDE_HIDDEN_MS: u32 = 60;
 const TIMER_ANIM_ID: usize = 3;
 const TIMER_ANIM_MS: u32 = 16;
 /// Espera antes de abrir a lista de janelas do ícone sob o cursor.
 const TIMER_PREVIEW_ID: usize = 4;
 const TIMER_PREVIEW_MS: u32 = 400;
+/// Espera antes de abrir a prévia quando a Dock acabou de ser revelada e o
+/// cursor já está sobre o ícone (evita abrir sozinho ao só passar pela borda).
+const PREVIEW_AFTER_REVEAL_DELAY_MS: u32 = 650;
+
+/// Folga do hot corner: entrada na borda inferior, saída para fora da faixa da Dock.
+const HOT_CORNER_ENTER_PX: i32 = 5;
+const HOT_CORNER_EXIT_PX: i32 = 26;
 
 /// Medidas do painel de janelas (hover), em pixels lógicos.
 const PREVIEW_WIDTH: f32 = 236.0;
