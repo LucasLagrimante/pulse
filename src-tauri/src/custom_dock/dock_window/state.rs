@@ -195,6 +195,12 @@ pub(super) struct DockState {
     /// Caixa do painel e retângulos das linhas (hit-test), calculados no layout.
     pub(super) preview_rect: D2D_RECT_F,
     pub(super) preview_rows: Vec<(D2D_RECT_F, HWND)>,
+    /// Instante do "reaparecer": a prévia espera mais quando a Dock acabou de sair
+    /// do auto-hide e o cursor já está sobre o ícone (senão ela abre só de passar).
+    pub(super) reveal_instant: Instant,
+    pub(super) revealed_at: Option<Instant>,
+    /// Intervalo atual do timer do auto-hide (entrada e saída têm ritmos diferentes).
+    pub(super) visibility_timer_ms: u32,
     pub(super) mouse_x_target: Option<f32>,
     pub(super) mouse_x_smooth: f32,
     pub(super) hover_intensity: f32,
@@ -503,10 +509,24 @@ impl DockState {
             return;
         }
         self.preview_pending = key;
+        // A Dock que acabou de reaparecer não é superfície livre: o cursor chegou
+        // pela borda e pode estar só "atravessando". A primeira prévia espera mais.
+        let just_revealed = self.revealed_at.is_some_and(|at| {
+            at.elapsed() < Duration::from_millis(PREVIEW_AFTER_REVEAL_DELAY_MS.into())
+        });
+        let delay = if self.preview_pending.is_some() {
+            if just_revealed {
+                PREVIEW_AFTER_REVEAL_DELAY_MS
+            } else {
+                TIMER_PREVIEW_MS
+            }
+        } else {
+            TIMER_PREVIEW_MS
+        };
         unsafe {
             let _ = KillTimer(Some(self.hwnd), TIMER_PREVIEW_ID);
             if self.preview_pending.is_some() {
-                let _ = SetTimer(Some(self.hwnd), TIMER_PREVIEW_ID, TIMER_PREVIEW_MS, None);
+                let _ = SetTimer(Some(self.hwnd), TIMER_PREVIEW_ID, delay, None);
             }
         }
     }
@@ -519,6 +539,21 @@ impl DockState {
         let Some(key) = self.preview_pending.take() else {
             return;
         };
+        if self.hidden_by_autohide {
+            return;
+        }
+        if let Some(at) = self.revealed_at {
+            if at.elapsed() < Duration::from_millis(PREVIEW_AFTER_REVEAL_DELAY_MS.into()) {
+                // Chegou cedo demais: reagenda em vez de abrir em cima do gesto
+                // que só encostou na borda.
+                self.preview_pending = Some(key);
+                unsafe {
+                    let _ = SetTimer(Some(self.hwnd), TIMER_PREVIEW_ID, TIMER_PREVIEW_MS, None);
+                }
+                return;
+            }
+            self.revealed_at = None;
+        }
         let Some((x, y)) = self.cursor_window_point() else {
             return;
         };
@@ -1900,7 +1935,7 @@ impl DockState {
             self.reveal_until.is_some() || self.hold_from_launcher || self.start_menu_open;
 
         let mut cursor = POINT::default();
-        let has_cursor = unsafe { GetCursorPos(&mut cursor).is_ok() };
+        let has_cursor = unsafe { GetCursorPos(&mut cursor) }.is_ok();
         if self.start_menu_open && has_cursor {
             // Com o Iniciar aberto a Dock pode não receber WM_MOUSEMOVE; a lupa
             // segue a posição do cursor lida a cada tick.
@@ -1911,6 +1946,13 @@ impl DockState {
         // e a borda inferior NÃO a revela: passar o mouse no fundo da tela
         // durante o jogo não pode cobrir nada. Só a tecla Windows (runner ou
         // Menu Iniciar) a mostra. Fora de tela cheia vale o hot corner.
+        //
+        // A Dock sumindo "sozinha" era consequência desta conta: ao abrir a
+        // prévia de janelas o cursor está ACIMA do ícone, onde o rect da
+        // janela da Dock ainda não chegou (ela cresce no tick seguinte). O tick
+        // via `inside_pill = false` e escondia a Dock junto com o painel. Por
+        // isso a permanência agora é medida pela faixa dela, não por
+        // `mouse_x_target`.
         let mut want_hide_auto = false;
         if (self.config.dock_auto_hide || fullscreen)
             && !forced_visible
@@ -1919,13 +1961,28 @@ impl DockState {
             && self.drag_source.is_none()
             && has_cursor
         {
-            let zone = (9.0 * self.scale).max(6.0) as i32;
-            let near_bottom = !fullscreen
-                && cursor.y >= self.monitor.bottom - zone
-                && cursor.x >= self.monitor.left
-                && cursor.x < self.monitor.right;
-            let inside_pill = self.mouse_x_target.is_some();
-            want_hide_auto = !(near_bottom || inside_pill);
+            want_hide_auto = if self.hidden_by_autohide {
+                // Fechada: reabre só encostando na borda inferior.
+                self.cursor_leaves_hot_corner(cursor, fullscreen)
+            } else {
+                // Aberta: mantém só enquanto o cursor estiver sobre a Dock (faixa
+                // com folga, que inclui a ampliação e o topo do painel de prévia).
+                !self.cursor_over_dock_band(cursor)
+            };
+        }
+
+        // Abrir e fechar do hot corner têm ritmos diferentes: a entrada responde
+        // na hora, a saída espera o cursor realmente sair da faixa.
+        let wanted_timer = if want_hide_auto {
+            TIMER_AUTOHIDE_HIDDEN_MS
+        } else {
+            TIMER_AUTOHIDE_MS
+        };
+        if wanted_timer != self.visibility_timer_ms {
+            self.visibility_timer_ms = wanted_timer;
+            unsafe {
+                let _ = SetTimer(Some(self.hwnd), TIMER_AUTOHIDE_ID, wanted_timer, None);
+            }
         }
 
         // Com o popup aberto, o timer não pode mexer em Z-order nem em posição:
@@ -1950,8 +2007,21 @@ impl DockState {
                     ),
                 );
             }
+            let was_hidden = self.hidden_by_autohide;
             self.fullscreen_active = fullscreen;
             self.hidden_by_autohide = want_hide_auto;
+            if want_hide_auto {
+                // Fechar a Dock não pode deixar hover, prévia ou timer de espera
+                // vivos: eram eles que reapareciam "sozinhos" depois.
+                self.close_preview();
+                self.cancel_preview_timer();
+                self.mouse_x_target = None;
+                self.hovered_index = None;
+                self.hover_target = 0.0;
+            } else if was_hidden {
+                self.reveal_instant = Instant::now();
+                self.revealed_at = Some(self.reveal_instant);
+            }
             self.reposition_window();
             if !self.hidden_by_autohide {
                 self.reassert_topmost();
@@ -1961,6 +2031,30 @@ impl DockState {
             // Enquanto estiver visível por atalho, compete com a Z-order do jogo.
             self.reassert_topmost();
         }
+    }
+
+    /// Cursor saiu do hot corner: fora da faixa da Dock e da borda inferior.
+    fn cursor_leaves_hot_corner(&self, cursor: POINT, fullscreen: bool) -> bool {
+        let near_bottom = !fullscreen
+            && cursor.y >= self.monitor.bottom - HOT_CORNER_ENTER_PX
+            && cursor.x >= self.monitor.left
+            && cursor.x < self.monitor.right;
+        !(near_bottom || self.cursor_over_dock_band(cursor))
+    }
+
+    /// Cursor dentro da faixa ocupada pela Dock: a janela inteira (ela cresce
+    /// para cima quando a ampliação ou a prévia de janelas abre) mais uma folga
+    /// para o caminho entre o ícone e o painel.
+    fn cursor_over_dock_band(&self, cursor: POINT) -> bool {
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(self.hwnd, &mut rect) }.is_err() {
+            return false;
+        }
+        let pad = HOT_CORNER_EXIT_PX;
+        cursor.x >= rect.left - pad
+            && cursor.x < rect.right + pad
+            && cursor.y >= rect.top - pad
+            && cursor.y < self.monitor.bottom + pad
     }
 }
 
@@ -2076,6 +2170,9 @@ pub(super) fn run_dock_loop(
         preview_hover: None,
         preview_rect: D2D_RECT_F::default(),
         preview_rows: Vec::new(),
+        reveal_instant: Instant::now(),
+        revealed_at: None,
+        visibility_timer_ms: TIMER_AUTOHIDE_MS,
         mouse_x_target: None,
         mouse_x_smooth: 0.0,
         hover_intensity: 0.0,
