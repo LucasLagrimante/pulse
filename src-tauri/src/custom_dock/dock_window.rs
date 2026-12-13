@@ -551,14 +551,21 @@ unsafe extern "system" fn dock_wndproc(
         WM_MOUSELEAVE => {
             state.tracking_mouse = false;
             if !state.menu_open {
-                // Leave sintético (layered window movida/redimensionada): o cursor
-                // continua sobre a parte VISÍVEL, então só reassina o tracking.
-                // O teste tem que ser a área visível, não `GetWindowRect`: a altura
-                // do painel fica reservada e transparente, não recebe hit, e a
-                // reassinatura no pixel alpha 0 devolve WM_MOUSELEAVE na hora.
-                if state.preview_key.is_some() && state.cursor_over_visible_part() {
-                    state.rearm_mouse_tracking();
-                    return LRESULT(0);
+                // Leave sintético (layered window movida/redimensionada) só pode
+                // reassinar sobre pixel PINTADO. A altura do painel, a folga
+                // lateral e o vão entre painel e pílula são alpha 0: reassinar
+                // ali devolve WM_MOUSELEAVE na hora (laço na thread da Dock).
+                // No vão o leave é engolido sem reassinar — a prévia fica aberta
+                // no trajeto até o painel, o tracking volta no primeiro
+                // WM_MOUSEMOVE sobre a parte pintada e, se o cursor sair de vez,
+                // quem fecha é o tick (`update_visibility_state`).
+                match state.leave_action() {
+                    LeaveAction::Rearm => {
+                        state.rearm_mouse_tracking();
+                        return LRESULT(0);
+                    }
+                    LeaveAction::SwallowGap => return LRESULT(0),
+                    LeaveAction::Close => {}
                 }
                 state.cancel_preview_timer();
                 if state.preview_key.is_some() {

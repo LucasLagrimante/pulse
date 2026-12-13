@@ -654,21 +654,48 @@ impl DockState {
         true
     }
 
-    /// Cursor sobre a parte VISÍVEL da Dock — pílula, painel de prévia e o vão
-    /// entre os dois (posição real, não a mensagem de leave). Descarta o
-    /// WM_MOUSELEAVE sintético que o Windows posta quando a layered window é
-    /// movida/redimensionada com o cursor ainda em cima dela.
+    /// Decisão do `WM_MOUSELEAVE` a partir da posição real do cursor.
+    pub(super) fn leave_action(&self) -> LeaveAction {
+        let Some((x, y)) = self.cursor_window_point() else {
+            return LeaveAction::Close;
+        };
+        leave_action(
+            self.preview_key.is_some(),
+            point_over_painted_part(x, y, self.pill_rect, self.preview_rect),
+            point_in_visible_part(x, y, self.pill_rect, self.preview_rect),
+        )
+    }
+
+    /// Fecha a prévia quando o cursor já não está na parte visível da Dock.
     ///
-    /// Não pode usar `GetWindowRect`: a altura do painel fica SEMPRE reservada
-    /// (`state.rs` em `compute_layout`) e é alpha 0, então a layered window não
-    /// recebe hit ali e o Windows devolve WM_MOUSELEAVE na hora — com o rect
-    /// inteiro a guarda reassinava para sempre (laço na thread da Dock, prévia
-    /// que nunca fecha, auto-hide desligado).
-    pub(super) fn cursor_over_visible_part(&self) -> bool {
-        match self.cursor_window_point() {
-            Some((x, y)) => point_in_visible_part(x, y, self.pill_rect, self.preview_rect),
-            None => false,
+    /// Saída pelo vão transparente **não** gera outro `WM_MOUSELEAVE` (o tracking
+    /// é deixado desligado de propósito, ver `LeaveAction::SwallowGap`), então o
+    /// tick é quem percebe que o cursor foi embora. Sem isso a prévia ficaria
+    /// aberta para sempre — e o auto-hide, que não roda com prévia aberta, junto.
+    fn close_preview_left_by_cursor(&mut self, cursor: POINT) {
+        if self.preview_key.is_none()
+            || self.menu_open
+            || self.drag_source.is_some()
+            || self.preview_rect.right <= self.preview_rect.left
+        {
+            return;
         }
+        let inside = point_in_visible_part(
+            (cursor.x - self.win_x) as f32,
+            (cursor.y - self.win_y) as f32,
+            self.pill_rect,
+            self.preview_rect,
+        );
+        if inside {
+            return;
+        }
+        self.cancel_preview_timer();
+        self.close_preview();
+        self.reposition_window();
+        self.mouse_x_target = None;
+        self.hovered_index = None;
+        self.hover_target = 0.0;
+        self.start_animation();
     }
 
     /// Reassina o aviso de saída (mover/redimensionar a layered window cancela o TME_LEAVE).
@@ -1986,6 +2013,9 @@ impl DockState {
 
         let mut cursor = POINT::default();
         let has_cursor = unsafe { GetCursorPos(&mut cursor) }.is_ok();
+        if has_cursor {
+            self.close_preview_left_by_cursor(cursor);
+        }
         if self.start_menu_open && has_cursor {
             // Com o Iniciar aberto a Dock pode não receber WM_MOUSEMOVE; a lupa
             // segue a posição do cursor lida a cada tick.
@@ -2128,6 +2158,44 @@ fn rect_contains(rect: D2D_RECT_F, x: f32, y: f32) -> bool {
         && y <= rect.bottom
 }
 
+/// Ponto sobre a parte **pintada** da Dock (pílula ou painel de prévia). Só ali
+/// a layered window recebe hit-test; o resto — área reservada, folga lateral e o
+/// vão entre painel e pílula — é alpha 0 e não recebe mouse.
+fn point_over_painted_part(x: f32, y: f32, pill: D2D_RECT_F, preview: D2D_RECT_F) -> bool {
+    rect_contains(pill, x, y) || rect_contains(preview, x, y)
+}
+
+/// O que fazer com um `WM_MOUSELEAVE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LeaveAction {
+    /// Leave sintético (layered window movida/redimensionada) com o cursor ainda
+    /// sobre a parte pintada: reassina o `TME_LEAVE` uma vez.
+    Rearm,
+    /// Cursor no vão transparente entre painel e pílula: engole o leave **sem**
+    /// reassinar. Reassinar sobre alpha 0 devolve `WM_MOUSELEAVE` na hora (laço);
+    /// a prévia fica aberta no trajeto e o tracking volta no primeiro
+    /// `WM_MOUSEMOVE` sobre a parte pintada. Se o cursor sair de vez, quem fecha
+    /// a prévia é o tick de visibilidade.
+    SwallowGap,
+    /// Cursor fora da parte visível: leave de verdade (fecha a prévia).
+    Close,
+}
+
+/// Decide o `WM_MOUSELEAVE` só pela geometria. `over_painted` é o que autoriza
+/// reassinar; `in_band` inclui o vão e serve para não fechar a prévia no trajeto.
+fn leave_action(has_preview: bool, over_painted: bool, in_band: bool) -> LeaveAction {
+    if !has_preview {
+        return LeaveAction::Close;
+    }
+    if over_painted {
+        LeaveAction::Rearm
+    } else if in_band {
+        LeaveAction::SwallowGap
+    } else {
+        LeaveAction::Close
+    }
+}
+
 /// Ponto sobre a parte VISÍVEL da Dock, em coordenadas de janela: pílula, painel
 /// de prévia (`vazio` = painel fechado) e o vão entre os dois.
 ///
@@ -2135,7 +2203,7 @@ fn rect_contains(rect: D2D_RECT_F, x: f32, y: f32) -> bool {
 /// como "dentro" transforma a guarda de `WM_MOUSELEAVE` em laço, porque o Windows
 /// posta o leave imediatamente a cada `TrackMouseEvent` feito com o cursor ali.
 fn point_in_visible_part(x: f32, y: f32, pill: D2D_RECT_F, preview: D2D_RECT_F) -> bool {
-    if rect_contains(pill, x, y) || rect_contains(preview, x, y) {
+    if point_over_painted_part(x, y, pill, preview) {
         return true;
     }
     // Vão entre o painel e a pílula: o cursor atravessa essa faixa indo do painel
@@ -2448,6 +2516,38 @@ mod tests {
             pill,
             D2D_RECT_F::default()
         ));
+    }
+
+    #[test]
+    fn vao_entre_painel_e_pilula_nao_reassina_tracking() {
+        // Geometria do bloqueio do QA #89 (com ampliação `preview.bottom` fica
+        // ACIMA de `pill.top`): a faixa entre painel e pílula é alpha 0 — o
+        // painel só é pintado em `preview_rect`. Reassinar o tracking ali
+        // devolve WM_MOUSELEAVE na hora, então o leave tem que ser engolido.
+        let pill = D2D_RECT_F {
+            left: 20.0,
+            top: 300.0,
+            right: 280.0,
+            bottom: 348.0,
+        };
+        let preview = D2D_RECT_F {
+            left: 40.0,
+            top: 180.0,
+            right: 240.0,
+            bottom: 294.0,
+        };
+        // Vão: dentro da faixa visível, mas em pixel transparente.
+        assert!(point_in_visible_part(150.0, 297.0, pill, preview));
+        assert!(!point_over_painted_part(150.0, 297.0, pill, preview));
+        assert_eq!(leave_action(true, false, true), LeaveAction::SwallowGap);
+        // Pílula e painel são pintados: leave sintético pode reassinar.
+        assert!(point_over_painted_part(150.0, 320.0, pill, preview));
+        assert!(point_over_painted_part(150.0, 200.0, pill, preview));
+        assert_eq!(leave_action(true, true, true), LeaveAction::Rearm);
+        // Área reservada / folga lateral: leave de verdade.
+        assert_eq!(leave_action(true, false, false), LeaveAction::Close);
+        // Sem prévia aberta não há o que reassinar.
+        assert_eq!(leave_action(false, true, true), LeaveAction::Close);
     }
 
     #[test]
