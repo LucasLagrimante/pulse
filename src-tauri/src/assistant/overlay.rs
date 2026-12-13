@@ -619,13 +619,15 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
             Anchor::BottomRight => area.right - pw - margin,
         };
         let mut y = area.bottom - ph - (MARGIN_Y * scale).round() as i32;
-        // A Dock do Pulse também é topmost e ocupa a base da tela: o overlay
-        // fica acima dela, senão as duas disputam a Z-order e piscam juntas.
-        if let Some((left, top, right, bottom)) = crate::custom_dock::dock_window::visible_rect() {
+        // A Dock do Pulse também é topmost e ocupa a base da tela: o overlay fica
+        // sempre acima da PÍLULA (rect ocupado, mesmo com a Dock auto-oculta) para
+        // não pular quando ela aparece. O rect visível da janela inclui a altura
+        // reservada do painel de janelas e jogaria o overlay longe demais.
+        if let Some((left, top, right, _bottom)) = crate::custom_dock::dock_window::occupied_rect()
+        {
             let overlaps_x = x < right && x + pw > left;
-            let overlaps_y = y < bottom && y + ph > top;
-            if overlaps_x && overlaps_y {
-                y = top - ph - margin;
+            if overlaps_x {
+                y = (top - ph - margin).max(area.top);
             }
         }
         let rect = (x, y, pw, ph);

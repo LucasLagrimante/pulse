@@ -568,6 +568,9 @@ impl DockState {
         self.preview_hover = None;
         self.reposition_window();
         self.render();
+        // Redimensionar/posicionar a layered window cancela o TME_LEAVE; reassina
+        // para não perder o aviso de saída por causa do primeiro frame do painel.
+        self.rearm_mouse_tracking();
     }
 
     /// Mantém o painel enquanto o cursor estiver nele ou no próprio ícone.
@@ -628,15 +631,55 @@ impl DockState {
         if !inside_panel {
             return false;
         }
-        if let Some((_, hwnd)) = self.preview_rows.iter().find(|(rect, _)| {
-            x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
-        }) {
-            focus_window_reliable(*hwnd);
-        }
+        let target = self
+            .preview_rows
+            .iter()
+            .find(|(rect, _)| {
+                x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+            })
+            .map(|(_, hwnd)| *hwnd);
+        // Fecha o painel antes de focar: o foco troca o foreground e dispara
+        // WM_MOUSELEAVE/WM_ACTIVATE; mexer no layout depois disso re-entrava e
+        // travava a thread da Dock.
         self.close_preview();
         self.reposition_window();
         self.render();
+        if let Some(hwnd) = target {
+            shell_log::info(
+                "dock_preview",
+                format!("clique na janela alvo 0x{:x}", hwnd.0 as isize),
+            );
+            focus_window_async(hwnd);
+        }
         true
+    }
+
+    /// Cursor físico dentro do rect atual da Dock (posição real, não a mensagem de
+    /// leave). Descarta WM_MOUSELEAVE sintético do Windows quando a layered window
+    /// muda de tamanho antes do UpdateLayeredWindow com o bitmap novo (alpha 0).
+    pub(super) fn cursor_inside_window(&self) -> bool {
+        let mut pt = POINT::default();
+        if unsafe { GetCursorPos(&mut pt) }.is_err() {
+            return false;
+        }
+        let mut r = RECT::default();
+        if unsafe { GetWindowRect(self.hwnd, &mut r) }.is_err() {
+            return false;
+        }
+        pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
+    }
+
+    /// Reassina o aviso de saída (mover/redimensionar a layered window cancela o TME_LEAVE).
+    pub(super) fn rearm_mouse_tracking(&mut self) {
+        let mut tme = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.hwnd,
+            dwHoverTime: 0,
+        };
+        if unsafe { TrackMouseEvent(&mut tme) }.is_ok() {
+            self.tracking_mouse = true;
+        }
     }
 
     fn cursor_window_point(&self) -> Option<(f32, f32)> {
@@ -671,14 +714,15 @@ impl DockState {
         };
         let total_w = rest_icons_w + zoom_extra_w + m.shadow_pad * 2.0;
         let preview_rows = self.preview_row_count();
-        let preview_extra = if preview_rows > 0 {
-            preview_rows as f32 * PREVIEW_ROW_H * self.scale
-                + 2.0 * PREVIEW_PAD * self.scale
-                + PREVIEW_GAP * self.scale
-        } else {
-            0.0
-        };
-        let top_headroom = (m.max_icon - m.base_icon) + m.tooltip_space + preview_extra;
+        // A altura do painel fica SEMPRE reservada (linhas máximas). Redimensionar
+        // a janela layered no meio do hover faz o Windows disparar WM_MOUSELEAVE
+        // sintético antes do UpdateLayeredWindow com o bitmap novo (alpha 0), o que
+        // fechava a prévia e piscava a Dock. Com altura fixa não existe resize
+        // durante a interação; a área extra é transparente e recebe clique através.
+        let reserved_preview_extra = PREVIEW_MAX_ROWS as f32 * PREVIEW_ROW_H * self.scale
+            + 2.0 * PREVIEW_PAD * self.scale
+            + PREVIEW_GAP * self.scale;
+        let top_headroom = (m.max_icon - m.base_icon) + m.tooltip_space + reserved_preview_extra;
         let total_h = top_headroom + m.pill_height() + m.shadow_pad;
 
         let base_left = (total_w - rest_icons_w) * 0.5 + m.pad_x;
@@ -725,6 +769,10 @@ impl DockState {
             right: pill_right,
             bottom: pill_bottom,
         };
+        // Referência estável para o overlay do assistente (fica acima da pílula,
+        // não da janela inteira que reserva altura do painel de janelas).
+        DOCK_PILL_TOP.store(pill_top.round() as i32, Ordering::Relaxed);
+        DOCK_PILL_BOTTOM.store(pill_bottom.round() as i32, Ordering::Relaxed);
 
         let icon_bottom = pill_bottom - m.pad_bottom;
         let mut x = pill_left + m.pad_x;
@@ -1451,7 +1499,7 @@ impl DockState {
                 }
                 Some(i) => {
                     let next = item.windows[(i + 1) % item.windows.len()];
-                    focus_window_reliable(next);
+                    focus_window_async(next);
                 }
                 None => {
                     let target = item
@@ -1460,7 +1508,7 @@ impl DockState {
                         .copied()
                         .find(|&h| IsWindow(Some(h)).as_bool() && !IsIconic(h).as_bool())
                         .unwrap_or(item.windows[0]);
-                    focus_window_reliable(target);
+                    focus_window_async(target);
                 }
             }
         }
@@ -1616,7 +1664,7 @@ impl DockState {
             } else {
                 (cur + item.windows.len() - 1) % item.windows.len()
             };
-            focus_window_reliable(item.windows[next]);
+            focus_window_async(item.windows[next]);
         }
     }
 
@@ -1760,7 +1808,7 @@ impl DockState {
             if cmd >= MENU_FOCUS_WINDOW_BASE {
                 let wi = (cmd - MENU_FOCUS_WINDOW_BASE) as usize;
                 if let Some(&target_hwnd) = open_hwnds.get(wi) {
-                    focus_window_reliable(target_hwnd);
+                    focus_window_async(target_hwnd);
                 }
                 return;
             }
@@ -2047,15 +2095,26 @@ impl DockState {
     /// Cursor dentro da faixa ocupada pela Dock: a janela inteira (ela cresce
     /// para cima quando a ampliação ou a prévia de janelas abre) mais uma folga
     /// para o caminho entre o ícone e o painel.
+    /// Cursor dentro da faixa ocupada pela Dock: da parte VISÍVEL (pílula ou topo
+    /// do painel) até a borda inferior, com folga lateral. Não usa o topo do rect
+    /// da janela porque a altura do painel fica reservada (transparente) o tempo
+    /// todo — o rect sozinho manteria a Dock aberta no meio da tela.
     fn cursor_over_dock_band(&self, cursor: POINT) -> bool {
         let mut rect = RECT::default();
         if unsafe { GetWindowRect(self.hwnd, &mut rect) }.is_err() {
             return false;
         }
+        let visible_top =
+            if self.preview_key.is_some() && self.preview_rect.right > self.preview_rect.left {
+                self.preview_rect.top
+            } else {
+                self.pill_rect.top
+            };
         let pad = HOT_CORNER_EXIT_PX;
+        let top = rect.top + visible_top as i32 - pad;
         cursor.x >= rect.left - pad
             && cursor.x < rect.right + pad
-            && cursor.y >= rect.top - pad
+            && cursor.y >= top
             && cursor.y < self.monitor.bottom + pad
     }
 }

@@ -28,7 +28,7 @@ use std::{
     os::windows::ffi::OsStrExt,
     path::Path,
     sync::{
-        atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicUsize, Ordering},
         mpsc, Mutex, OnceLock,
     },
     thread::{self, JoinHandle},
@@ -172,6 +172,11 @@ const PKEY_AUMID: windows::Win32::Foundation::PROPERTYKEY =
     };
 
 static DOCK_HWND: AtomicIsize = AtomicIsize::new(0);
+/// Faixa VISÍVEL da Dock (pílula), em coordenadas de cliente da janela da Dock.
+/// A janela reserva altura extra para o painel de janelas; usar o rect inteiro
+/// jogava qualquer janela ancorada "acima da Dock" para muito longe.
+static DOCK_PILL_TOP: AtomicI32 = AtomicI32::new(0);
+static DOCK_PILL_BOTTOM: AtomicI32 = AtomicI32::new(0);
 static DOCK_RUNNING: AtomicBool = AtomicBool::new(false);
 static ITEM_COUNT: AtomicUsize = AtomicUsize::new(0);
 static DOCK_THREAD: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
@@ -215,6 +220,26 @@ pub fn visible_rect() -> Option<(i32, i32, i32, i32)> {
         rect.right,
         rect.bottom,
     ))
+}
+
+/// Área ocupada pela Dock mesmo quando ela está auto-oculta (pílula). É a
+/// referência estável para janelas que devem ficar "acima da Dock": usar o rect
+/// visível fazia o overlay pular toda vez que a Dock aparecia/sumia.
+pub fn occupied_rect() -> Option<(i32, i32, i32, i32)> {
+    let raw = DOCK_HWND.load(Ordering::SeqCst);
+    if raw == 0 || !is_running() {
+        return None;
+    }
+    let hwnd = HWND(raw as *mut _);
+    let mut rect = RECT::default();
+    unsafe {
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return None;
+        }
+    }
+    let top = rect.top + DOCK_PILL_TOP.load(Ordering::SeqCst);
+    let bottom = rect.top + DOCK_PILL_BOTTOM.load(Ordering::SeqCst);
+    (bottom > top && rect.right > rect.left).then_some((rect.left, top, rect.right, bottom))
 }
 
 /// Re-alinha a AppBar inferior após a barra nativa do Windows ser ocultada
@@ -526,6 +551,12 @@ unsafe extern "system" fn dock_wndproc(
         WM_MOUSELEAVE => {
             state.tracking_mouse = false;
             if !state.menu_open {
+                // Leave sintético (layered window redimensionada): o cursor segue
+                // dentro do rect, então só reassina o tracking.
+                if state.preview_key.is_some() && state.cursor_inside_window() {
+                    state.rearm_mouse_tracking();
+                    return LRESULT(0);
+                }
                 state.cancel_preview_timer();
                 if state.preview_key.is_some() {
                     state.close_preview();
@@ -747,6 +778,16 @@ fn create_dock_fonts(
             DWRITE_TEXT_ALIGNMENT_LEADING,
         )?,
     ))
+}
+
+/// Foca sem bloquear a thread da Dock: `SetForegroundWindow`/`SwitchToThisWindow`
+/// podem sincronizar com a thread do app alvo (WM_ACTIVATE/SENDMESSAGE) e travar
+/// a Dock por segundos quando o alvo está ocupado. O clique só dispara e segue.
+pub(super) fn focus_window_async(hwnd: HWND) {
+    let raw = hwnd.0 as isize;
+    std::thread::spawn(move || {
+        focus_window_reliable(HWND(raw as *mut _));
+    });
 }
 
 fn focus_window_reliable(hwnd: HWND) {
