@@ -80,6 +80,43 @@ Caveat: a medição foi feita com a instância do usuário aberta (janela parada
 o estado real do app, mas não um arranque limpo — para comparar entre versões,
 meça sempre nas mesmas condições.
 
+### Amostra 2026-12-12 (v1.11.6, host de voz carregado)
+
+Mesma bancada (13 processos, 3 raízes + 10 descendentes, 29,3 s): WorkingSet
+**496,5 MB** (494,1–498,1), privada **3.540,3 MB** (3.528,0–3.550,1), CPU
+**1,67% de 24 núcleos** (40,0% de um núcleo). O WorkingSet caiu 269 MB e a
+privada subiu 6,5x contra a amostra anterior — não é regressão do backend: é o
+`pulse-assistant-host.exe`, que não estava na árvore em 2026-12-08.
+
+Atribuição por processo (privada / WorkingSet / CPU na janela de 30 s):
+
+| processo | pid | privada | WorkingSet | CPU |
+| --- | --- | --- | --- | --- |
+| `pulse-assistant-host` | 41504 | 2.828,3 MB | 24,8 MB | 0,03 s |
+| `msedgewebview2` (renderer) | 30040 | 272,5 MB | 49,1 MB | 8,56 s |
+| `msedgewebview2` (renderer) | 30224 | 145,9 MB | 132,2 MB | 2,67 s |
+| `pulse-windows` (principal) | 29792 | 69,2 MB | 46,8 MB | 0,23 s |
+| outros 9 (browser/GPU/utility + 2 filhos) | — | 224 MB | 243 MB | 0,8 s |
+
+Leitura:
+
+- **O commit do host é modelo, não vazamento.** `assistant/models` tem 4,4 GB
+  (`parakeet-ultra-fp32` 2,4 GB, `whisper-turbo` 990 MB, `kokoro-int8` 182 MB,
+  …) e o processo carrega o ASR. WorkingSet de 24,8 MB com 2.828 MB privados é
+  o estado **depois** do `Command::Unload`: `trim_working_set()` devolve páginas
+  do conjunto de trabalho, mas o commit continua retido pelo alocador do ONNX
+  Runtime — a retenção de arena está documentada no próprio `main.rs`.
+- **A CPU do repouso não vem do backend.** O processo principal gasta 0,23 s em
+  30 s; 11,2 s dos 12,3 s da árvore estão em dois renderers do WebView2. É a
+  mesma conclusão da amostra anterior, agora com atribuição por processo.
+- **Baseline só é comparável com o mesmo conjunto de processos.** Duas amostras
+  com WorkingSet/privada em direções opostas não são regressão se uma tem o host
+  de voz carregado e a outra não. Registre no `note` do `--append` (host
+  presente, modelo carregado, app em uso) — sem isso o número vira susto.
+- O resumo agrega a árvore e esconde quem pesa; para atribuir, repita o snapshot
+  por PID (`Get-Process -Id`) e tire o delta de `TotalProcessorTime` — mesma
+  janela de 30 s, mesmo intervalo mínimo de 3,5 s.
+
 ## Por módulo
 
 Pendente. O ciclo de cron não dirige a UI do app instalado (abrir a janela
