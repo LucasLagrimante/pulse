@@ -63,6 +63,9 @@ pub struct BetaFeaturesConfig {
     pub dock_hide_native_taskbar: bool,
     /// Ampliação suave dos ícones ao passar o cursor sobre a dock.
     pub dock_magnification: bool,
+    /// Cada janela de um app com várias janelas ganha um ícone próprio na dock.
+    #[serde(default)]
+    pub dock_separate_windows: bool,
     /// Tamanho base dos ícones da dock em pixels lógicos (32..=64).
     pub dock_icon_size: u32,
     /// Tema visual do Pulse Shell (`"light"` ou `"dark"`), sincronizado com o app.
@@ -101,6 +104,7 @@ impl Default for BetaFeaturesConfig {
             dock_auto_hide: false,
             dock_hide_native_taskbar: false,
             dock_magnification: true,
+            dock_separate_windows: false,
             dock_icon_size: DEFAULT_DOCK_ICON_SIZE,
             dock_theme: "light".to_owned(),
             dock_pinned_apps: Vec::new(),
@@ -279,6 +283,7 @@ pub struct DockSettingsPatch {
     pub dock_auto_hide: Option<bool>,
     pub dock_hide_native_taskbar: Option<bool>,
     pub dock_magnification: Option<bool>,
+    pub dock_separate_windows: Option<bool>,
     pub dock_icon_size: Option<u32>,
     pub dock_pinned_apps: Option<Vec<String>>,
     pub dock_unpinned_order: Option<Vec<String>>,
@@ -539,6 +544,9 @@ pub fn update_dock_settings_sync(
         let _ = patch.dock_hide_native_taskbar;
         if let Some(mag) = patch.dock_magnification {
             config.dock_magnification = mag;
+        }
+        if let Some(separate) = patch.dock_separate_windows {
+            config.dock_separate_windows = separate;
         }
         if let Some(icon_size) = patch.dock_icon_size {
             config.dock_icon_size = icon_size;

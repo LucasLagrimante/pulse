@@ -92,6 +92,8 @@ export type BetaFeaturesConfig = {
   dockAutoHide: boolean;
   dockHideNativeTaskbar: boolean;
   dockMagnification: boolean;
+  /** Cada janela de um app com várias janelas ganha um ícone próprio na Dock. */
+  dockSeparateWindows?: boolean;
   dockIconSize: number;
   dockTheme: string;
   dockPinnedApps: string[];
@@ -139,6 +141,7 @@ export const DEFAULT_BETA_FEATURES: BetaFeaturesConfig = {
   dockAutoHide: false,
   dockHideNativeTaskbar: false,
   dockMagnification: true,
+  dockSeparateWindows: false,
   dockIconSize: 44,
   dockTheme: "light",
   dockPinnedApps: [],
