@@ -551,9 +551,12 @@ unsafe extern "system" fn dock_wndproc(
         WM_MOUSELEAVE => {
             state.tracking_mouse = false;
             if !state.menu_open {
-                // Leave sintético (layered window redimensionada): o cursor segue
-                // dentro do rect, então só reassina o tracking.
-                if state.preview_key.is_some() && state.cursor_inside_window() {
+                // Leave sintético (layered window movida/redimensionada): o cursor
+                // continua sobre a parte VISÍVEL, então só reassina o tracking.
+                // O teste tem que ser a área visível, não `GetWindowRect`: a altura
+                // do painel fica reservada e transparente, não recebe hit, e a
+                // reassinatura no pixel alpha 0 devolve WM_MOUSELEAVE na hora.
+                if state.preview_key.is_some() && state.cursor_over_visible_part() {
                     state.rearm_mouse_tracking();
                     return LRESULT(0);
                 }

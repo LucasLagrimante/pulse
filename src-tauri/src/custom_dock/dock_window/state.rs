@@ -654,19 +654,21 @@ impl DockState {
         true
     }
 
-    /// Cursor físico dentro do rect atual da Dock (posição real, não a mensagem de
-    /// leave). Descarta WM_MOUSELEAVE sintético do Windows quando a layered window
-    /// muda de tamanho antes do UpdateLayeredWindow com o bitmap novo (alpha 0).
-    pub(super) fn cursor_inside_window(&self) -> bool {
-        let mut pt = POINT::default();
-        if unsafe { GetCursorPos(&mut pt) }.is_err() {
-            return false;
+    /// Cursor sobre a parte VISÍVEL da Dock — pílula, painel de prévia e o vão
+    /// entre os dois (posição real, não a mensagem de leave). Descarta o
+    /// WM_MOUSELEAVE sintético que o Windows posta quando a layered window é
+    /// movida/redimensionada com o cursor ainda em cima dela.
+    ///
+    /// Não pode usar `GetWindowRect`: a altura do painel fica SEMPRE reservada
+    /// (`state.rs` em `compute_layout`) e é alpha 0, então a layered window não
+    /// recebe hit ali e o Windows devolve WM_MOUSELEAVE na hora — com o rect
+    /// inteiro a guarda reassinava para sempre (laço na thread da Dock, prévia
+    /// que nunca fecha, auto-hide desligado).
+    pub(super) fn cursor_over_visible_part(&self) -> bool {
+        match self.cursor_window_point() {
+            Some((x, y)) => point_in_visible_part(x, y, self.pill_rect, self.preview_rect),
+            None => false,
         }
-        let mut r = RECT::default();
-        if unsafe { GetWindowRect(self.hwnd, &mut r) }.is_err() {
-            return false;
-        }
-        pt.x >= r.left && pt.x < r.right && pt.y >= r.top && pt.y < r.bottom
     }
 
     /// Reassina o aviso de saída (mover/redimensionar a layered window cancela o TME_LEAVE).
@@ -2092,9 +2094,6 @@ impl DockState {
         !(near_bottom || self.cursor_over_dock_band(cursor))
     }
 
-    /// Cursor dentro da faixa ocupada pela Dock: a janela inteira (ela cresce
-    /// para cima quando a ampliação ou a prévia de janelas abre) mais uma folga
-    /// para o caminho entre o ícone e o painel.
     /// Cursor dentro da faixa ocupada pela Dock: da parte VISÍVEL (pílula ou topo
     /// do painel) até a borda inferior, com folga lateral. Não usa o topo do rect
     /// da janela porque a altura do painel fica reservada (transparente) o tempo
@@ -2117,6 +2116,36 @@ impl DockState {
             && cursor.y >= top
             && cursor.y < self.monitor.bottom + pad
     }
+}
+
+/// Rect contém o ponto (rect vazio — `right <= left` — nunca contém).
+fn rect_contains(rect: D2D_RECT_F, x: f32, y: f32) -> bool {
+    rect.right > rect.left
+        && rect.bottom > rect.top
+        && x >= rect.left
+        && x <= rect.right
+        && y >= rect.top
+        && y <= rect.bottom
+}
+
+/// Ponto sobre a parte VISÍVEL da Dock, em coordenadas de janela: pílula, painel
+/// de prévia (`vazio` = painel fechado) e o vão entre os dois.
+///
+/// A área reservada para o painel é alpha 0 e transparente ao hit-test: contá-la
+/// como "dentro" transforma a guarda de `WM_MOUSELEAVE` em laço, porque o Windows
+/// posta o leave imediatamente a cada `TrackMouseEvent` feito com o cursor ali.
+fn point_in_visible_part(x: f32, y: f32, pill: D2D_RECT_F, preview: D2D_RECT_F) -> bool {
+    if rect_contains(pill, x, y) || rect_contains(preview, x, y) {
+        return true;
+    }
+    // Vão entre o painel e a pílula: o cursor atravessa essa faixa indo do painel
+    // para o ícone, e o painel continua aberto durante o trajeto.
+    preview.right > preview.left
+        && preview.bottom > preview.top
+        && x >= preview.left
+        && x <= preview.right
+        && y > preview.bottom
+        && y < pill.top
 }
 
 /// Decide se a Dock deve ficar oculta pelo auto-hide neste tick.
@@ -2380,6 +2409,45 @@ mod tests {
         assert!(!auto_hide_after_tick(false, false, true, true));
         // Aberta com o cursor fora da faixa → esconde.
         assert!(auto_hide_after_tick(false, false, false, false));
+    }
+
+    #[test]
+    fn area_reservada_do_painel_nao_conta_como_dentro_da_dock() {
+        // Janela de 300x420 com a pílula embaixo, o painel de prévia acima dela e
+        // a altura reservada (alpha 0) no topo — chão do laço de WM_MOUSELEAVE.
+        let pill = D2D_RECT_F {
+            left: 20.0,
+            top: 300.0,
+            right: 280.0,
+            bottom: 348.0,
+        };
+        let preview = D2D_RECT_F {
+            left: 40.0,
+            top: 180.0,
+            right: 240.0,
+            bottom: 294.0,
+        };
+        // Pílula, painel e o vão entre os dois contam como "dentro".
+        assert!(point_in_visible_part(150.0, 320.0, pill, preview));
+        assert!(point_in_visible_part(150.0, 200.0, pill, preview));
+        assert!(point_in_visible_part(150.0, 296.0, pill, preview));
+        // Área reservada acima do painel: transparente, não recebe hit, não conta.
+        assert!(!point_in_visible_part(150.0, 60.0, pill, preview));
+        // Fora da largura visível (folga lateral) também não conta.
+        assert!(!point_in_visible_part(5.0, 320.0, pill, preview));
+        // Painel fechado: o rect vazio não conta, a pílula continua contando.
+        assert!(!point_in_visible_part(
+            150.0,
+            200.0,
+            pill,
+            D2D_RECT_F::default()
+        ));
+        assert!(point_in_visible_part(
+            150.0,
+            320.0,
+            pill,
+            D2D_RECT_F::default()
+        ));
     }
 
     #[test]
