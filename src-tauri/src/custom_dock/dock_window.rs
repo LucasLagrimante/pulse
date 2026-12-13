@@ -56,7 +56,8 @@ use windows::{
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP,
+                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS,
+                DWRITE_WORD_WRAPPING_NO_WRAP,
             },
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -130,6 +131,16 @@ const TIMER_AUTOHIDE_ID: usize = 2;
 const TIMER_AUTOHIDE_MS: u32 = 120;
 const TIMER_ANIM_ID: usize = 3;
 const TIMER_ANIM_MS: u32 = 16;
+/// Espera antes de abrir a lista de janelas do ícone sob o cursor.
+const TIMER_PREVIEW_ID: usize = 4;
+const TIMER_PREVIEW_MS: u32 = 400;
+
+/// Medidas do painel de janelas (hover), em pixels lógicos.
+const PREVIEW_WIDTH: f32 = 236.0;
+const PREVIEW_ROW_H: f32 = 24.0;
+const PREVIEW_PAD: f32 = 6.0;
+const PREVIEW_GAP: f32 = 8.0;
+const PREVIEW_MAX_ROWS: usize = 8;
 
 const MENU_NEW_WINDOW: u32 = 1001;
 const MENU_PIN_TOGGLE: u32 = 1002;
@@ -493,12 +504,23 @@ unsafe extern "system" fn dock_wndproc(
                 }
             }
 
+            // Painel de janelas aberto: o cursor nele não pode desfazer a lupa.
+            if state.update_preview_hover(x, y) {
+                return LRESULT(0);
+            }
+
             state.apply_hover(x, y);
+            state.update_preview_intent(x, y);
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
             state.tracking_mouse = false;
             if !state.menu_open {
+                state.cancel_preview_timer();
+                if state.preview_key.is_some() {
+                    state.close_preview();
+                    state.reposition_window();
+                }
                 state.mouse_x_target = None;
                 state.hovered_index = None;
                 state.hover_target = 0.0;
@@ -518,12 +540,17 @@ unsafe extern "system" fn dock_wndproc(
         WM_LBUTTONUP => {
             let x = (lparam.0 & 0xFFFF) as i16 as f32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+            if state.click_preview(x, y) {
+                return LRESULT(0);
+            }
             state.finish_drag_or_click(x, y);
             LRESULT(0)
         }
         WM_RBUTTONUP => {
             let x = (lparam.0 & 0xFFFF) as i16 as f32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+            state.cancel_preview_timer();
+            state.close_preview();
             state.handle_right_click(x, y);
             LRESULT(0)
         }
@@ -548,6 +575,9 @@ unsafe extern "system" fn dock_wndproc(
                     }
                     TIMER_ANIM_ID => {
                         state.step_animation();
+                    }
+                    TIMER_PREVIEW_ID => {
+                        state.show_preview();
                     }
                     _ => {}
                 }
@@ -642,7 +672,15 @@ unsafe extern "system" fn dock_wndproc(
 fn create_dock_fonts(
     dwrite: &IDWriteFactory,
     scale: f32,
-) -> Result<(IDWriteTextFormat, IDWriteTextFormat, IDWriteTextFormat), String> {
+) -> Result<
+    (
+        IDWriteTextFormat,
+        IDWriteTextFormat,
+        IDWriteTextFormat,
+        IDWriteTextFormat,
+    ),
+    String,
+> {
     let mut fonts: Option<IDWriteFontCollection> = None;
     let _ = unsafe { dwrite.GetSystemFontCollection(&mut fonts, false) };
     let has_font = |name: PCWSTR| {
@@ -659,7 +697,8 @@ fn create_dock_fonts(
     };
 
     let make = |weight: windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT,
-                size: f32|
+                size: f32,
+                align: windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT|
      -> Result<IDWriteTextFormat, String> {
         unsafe {
             let fmt = dwrite
@@ -673,7 +712,7 @@ fn create_dock_fonts(
                     w!("pt-BR"),
                 )
                 .map_err(|e| format!("CreateTextFormat (Dock) falhou: {e}"))?;
-            let _ = fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = fmt.SetTextAlignment(align);
             let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             Ok(fmt)
@@ -681,9 +720,22 @@ fn create_dock_fonts(
     };
 
     Ok((
-        make(DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5)?,
-        make(DWRITE_FONT_WEIGHT_BOLD, 9.5)?,
-        make(DWRITE_FONT_WEIGHT_SEMI_BOLD, 17.0)?,
+        make(
+            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            11.5,
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+        )?,
+        make(DWRITE_FONT_WEIGHT_BOLD, 9.5, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+        make(
+            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            17.0,
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+        )?,
+        make(
+            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            11.5,
+            DWRITE_TEXT_ALIGNMENT_LEADING,
+        )?,
     ))
 }
 
@@ -929,10 +981,45 @@ fn window_aumid(hwnd: HWND) -> Option<String> {
 
 fn source_key(source: &str) -> String {
     if let Some(aumid) = source.strip_prefix(APPS_FOLDER) {
-        format!("aumid:{}", aumid.to_lowercase())
-    } else {
-        source.to_lowercase()
+        return format!("aumid:{}", aumid.to_lowercase());
     }
+    let lower = source.to_lowercase();
+    let mut parts: Vec<String> = Vec::new();
+    for segment in lower.split(['\\', '/']) {
+        // Pastas `app-1.2.3` (Squirrel/Electron) trocam a cada atualização do app.
+        if is_version_segment(segment) {
+            continue;
+        }
+        parts.push(normalize_package_segment(segment));
+    }
+    parts.join("\\")
+}
+
+/// `app-1.0.9271`, `app-4.38.125`: pasta de versão de app Electron.
+fn is_version_segment(segment: &str) -> bool {
+    let Some(rest) = segment.strip_prefix("app-") else {
+        return false;
+    };
+    let groups: Vec<&str> = rest.split('.').collect();
+    groups.len() >= 2
+        && groups
+            .iter()
+            .all(|group| !group.is_empty() && group.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// `Pacote_1.2.3.0_x64__hash` → `Pacote__hash`: o nome do pacote MSIX muda de
+/// versão a cada update e o caminho em `WindowsApps` deixava de casar com o fixado.
+fn normalize_package_segment(segment: &str) -> String {
+    let Some((_, hash)) = segment.rsplit_once("__") else {
+        return segment.to_owned();
+    };
+    let Some((name, _)) = segment.split_once('_') else {
+        return segment.to_owned();
+    };
+    if name.is_empty() || hash.is_empty() {
+        return segment.to_owned();
+    }
+    format!("{name}__{hash}")
 }
 
 fn display_name_from_source(source: &str) -> String {
@@ -1004,6 +1091,17 @@ fn menu_window_title(hwnd: HWND) -> String {
     }
 }
 
+/// Título curto (sem o escape de menu) para rótulos e lista de janelas do hover.
+fn short_window_title(hwnd: HWND, max: usize) -> String {
+    let mut buf = [0u16; 512];
+    let len = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..len])
+        .trim()
+        .chars()
+        .take(max)
+        .collect()
+}
+
 fn launch_source(source: &str) {
     let target = if source.starts_with(APPS_FOLDER) {
         source.to_owned()
@@ -1064,6 +1162,32 @@ fn xml_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_key_ignores_versioned_install_folders() {
+        let old_discord =
+            source_key(r"C:\Users\dev\AppData\Local\Discord\app-1.0.9271\Discord.exe");
+        let new_discord =
+            source_key(r"C:\Users\dev\AppData\Local\Discord\app-1.0.9273\Discord.exe");
+        assert_eq!(old_discord, new_discord);
+
+        let old_term = source_key(
+            r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe",
+        );
+        let new_term = source_key(
+            r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.26.1.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe",
+        );
+        assert_eq!(old_term, new_term);
+
+        let code = source_key(r"C:\Users\dev\AppData\Local\Programs\Microsoft VS Code\Code.exe");
+        assert_ne!(old_discord, code);
+        assert_eq!(
+            source_key(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+            r"c:\program files\google\chrome\application\chrome.exe"
+        );
+        assert!(!is_version_segment("app-1"));
+        assert!(is_version_segment("app-4.38.125"));
+    }
 
     #[test]
     fn store_app_id_resolves_windowsapps_manifest() {

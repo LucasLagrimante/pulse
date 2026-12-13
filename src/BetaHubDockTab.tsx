@@ -33,6 +33,7 @@ export type DockPatch = Partial<{
   dockAutoHide: boolean;
   dockHideNativeTaskbar: boolean;
   dockMagnification: boolean;
+  dockSeparateWindows: boolean;
   dockIconSize: number;
   dockPinnedApps: string[];
   topBarWidgets: TopBarWidgetId[];
@@ -294,6 +295,27 @@ export function BetaHubDockTab({
                         onChange={e =>
                           void handleDockPatch("dockMagnification", {
                             dockMagnification: e.target.checked,
+                          })
+                        }
+                      />
+                    </label>
+
+                    <label className="beta-option-row">
+                      <div>
+                        <strong>Separar janelas em ícones próprios</strong>
+                        <span>
+                          Apps com mais de uma janela (VS Code, Discord, navegador) ganham um
+                          ícone por janela na Dock, em vez de um ícone com contador.
+                        </span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        aria-label="Separar janelas em ícones próprios na Dock"
+                        checked={config.dockSeparateWindows ?? false}
+                        disabled={!config.customDock || busyKey != null}
+                        onChange={e =>
+                          void handleDockPatch("dockSeparateWindows", {
+                            dockSeparateWindows: e.target.checked,
                           })
                         }
                       />
