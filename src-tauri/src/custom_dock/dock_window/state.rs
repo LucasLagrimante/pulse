@@ -1961,14 +1961,16 @@ impl DockState {
             && self.drag_source.is_none()
             && has_cursor
         {
-            want_hide_auto = if self.hidden_by_autohide {
-                // Fechada: reabre só encostando na borda inferior.
-                self.cursor_leaves_hot_corner(cursor, fullscreen)
-            } else {
-                // Aberta: mantém só enquanto o cursor estiver sobre a Dock (faixa
-                // com folga, que inclui a ampliação e o topo do painel de prévia).
-                !self.cursor_over_dock_band(cursor)
-            };
+            // Fechada: reabre só encostando na borda inferior. Aberta: mantém só
+            // enquanto o cursor estiver sobre a Dock (faixa com folga, que inclui
+            // a ampliação e o topo do painel de prévia). Em tela cheia o cursor
+            // não decide nada: a Dock fica oculta (ver `auto_hide_after_tick`).
+            want_hide_auto = auto_hide_after_tick(
+                fullscreen,
+                self.hidden_by_autohide,
+                self.cursor_leaves_hot_corner(cursor),
+                self.cursor_over_dock_band(cursor),
+            );
         }
 
         // Abrir e fechar do hot corner têm ritmos diferentes: a entrada responde
@@ -2034,9 +2036,9 @@ impl DockState {
     }
 
     /// Cursor saiu do hot corner: fora da faixa da Dock e da borda inferior.
-    fn cursor_leaves_hot_corner(&self, cursor: POINT, fullscreen: bool) -> bool {
-        let near_bottom = !fullscreen
-            && cursor.y >= self.monitor.bottom - HOT_CORNER_ENTER_PX
+    /// Só importa fora de tela cheia (lá quem decide é `auto_hide_after_tick`).
+    fn cursor_leaves_hot_corner(&self, cursor: POINT) -> bool {
+        let near_bottom = cursor.y >= self.monitor.bottom - HOT_CORNER_ENTER_PX
             && cursor.x >= self.monitor.left
             && cursor.x < self.monitor.right;
         !(near_bottom || self.cursor_over_dock_band(cursor))
@@ -2055,6 +2057,29 @@ impl DockState {
             && cursor.x < rect.right + pad
             && cursor.y >= rect.top - pad
             && cursor.y < self.monitor.bottom + pad
+    }
+}
+
+/// Decide se a Dock deve ficar oculta pelo auto-hide neste tick.
+///
+/// Em tela cheia (jogo) a Dock fica **sempre** oculta e o cursor não a revela: a
+/// faixa dela é o rodapé centralizado da tela, onde o mouse fica em muitos jogos.
+/// Quem revela nesse caso é só `forced_visible` (tecla Windows, launcher, Iniciar),
+/// avaliado antes desta conta pelo chamador. Fora de tela cheia, fechada reabre
+/// pelo hot corner e aberta permanece enquanto o cursor estiver na faixa.
+fn auto_hide_after_tick(
+    fullscreen: bool,
+    hidden_by_autohide: bool,
+    leaves_hot_corner: bool,
+    over_dock_band: bool,
+) -> bool {
+    if fullscreen {
+        return true;
+    }
+    if hidden_by_autohide {
+        leaves_hot_corner
+    } else {
+        !over_dock_band
     }
 }
 
@@ -2270,6 +2295,32 @@ mod tests {
 
     fn hwnd(raw: isize) -> HWND {
         HWND(raw as *mut core::ffi::c_void)
+    }
+
+    #[test]
+    fn tela_cheia_nunca_revela_a_dock_pelo_cursor() {
+        // Fechada e cursor parado no rodapé centralizado (dentro da faixa da
+        // Dock): em tela cheia continua oculta; fora dela o hot corner revela.
+        assert!(auto_hide_after_tick(true, true, false, true));
+        assert!(!auto_hide_after_tick(false, true, false, true));
+    }
+
+    #[test]
+    fn entrar_em_tela_cheia_esconde_mesmo_com_cursor_na_faixa() {
+        // Transição: Dock aberta e cursor dentro da faixa no instante em que o
+        // jogo entra em tela cheia — não pode ficar sobre o jogo.
+        assert!(auto_hide_after_tick(true, false, false, true));
+        assert!(!auto_hide_after_tick(false, false, false, true));
+    }
+
+    #[test]
+    fn hot_corner_e_faixa_seguem_valendo_fora_de_tela_cheia() {
+        // Fechada e o cursor saiu do hot corner → esconde.
+        assert!(auto_hide_after_tick(false, true, true, false));
+        // Aberta com o cursor na faixa (prévia/ampliação) → permanece.
+        assert!(!auto_hide_after_tick(false, false, true, true));
+        // Aberta com o cursor fora da faixa → esconde.
+        assert!(auto_hide_after_tick(false, false, false, false));
     }
 
     #[test]
