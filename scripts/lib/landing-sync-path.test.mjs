@@ -1,13 +1,16 @@
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   resolveSiblingLpDir,
   siblingLpMirrorProblem,
 } from "./landing-sync-path.mjs";
 
+// Expected via resolve(): no runner Windows o caminho ganha drive e
+// separador \, então o literal POSIX não casa com a saída da lib.
 describe("landing-sync-path", () => {
   it("sem override usa o irmão do repositório do app", () => {
     expect(resolveSiblingLpDir("/home/dev/projects/pulse", {})).toBe(
-      "/home/dev/projects/pulse-lp"
+      resolve("/home/dev/projects/pulse-lp")
     );
   });
 
@@ -17,7 +20,7 @@ describe("landing-sync-path", () => {
       resolveSiblingLpDir("/home/runner/work/pulse/pulse", {
         PULSE_LP_DIR: "/home/runner/work/pulse/pulse/pulse-lp",
       })
-    ).toBe("/home/runner/work/pulse/pulse/pulse-lp");
+    ).toBe(resolve("/home/runner/work/pulse/pulse/pulse-lp"));
   });
 
   it("PULSE_LP_DIR relativo resolve a partir da raiz do repo", () => {
@@ -25,12 +28,12 @@ describe("landing-sync-path", () => {
       resolveSiblingLpDir("/home/runner/work/pulse/pulse", {
         PULSE_LP_DIR: "pulse-lp",
       })
-    ).toBe("/home/runner/work/pulse/pulse/pulse-lp");
+    ).toBe(resolve("/home/runner/work/pulse/pulse/pulse-lp"));
   });
 
   it("valor em branco cai no default em vez de virar a raiz do repo", () => {
     expect(resolveSiblingLpDir("/home/dev/projects/pulse", { PULSE_LP_DIR: "  " }))
-      .toBe("/home/dev/projects/pulse-lp");
+      .toBe(resolve("/home/dev/projects/pulse-lp"));
   });
 
   it("espelho presente não é problema, com ou sem CI", () => {
