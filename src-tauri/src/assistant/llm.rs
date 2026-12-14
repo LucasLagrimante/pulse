@@ -374,8 +374,17 @@ pub fn stream_chat(
 
 /// Chamada simples (sem streaming), usada pela busca web.
 pub fn complete(key: &str, body: &Value) -> Result<StreamAccumulator, String> {
+    complete_with_timeout(key, body, Duration::from_secs(60))
+}
+
+/// Como [`complete`], com prazo próprio: textos longos (ata de reunião) passam de 60 s.
+pub fn complete_with_timeout(
+    key: &str,
+    body: &Value,
+    timeout: Duration,
+) -> Result<StreamAccumulator, String> {
     let (safe_body, _) = secrets::sanitize_llm_body(body);
-    let resp = client(Duration::from_secs(60))?
+    let resp = client(timeout)?
         .post(ENDPOINT)
         .bearer_auth(key)
         .json(&safe_body)

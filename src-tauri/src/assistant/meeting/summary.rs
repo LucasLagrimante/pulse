@@ -11,10 +11,20 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const BATCH_CHAR_LIMIT: usize = 6_000;
 const MAX_LENGTH_RATIO: f64 = 1.5;
+
+// Tetos de saída por etapa. Incluem o raciocínio dos modelos que pensam antes de responder
+// (Claude 5.x, Gemini 3 etc.): com 2.200 tokens o raciocínio consumia tudo e o conteúdo
+// voltava vazio, gravando `resumo.md`/`ata.md` com uma linha em branco.
+const REVISION_MAX_TOKENS: u32 = 6_000;
+const SPEAKER_MAX_TOKENS: u32 = 2_000;
+const SUMMARY_MAX_TOKENS: u32 = 8_000;
+const MINUTES_MAX_TOKENS: u32 = 10_000;
+/// Prazo por chamada: transcrição de 2h (~70 mil tokens) + ata de até 10 mil tokens.
+const LLM_TIMEOUT: Duration = Duration::from_secs(240);
 
 static RUNNING: OnceLock<Mutex<HashSet<PathBuf>>> = OnceLock::new();
 
@@ -58,7 +68,7 @@ fn call_openrouter(
         json!({ "role": "system", "content": system }),
         json!({ "role": "user", "content": user }),
     ];
-    let body = llm::build_body(&llm::ChatRequest {
+    let mut body = llm::build_body(&llm::ChatRequest {
         model,
         messages: &messages,
         tools: &[],
@@ -67,11 +77,17 @@ fn call_openrouter(
         max_tokens,
         plugins: None,
     });
+    // Revisar e redigir não pede raciocínio longo: esforço baixo deixa a maior parte do teto
+    // para o texto. Modelos sem raciocínio ignoram o campo.
+    body["reasoning"] = json!({ "effort": "low", "exclude": true });
     let started = Instant::now();
-    let res = llm::complete(key, &body);
+    let res = llm::complete_with_timeout(key, &body, LLM_TIMEOUT).and_then(|acc| {
+        let content = usable_content(&acc)?;
+        Ok((acc, content))
+    });
     let latency_ms = started.elapsed().as_millis() as i64;
     match res {
-        Ok(acc) => {
+        Ok((acc, content)) => {
             let _ = usage_db::record(&usage_db::UsageRecord {
                 ts_ms: usage_db::now_ms(),
                 model: model.to_owned(),
@@ -87,7 +103,7 @@ fn call_openrouter(
                 ok: true,
                 question_id: 0,
             });
-            Ok(dictation::strip_think_blocks(&acc.content))
+            Ok(content)
         }
         Err(e) => {
             let _ = usage_db::record(&usage_db::UsageRecord {
@@ -110,11 +126,40 @@ fn call_openrouter(
     }
 }
 
+/// Texto útil da resposta: sem blocos `<think>` e nunca vazio. Resposta vazia vira erro para
+/// não sobrescrever `resumo.md`/`ata.md` com uma linha em branco.
+fn usable_content(acc: &llm::StreamAccumulator) -> Result<String, String> {
+    let content = dictation::strip_think_blocks(&acc.content);
+    if !content.trim().is_empty() {
+        return Ok(content);
+    }
+    let detail = match acc.finish_reason.as_deref() {
+        Some("length") => "o limite de tokens acabou antes do texto (raciocínio longo do modelo)",
+        Some(reason) => reason,
+        None => "sem motivo informado",
+    };
+    Err(format!(
+        "O modelo devolveu uma resposta vazia ({detail}). Tente gerar novamente ou troque o modelo de reuniões."
+    ))
+}
+
 /// Executa o pipeline completo de IA sobre a pasta de uma reunião.
 pub fn summarize_meeting_dir(
     dir: &Path,
     participants_override: Option<&str>,
 ) -> Result<(), String> {
+    let started = Instant::now();
+    let result = run_pipeline(dir, participants_override);
+    crate::debug::record_result(
+        "meeting_summary",
+        started.elapsed().as_millis(),
+        &result,
+        "Falha ao gerar resumo e ata da reunião",
+    );
+    result
+}
+
+fn run_pipeline(dir: &Path, participants_override: Option<&str>) -> Result<(), String> {
     {
         let mut set = running_set()
             .lock()
@@ -180,8 +225,26 @@ pub fn summarize_meeting_dir(
 
     // 4 e 5. Gera Resumo Executivo (`resumo.md`) e Ata Formal (`ata.md`) em paralelo.
     let (summary_res, minutes_res) = std::thread::scope(|s| {
-        let h_sum = s.spawn(|| call_openrouter(&cfg, &key, &model, &sum_prompt, &context, 2200));
-        let h_min = s.spawn(|| call_openrouter(&cfg, &key, &model, &min_prompt, &context, 2600));
+        let h_sum = s.spawn(|| {
+            call_openrouter(
+                &cfg,
+                &key,
+                &model,
+                &sum_prompt,
+                &context,
+                SUMMARY_MAX_TOKENS,
+            )
+        });
+        let h_min = s.spawn(|| {
+            call_openrouter(
+                &cfg,
+                &key,
+                &model,
+                &min_prompt,
+                &context,
+                MINUTES_MAX_TOKENS,
+            )
+        });
         let sr = h_sum
             .join()
             .unwrap_or_else(|_| Err("Falha interna ao gerar resumo.".into()));
@@ -443,10 +506,17 @@ fn resolve_speakers(
         others.join(", "),
         plain_transcript(entries)
     );
-    let mut map = call_openrouter(cfg, key, model, SPEAKER_ID_PROMPT, &user, 600)
-        .ok()
-        .and_then(|raw| parse_speaker_map(&raw, others))
-        .unwrap_or_default();
+    let mut map = call_openrouter(
+        cfg,
+        key,
+        model,
+        SPEAKER_ID_PROMPT,
+        &user,
+        SPEAKER_MAX_TOKENS,
+    )
+    .ok()
+    .and_then(|raw| parse_speaker_map(&raw, others))
+    .unwrap_or_default();
     fill_by_elimination(&mut map, &counts, others);
     if !map.is_empty() {
         apply_speaker_map(entries, &map);
@@ -504,7 +574,7 @@ linhas, não traduza e não acrescente informação.\n\
             system.push('.');
         }
         let user = json!({ "linhas": payload }).to_string();
-        if let Ok(raw) = call_openrouter(cfg, key, model, &system, &user, 2200) {
+        if let Ok(raw) = call_openrouter(cfg, key, model, &system, &user, REVISION_MAX_TOKENS) {
             if let Some(parsed) = extract_json_object(&raw) {
                 if let Some(lines) = parsed.get("linhas").and_then(Value::as_array) {
                     for item in lines {
@@ -557,6 +627,30 @@ mod tests {
             channel: Channel::System,
             text: text.to_owned(),
         }
+    }
+
+    #[test]
+    fn empty_response_is_an_error_not_a_blank_file() {
+        let acc = llm::StreamAccumulator {
+            content: "  \n".into(),
+            finish_reason: Some("length".into()),
+            ..Default::default()
+        };
+        let err = usable_content(&acc).unwrap_err();
+        assert!(err.contains("limite de tokens"), "{err}");
+
+        let only_think = llm::StreamAccumulator {
+            content: "<think>planejando o resumo".into(),
+            ..Default::default()
+        };
+        assert!(usable_content(&only_think).is_err());
+
+        let ok = llm::StreamAccumulator {
+            content: "# Resumo\nTexto".into(),
+            finish_reason: Some("stop".into()),
+            ..Default::default()
+        };
+        assert_eq!(usable_content(&ok).unwrap(), "# Resumo\nTexto");
     }
 
     #[test]
