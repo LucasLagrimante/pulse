@@ -345,14 +345,14 @@ mod windows_impl {
                 },
             )
         } else if let Some(exe) = exe {
-            // O mixer mostrava o nome do binário (`steam.exe`). O rótulo passa
-            // pelo mesmo humanizador da dock; a chave continua sendo o nome do
-            // executável, que é o que agrupa as sessões.
+            // `app_name` é a CHAVE da sessão (nome do .exe em caixa baixa): é o
+            // que agrupa as sessões, casa o ícone em `first_path` e volta no
+            // set de volume. Só o rótulo visível é humanizado.
             let friendly = crate::process_identity::humanize_app_name(&exe);
             let friendly_display = crate::process_identity::humanize_app_name(&display);
             (
                 exe.to_lowercase(),
-                friendly.clone(),
+                exe,
                 if friendly_display.is_empty() {
                     friendly
                 } else {
