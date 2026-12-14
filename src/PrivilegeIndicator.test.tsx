@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PrivilegeIndicator, resetPrivilegeCache } from "./PrivilegeIndicator";
@@ -30,9 +30,22 @@ describe("PrivilegeIndicator", () => {
     fireEvent.click(trigger);
     expect(screen.getByText("Ponto de restauração antes de desinstalar")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "REINICIAR COMO ADMINISTRADOR" }));
+    fireEvent.click(screen.getByRole("button", { name: "ATIVAR MODO ADMINISTRADOR" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "A permissão de administrador (UAC) foi cancelada.");
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("relaunch_as_admin");
+  });
+
+  it("fecha o painel pelo botão AGORA NÃO, à esquerda da ação privilegiada", async () => {
+    vi.mocked(invoke).mockResolvedValue(standard);
+    render(<PrivilegeIndicator />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /permissão do pulse: padrão/i }));
+    const painel = screen.getByRole("dialog", { name: "Permissão do Pulse" });
+    const botoes = within(painel).getAllByRole("button").map(botao => botao.textContent);
+    expect(botoes.indexOf("AGORA NÃO")).toBeLessThan(botoes.indexOf("ATIVAR MODO ADMINISTRADOR"));
+
+    fireEvent.click(within(painel).getByRole("button", { name: "AGORA NÃO" }));
+    expect(screen.queryByRole("dialog", { name: "Permissão do Pulse" })).toBeNull();
   });
 
   it("shows administrator mode without a relaunch button", async () => {
@@ -41,7 +54,7 @@ describe("PrivilegeIndicator", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /administrador/i }));
     expect(screen.getByText("Pulse em modo administrador")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "REINICIAR COMO ADMINISTRADOR" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "ATIVAR MODO ADMINISTRADOR" })).toBeNull();
   });
 
   it("reports unavailable instead of guessing when the backend fails", async () => {

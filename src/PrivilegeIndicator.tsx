@@ -153,6 +153,9 @@ export function PrivilegeIndicator() {
                   ))}
                 </ul>
               )}
+              <button type="button" className="privilege-dismiss" onClick={closePanel}>
+                FECHAR
+              </button>
             </>
           )}
           {state.kind === "ready" && !state.status.elevated && pc.canRelaunchElevated && (
@@ -168,9 +171,24 @@ export function PrivilegeIndicator() {
                   </li>
                 ))}
               </ul>
-              <button type="button" className="privilege-relaunch" onClick={() => void relaunch()} disabled={relaunching}>
-                {relaunching ? "AGUARDANDO O WINDOWS…" : "REINICIAR COMO ADMINISTRADOR"}
-              </button>
+              <div className="privilege-actions">
+                <button
+                  type="button"
+                  className="privilege-dismiss"
+                  onClick={closePanel}
+                  disabled={relaunching}
+                >
+                  AGORA NÃO
+                </button>
+                <button
+                  type="button"
+                  className="privilege-relaunch"
+                  onClick={() => void relaunch()}
+                  disabled={relaunching}
+                >
+                  {relaunching ? "AGUARDANDO O WINDOWS…" : "ATIVAR MODO ADMINISTRADOR"}
+                </button>
+              </div>
               <small className="privilege-note">O Windows pede confirmação (UAC). O Pulse fecha e reabre com permissão elevada.</small>
               {error && <p className="cleanup-message error" role="alert">{error}</p>}
             </>

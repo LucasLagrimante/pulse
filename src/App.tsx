@@ -32,12 +32,14 @@ import { ShellSidebar } from "./views/ShellSidebar";
 import { ShellCommandBar } from "./views/ShellCommandBar";
 import { ShellHeading } from "./views/ShellHeading";
 import { ShellDialogs } from "./views/ShellDialogs";
-import { ALL_NAVIGATION_ITEMS } from "./appShared";
+import { ALL_NAVIGATION_ITEMS, adminAreasForModule } from "./appShared";
 import { DEFAULT_BETA_FEATURES, type BetaFeaturesConfig } from "./betaFeatures";
 import { Moon, Sun } from "lucide-react";
 
 import { bootCall, bootMark, exposeBootTimeline, scheduleBootTasks } from "./bootTimeline";
 import { useProcessIcons } from "./processIcons";
+import { AdminNotice } from "./AdminNotice";
+import { usePrivilegeStatus, type PrivilegeLimitation } from "./PrivilegeIndicator";
 
 import {
   moduleCopyFor,
@@ -152,6 +154,28 @@ function MainApp({
   useEffect(() => {
     activeAreaRef.current = activeArea;
   }, [activeArea]);
+
+  // Aviso de modo padrão: só aparece quando a área do módulo tem limitação
+  // real no backend e o usuário ainda não dispensou aquele módulo nesta sessão.
+  const privilege = usePrivilegeStatus();
+  const [adminNotice, setAdminNotice] = useState<{
+    module: string;
+    limitations: PrivilegeLimitation[];
+  } | null>(null);
+  const dismissedAdminModule = useRef<string | null>(null);
+  // A dispensa vale enquanto o usuário permanece no módulo: ao sair e voltar
+  // sem elevação, o aviso aparece de novo.
+  useEffect(() => {
+    dismissedAdminModule.current = null;
+  }, [activeArea]);
+  useEffect(() => {
+    if (privilege.kind !== "ready" || privilege.status.elevated) return;
+    const areas = adminAreasForModule(activeArea);
+    if (areas.length === 0 || dismissedAdminModule.current === activeArea) return;
+    const limitations = privilege.status.limitations.filter(item => areas.includes(item.area));
+    if (limitations.length === 0) return;
+    setAdminNotice({ module: activeArea, limitations });
+  }, [activeArea, privilege]);
 
   const startupStats = useMemo(() => {
     const total = startupItems.length;
@@ -1342,6 +1366,17 @@ function MainApp({
           </div>
           <PulseMemoryTicker />
         </section>
+        {adminNotice && (
+          <AdminNotice
+            module={adminNotice.module}
+            limitations={adminNotice.limitations}
+            canRelaunch={pc.canRelaunchElevated}
+            onClose={() => {
+              dismissedAdminModule.current = adminNotice.module;
+              setAdminNotice(null);
+            }}
+          />
+        )}
         <ShellDialogs
           betaFeatures={betaFeatures}
           handleCancelClose={handleCancelClose}
