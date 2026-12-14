@@ -176,6 +176,8 @@ static DOCK_HWND: AtomicIsize = AtomicIsize::new(0);
 /// A janela reserva altura extra para o painel de janelas; usar o rect inteiro
 /// jogava qualquer janela ancorada "acima da Dock" para muito longe.
 static DOCK_PILL_TOP: AtomicI32 = AtomicI32::new(0);
+/// Topo da zona ocupada pela Dock (pílula + área do painel de janelas).
+static DOCK_ZONE_TOP: AtomicI32 = AtomicI32::new(0);
 static DOCK_PILL_BOTTOM: AtomicI32 = AtomicI32::new(0);
 static DOCK_RUNNING: AtomicBool = AtomicBool::new(false);
 static ITEM_COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -237,7 +239,15 @@ pub fn occupied_rect() -> Option<(i32, i32, i32, i32)> {
             return None;
         }
     }
-    let top = rect.top + DOCK_PILL_TOP.load(Ordering::SeqCst);
+    let zone = DOCK_ZONE_TOP.load(Ordering::SeqCst);
+    let pill_top = DOCK_PILL_TOP.load(Ordering::SeqCst);
+    // Janelas ancoradas acima da Dock precisam ficar acima do PAINEL também.
+    let rel_top = if zone > 0 && zone < pill_top {
+        zone
+    } else {
+        pill_top
+    };
+    let top = rect.top + rel_top;
     let bottom = rect.top + DOCK_PILL_BOTTOM.load(Ordering::SeqCst);
     (bottom > top && rect.right > rect.left).then_some((rect.left, top, rect.right, bottom))
 }
