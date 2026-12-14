@@ -23,6 +23,9 @@ use serde::Serialize;
 #[cfg(windows)]
 use super::installed::parse_app_id;
 use super::installed::{self, InstalledApp};
+#[cfg(windows)]
+use super::launcher;
+use super::launcher::UninstallLaunchPreview;
 use super::platform::{self, RestorePointOutcome};
 #[cfg(windows)]
 use super::registry::RegHandle;
@@ -131,6 +134,10 @@ fn take_snapshot(targets: &UninstallTargets) -> (Vec<SnapshotEntry>, Vec<Snapsho
 pub struct UninstallSession {
     pub token: String,
     pub targets: UninstallTargets,
+    /// Como o desinstalador será executado (ou o motivo de não dar para
+    /// executar), calculado antes do clique — a tela mostra o método real em
+    /// vez de descobrir o problema depois.
+    pub launch: UninstallLaunchPreview,
     pub elevated: bool,
     pub restore_point_supported: bool,
     pub restore_point_unavailable_reason: Option<String>,
@@ -295,6 +302,25 @@ pub fn describe_exit_code(exit_code: i32) -> Vec<String> {
     }
 }
 
+/// Prévia do plano de execução. No Windows vem do `launcher` (MSI, caminho
+/// com variável de ambiente, nome sem diretório); fora dele o gerenciador de
+/// pacotes do sistema é quem desinstala.
+#[cfg(windows)]
+fn launch_preview(targets: &UninstallTargets) -> UninstallLaunchPreview {
+    launcher::preview_for_targets(targets)
+}
+
+#[cfg(unix)]
+fn launch_preview(_targets: &UninstallTargets) -> UninstallLaunchPreview {
+    UninstallLaunchPreview {
+        method: "package_manager".to_string(),
+        method_label: "Gerenciador do sistema".to_string(),
+        program: None,
+        args: Vec::new(),
+        detail: None,
+    }
+}
+
 #[tauri::command]
 pub async fn start_uninstall_session(app_id: String) -> Result<UninstallSession, String> {
     // Uma única enumeração do inventário: procurar o app e varrer os resíduos
@@ -333,10 +359,12 @@ pub async fn start_uninstall_session(app_id: String) -> Result<UninstallSession,
     let capabilities = platform::capabilities();
     let app_id = targets.app_id.clone();
     let token = new_token();
+    let launch = launch_preview(&targets);
 
     let session = UninstallSession {
         token: token.clone(),
         targets,
+        launch,
         elevated: capabilities.elevated,
         restore_point_supported: capabilities.restore_point_supported,
         restore_point_unavailable_reason: capabilities.restore_point_unavailable_reason,
@@ -388,27 +416,23 @@ pub async fn run_app_uninstaller(
 
     #[cfg(windows)]
     let (exit_code, timed_out, entry_removed, detection_note, messages, targets) = {
-        let Some(command_line) = session.targets.uninstall_string.clone() else {
-            let message =
-                "Este programa não declara um desinstalador. Use o Painel de Controle.".to_string();
-            touch_session(&session);
-            return Err(message);
+        let launch = match launcher::plan_for_targets(&session.targets) {
+            Ok(launch) => launch,
+            Err(error) => {
+                touch_session(&session);
+                return Err(error.message());
+            }
         };
-        let Some((program, args)) = split_command_line(&command_line) else {
-            let message = "O comando de desinstalação registrado é inválido".to_string();
-            touch_session(&session);
-            return Err(message);
-        };
-        let (program, args) = resolve_uninstaller_program(program, args);
-        let Some(program) = program else {
-            let message =
-                "O caminho do desinstalador não existe mais neste computador.".to_string();
-            touch_session(&session);
-            return Err(message);
-        };
+        let mut prelude: Vec<String> = Vec::new();
+        if let Some(note) = &launch.note {
+            prelude.push(note.clone());
+        }
+        prelude.push(format!("Comando: {}", launch.command_line()));
 
         let started_at = Instant::now();
         let running_app_id = session.app_id.clone();
+        let program = launch.program.clone();
+        let args = launch.args.clone();
         let outcome = tauri::async_runtime::spawn_blocking(move || {
             wait_for_uninstaller(&program, &args, started_at, &running_app_id)
         })
@@ -422,6 +446,17 @@ pub async fn run_app_uninstaller(
                 .detection_note
                 .unwrap_or_else(|| "O desinstalador não pôde ser iniciado.".to_string()));
         }
+
+        let RunOutcome {
+            started: _,
+            exit_code,
+            timed_out,
+            entry_removed,
+            detection_note,
+            messages: run_messages,
+        } = outcome;
+        let mut messages = prelude;
+        messages.extend(run_messages);
 
         let app_id = session.app_id.clone();
         // Atualiza o inventário e revarre os resíduos: o que sobrou só é conhecido
@@ -445,11 +480,11 @@ pub async fn run_app_uninstaller(
             ..session.targets.clone()
         });
         (
-            outcome.exit_code,
-            outcome.timed_out,
-            outcome.entry_removed,
-            outcome.detection_note,
-            outcome.messages,
+            exit_code,
+            timed_out,
+            entry_removed,
+            detection_note,
+            messages,
             targets,
         )
     };
