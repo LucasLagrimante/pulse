@@ -711,6 +711,7 @@ fn listen_now(follow_up: bool) {
         continue_seconds: CONTINUE_SECONDS,
         collect_voice: false,
         manual_stop: false,
+        save_audio: None,
     }) {
         fail(e, false);
     }
@@ -1615,6 +1616,7 @@ pub fn calibrate_wake_take() -> Result<WakeTake, String> {
         continue_seconds: 0.0,
         collect_voice: true,
         manual_stop: false,
+        save_audio: None,
     });
     let result = started.and_then(|()| {
         let deadline = Instant::now() + Duration::from_secs(12);

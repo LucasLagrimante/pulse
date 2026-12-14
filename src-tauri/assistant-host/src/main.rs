@@ -69,6 +69,23 @@ fn emit(event: &Event) {
     let _ = out.flush();
 }
 
+/// Grava o áudio do ditado (PCM f32 little-endian, 16 kHz) para o aprendizado
+/// de palavras. Falha aqui não atrapalha o ditado: o Pulse só deixa de ter o
+/// áudio daquela entrada.
+fn save_pcm(path: &Path, samples: &[f32]) {
+    let mut bytes = Vec::with_capacity(samples.len() * 4);
+    for s in samples {
+        bytes.extend_from_slice(&s.to_le_bytes());
+    }
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let tmp = path.with_extension("pcm.tmp");
+    if std::fs::write(&tmp, &bytes).is_ok() {
+        let _ = std::fs::rename(&tmp, path);
+    }
+}
+
 fn emit_error(stage: &str, message: impl Into<String>, id: Option<u64>) {
     emit(&Event::Error {
         stage: stage.to_owned(),
@@ -742,6 +759,11 @@ struct Engine {
     threads: i32,
     vad: Option<sherpa_onnx::VoiceActivityDetector>,
     asr: Option<sherpa_onnx::OfflineRecognizer>,
+    /// Modelo de referência do aprendizado de palavras (pasta, reconhecedor):
+    /// carregado à parte para não trocar o modelo do ditado.
+    reference_asr: Option<(String, sherpa_onnx::OfflineRecognizer)>,
+    /// Arquivo onde o próximo `ListenFlush` grava o áudio do ditado.
+    save_audio: Option<String>,
     embed: Option<model2vec_rs::model::StaticModel>,
     resampler: Option<(u32, sherpa_onnx::LinearResampler)>,
     pending: Vec<f32>,
@@ -848,12 +870,37 @@ impl Engine {
     }
 
     fn load_asr(&self) -> Result<sherpa_onnx::OfflineRecognizer, String> {
-        let dir = PathBuf::from(
-            self.models
-                .asr_dir
-                .clone()
-                .ok_or("Modelo de reconhecimento de fala não instalado.")?,
-        );
+        let dir = self
+            .models
+            .asr_dir
+            .clone()
+            .ok_or("Modelo de reconhecimento de fala não instalado.")?;
+        self.load_asr_from(Path::new(&dir))
+    }
+
+    /// Transcreve com o modelo de referência em `dir`, carregando-o à parte
+    /// (o modelo do ditado continua carregado).
+    fn transcribe_with_reference(&mut self, dir: &str, samples: &[f32]) -> Result<String, String> {
+        if self.reference_asr.as_ref().map(|(d, _)| d.as_str()) != Some(dir) {
+            self.reference_asr = None;
+            let recognizer = self.load_asr_from(Path::new(dir))?;
+            self.reference_asr = Some((dir.to_owned(), recognizer));
+        }
+        let (_, asr) = self
+            .reference_asr
+            .as_ref()
+            .ok_or("Modelo de referência indisponível")?;
+        let stream = asr.create_stream();
+        stream.accept_waveform(SAMPLE_RATE, samples);
+        asr.decode(&stream);
+        Ok(stream
+            .get_result()
+            .map(|r| r.text.trim().to_owned())
+            .unwrap_or_default())
+    }
+
+    fn load_asr_from(&self, dir: &Path) -> Result<sherpa_onnx::OfflineRecognizer, String> {
+        let dir = dir.to_path_buf();
         let mut config = sherpa_onnx::OfflineRecognizerConfig::default();
         if let Some(tokens) = whisper_tokens(&dir) {
             // Whisper: idioma fixo evita o viés para o inglês em falas curtas.
@@ -1040,8 +1087,10 @@ impl Engine {
                 continue_seconds,
                 collect_voice,
                 manual_stop,
+                save_audio,
             } => {
                 self.collect_voice = collect_voice;
+                self.save_audio = save_audio.filter(|_| manual_stop);
                 self.max_speech = max_seconds.clamp(3.0, 60.0);
                 self.continue_for = Duration::from_secs_f32(continue_seconds.clamp(0.0, 30.0));
                 // Recria o VAD só se o limite de fala realmente mudou: recarregar
@@ -1073,12 +1122,18 @@ impl Engine {
             Command::ListenCancel => {
                 // O leitor da entrada já invalidou o áudio antigo e avisou a
                 // interface; aqui só voltamos ao repouso.
+                self.save_audio = None;
                 self.back_to_rest();
             }
             Command::ListenFlush => {
                 if matches!(self.mode, Mode::Command { .. }) {
                     let seg = std::mem::take(&mut self.live);
                     let audio_ms = (seg.len() as u64 * 1000) / SAMPLE_RATE as u64;
+                    if let Some(path) = self.save_audio.take() {
+                        if seg.len() >= SAMPLE_RATE as usize / 6 {
+                            save_pcm(Path::new(&path), &seg);
+                        }
+                    }
                     if seg.len() >= SAMPLE_RATE as usize / 6 {
                         emit(&Event::Transcribing);
                         let t = Instant::now();
@@ -1106,6 +1161,7 @@ impl Engine {
                 id,
                 sample_rate,
                 path,
+                asr_dir,
             } => {
                 let bytes = match std::fs::read(&path) {
                     Ok(b) => b,
@@ -1130,13 +1186,22 @@ impl Engine {
                     }
                 }
                 let t = Instant::now();
-                match self.transcribe(&samples) {
+                let result = match asr_dir.filter(|d| Some(d) != self.models.asr_dir.as_ref()) {
+                    Some(dir) => self.transcribe_with_reference(&dir, &samples),
+                    None => self.transcribe(&samples),
+                };
+                match result {
                     Ok(text) => emit(&Event::Transcribed {
                         id,
                         text,
                         stt_ms: t.elapsed().as_millis() as u64,
                     }),
                     Err(e) => emit_error("transcribe", e, Some(id)),
+                }
+            }
+            Command::ReleaseReferenceAsr => {
+                if self.reference_asr.take().is_some() {
+                    trim_working_set();
                 }
             }
             Command::SetWakeTemplates { path } => {
@@ -1206,6 +1271,7 @@ impl Engine {
                     self.vad = None;
                 }
                 self.asr = None;
+                self.reference_asr = None;
                 self.embed = None;
                 self.pending.clear();
                 self.pending.shrink_to_fit();
@@ -1570,6 +1636,8 @@ fn main() {
         threads: 2,
         vad: None,
         asr: None,
+        reference_asr: None,
+        save_audio: None,
         embed: None,
         resampler: None,
         pending: Vec::new(),

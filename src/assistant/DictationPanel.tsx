@@ -17,7 +17,10 @@ import {
   type DictationState,
   type HotkeyConfig,
 } from "./assistantApi";
-import { HOTKEY_KEYS, hotkeyIsUsable } from "./AssistantHub";
+import { BookOpenCheck, ClipboardPaste, Keyboard, Sparkles } from "lucide-react";
+import { usePlatform } from "../platform";
+import { HotkeyEditor, Keycaps, SettingsCard, SplitLayout, Toggle, hotkeyIsUsable, hotkeyParts } from "./AssistantUi";
+import { LearnedWords } from "./LearnedWords";
 import "./DictationMeeting.css";
 
 interface Props {
@@ -45,6 +48,7 @@ function formatDateTime(ms: number): string {
 }
 
 export function DictationPanel({ status, onSaveConfig }: Props) {
+  const { os } = usePlatform();
   const dictCfg: DictationConfig = status.config.dictation ?? DEFAULT_DICTATION_CONFIG;
   const [state, setState] = useState<DictationState>({
     phase: "idle",
@@ -237,14 +241,16 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
     dictCfg.postProcessPrompts[0];
   const isBusy = state.phase === "listening" || state.phase === "transcribing" || state.phase === "polishing";
 
-  return (
+  const superKey = os === "linux";
+
+  const main = (
     <div className="dm-stack">
       <section className="dm-card dm-live-card" aria-label="Controle de ditado">
         <div className="dm-card-head">
           <div>
-            <h4>Ditado por voz (Speech-to-Text)</h4>
+            <h4>Ditar</h4>
             <p className="dm-muted">
-              Transcreve localmente com o modelo instalado no Pulse e cola direto onde o cursor estiver.
+              Fale e o texto aparece onde o cursor estiver. A transcrição roda neste computador.
             </p>
           </div>
           <div className="dm-actions">
@@ -269,6 +275,17 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
             )}
           </div>
         </div>
+
+        <p className="ah-shortcut-line">
+          {dictCfg.enabled ? (
+            <>
+              Atalho: <Keycaps keys={hotkeyParts(dictCfg.hotkey, superKey)} /> começa a ouvir; de novo, transcreve e
+              cola.
+            </>
+          ) : (
+            "Atalho global desligado — ligue em Configuração para ditar em qualquer programa."
+          )}
+        </p>
 
         {!status.listeningReady && (
           <p className="dm-warn" role="status">
@@ -326,235 +343,17 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
         )}
       </section>
 
-      <section className="dm-card" aria-label="Atalho e entrega do ditado">
-        <div className="dm-row-between">
+      <section className="dm-card" aria-label="Vocabulário">
+        <div className="dm-card-head">
           <div>
-            <h4>Atalho global de ditado</h4>
-            <p className="dm-muted">Pressione uma vez para começar a falar e outra para transcrever e colar.</p>
-          </div>
-          <label className="beta-switch">
-            <input
-              type="checkbox"
-              checked={dictCfg.enabled}
-              onChange={e => patchDictation({ enabled: e.target.checked })}
-            />
-            <span className="beta-switch-track" aria-hidden="true" />
-          </label>
-        </div>
-
-        <div className="dm-hotkey-row">
-          {(["ctrl", "alt", "shift", "win"] as const).map(mod => (
-            <label key={mod} className="dm-chip-check">
-              <input
-                type="checkbox"
-                checked={dictCfg.hotkey[mod]}
-                onChange={e => patchHotkey({ [mod]: e.target.checked })}
-              />
-              <span>{mod === "win" ? "Win/Super" : mod.toUpperCase()}</span>
-            </label>
-          ))}
-          <select
-            className="dm-select"
-            aria-label="Tecla do atalho de ditado"
-            value={dictCfg.hotkey.key}
-            onChange={e => patchHotkey({ key: Number(e.target.value) })}
-          >
-            {HOTKEY_KEYS.map(k => (
-              <option key={k.code} value={k.code}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {dictCfg.enabled && status.dictationHotkeyError && (
-          <p className="dm-error" role="alert">
-            {status.dictationHotkeyError}
-          </p>
-        )}
-
-        <div className="dm-grid-2">
-          <label className="dm-field">
-            <span>Método de colagem</span>
-            <select
-              className="dm-select"
-              value={dictCfg.pasteMode}
-              onChange={e => patchDictation({ pasteMode: e.target.value as DictationPasteMode })}
-            >
-              <option value="ctrl_v">Área de transferência (Ctrl+V)</option>
-              <option value="ctrl_shift_v">Área de transferência (Ctrl+Shift+V)</option>
-              <option value="shift_insert">Área de transferência (Shift+Insert)</option>
-              <option value="direct">Digitação direta</option>
-              <option value="none">Nenhum (não colar automaticamente)</option>
-            </select>
-          </label>
-
-          <label className="dm-field">
-            <span>Comportamento do clipboard</span>
-            <select
-              className="dm-select"
-              value={dictCfg.clipboardHandling ?? "dont_modify"}
-              onChange={e =>
-                patchDictation({
-                  clipboardHandling: e.target.value as DictationClipboardHandling,
-                })
-              }
-            >
-              <option value="dont_modify">Não modificar a área de transferência</option>
-              <option value="copy_to_clipboard">Manter copiado na área de transferência</option>
-            </select>
-          </label>
-        </div>
-
-        <div className="dm-toggles-col">
-          <label className="dm-inline-check">
-            <input
-              type="checkbox"
-              checked={dictCfg.autoSubmit}
-              disabled={dictCfg.pasteMode === "none"}
-              onChange={e => patchDictation({ autoSubmit: e.target.checked })}
-            />
-            <span>Enviar Enter automaticamente após colar</span>
-          </label>
-          <label className="dm-inline-check">
-            <input
-              type="checkbox"
-              checked={dictCfg.removeFillerWords}
-              onChange={e => patchDictation({ removeFillerWords: e.target.checked })}
-            />
-            <span>Remover vícios de linguagem (&ldquo;uh&rdquo;, &ldquo;hã&rdquo;, &ldquo;hmm&rdquo;)</span>
-          </label>
-        </div>
-      </section>
-
-      <section className="dm-card" aria-label="Pós-processamento com OpenRouter">
-        <div className="dm-row-between">
-          <div>
-            <h4>Pós-processamento via OpenRouter</h4>
+            <h4>Vocabulário</h4>
             <p className="dm-muted">
-              Opcional: envia apenas o texto transcrito ao OpenRouter (respeitando sua privacidade ZDR) para pontuar ou reescrever antes de colar.
+              Nomes próprios, marcas e termos técnicos que o ditado e a reunião escrevem do seu jeito. Os seus valem
+              sempre; os aprendidos (de ditados e reuniões) valem nos dois, para o modelo de voz que errou.
             </p>
           </div>
-          <label className="beta-switch">
-            <input
-              type="checkbox"
-              checked={dictCfg.postProcessEnabled}
-              onChange={e => patchDictation({ postProcessEnabled: e.target.checked })}
-            />
-            <span className="beta-switch-track" aria-hidden="true" />
-          </label>
         </div>
-
-        {!status.keyConfigured && dictCfg.postProcessEnabled && (
-          <p className="dm-warn" role="status">
-            Configure sua chave do OpenRouter na aba Assistente para habilitar o pós-processamento.
-          </p>
-        )}
-
-        <div className="dm-sub-stack">
-          <div className="dm-field">
-            <span>Modelo OpenRouter ({dictCfg.postProcessModel ? dictCfg.postProcessModel : `Padrão: ${status.config.model}`})</span>
-            <div className="dm-inline-form">
-              <input
-                type="text"
-                list="dictation-openrouter-models"
-                className="dm-input"
-                placeholder={`Usar padrão do Assistente (${status.config.model})`}
-                value={modelDraft}
-                onChange={e => setModelDraft(e.target.value)}
-                onBlur={() => {
-                  const trimmed = modelDraft.trim();
-                  if (trimmed !== dictCfg.postProcessModel) {
-                    patchDictation({ postProcessModel: trimmed });
-                  }
-                }}
-              />
-              <datalist id="dictation-openrouter-models">
-                {catalogIds.map(id => (
-                  <option key={id} value={id} />
-                ))}
-              </datalist>
-              {dictCfg.postProcessModel && (
-                <button
-                  type="button"
-                  className="dm-btn dm-btn-sm"
-                  onClick={() => {
-                    setModelDraft("");
-                    patchDictation({ postProcessModel: "" });
-                  }}
-                >
-                  Usar padrão
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="dm-field">
-            <div className="dm-row-between">
-              <span>Prompt de pós-processamento</span>
-              <button
-                type="button"
-                className="dm-btn dm-btn-sm"
-                onClick={() => setShowNewPrompt(v => !v)}
-              >
-                {showNewPrompt ? "Fechar" : "+ Novo prompt"}
-              </button>
-            </div>
-            <div className="dm-prompt-pills">
-              {dictCfg.postProcessPrompts.map(p => (
-                <div key={p.id} className="dm-prompt-chip-wrap">
-                  <button
-                    type="button"
-                    className={`dm-chip ${p.id === dictCfg.postProcessPromptId ? "is-active" : ""}`}
-                    onClick={() => patchDictation({ postProcessPromptId: p.id })}
-                  >
-                    {p.name}
-                  </button>
-                  {dictCfg.postProcessPrompts.length > 1 && (
-                    <button
-                      type="button"
-                      className="dm-chip-del"
-                      title={`Remover ${p.name}`}
-                      onClick={() => removePrompt(p.id)}
-                    >
-                      ×
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-            {activePrompt && <p className="dm-prompt-preview">{activePrompt.prompt}</p>}
-          </div>
-
-          {showNewPrompt && (
-            <div className="dm-new-prompt">
-              <input
-                type="text"
-                className="dm-input"
-                placeholder="Nome do prompt (ex.: Traduzir para inglês)"
-                value={newPromptName}
-                onChange={e => setNewPromptName(e.target.value)}
-              />
-              <textarea
-                className="dm-textarea"
-                rows={3}
-                placeholder="Instrução para o modelo OpenRouter…"
-                value={newPromptBody}
-                onChange={e => setNewPromptBody(e.target.value)}
-              />
-              <button type="button" className="dm-btn dm-btn-primary dm-btn-sm" onClick={addPrompt}>
-                Salvar prompt
-              </button>
-            </div>
-          )}
-        </div>
-      </section>
-
-      <section className="dm-card" aria-label="Vocabulário personalizado">
-        <h4>Vocabulário personalizado</h4>
-        <p className="dm-muted">
-          Nomes próprios, marcas ou termos técnicos que o ditado corrige automaticamente.
-        </p>
+        <h5 className="dm-subtitle">Seus termos</h5>
         <div className="dm-inline-form">
           <input
             type="text"
@@ -589,11 +388,28 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
             ))}
           </div>
         )}
+        <h5 className="dm-subtitle">Palavras aprendidas</h5>
+        {dictCfg.learnedWordsEnabled ? (
+          <LearnedWords status={status} />
+        ) : (
+          <div className="dm-row-between">
+            <p className="dm-muted">
+              Desligadas. Ligue para o Pulse descobrir, com um modelo de voz mais preciso, as palavras que o seu
+              modelo erra nos ditados e nas reuniões e corrigi-las sozinho nos dois, com ou sem polimento com IA.
+            </p>
+            <button
+              type="button"
+              className="dm-btn dm-btn-sm"
+              onClick={() => patchDictation({ learnedWordsEnabled: true })}
+            >
+              Ativar
+            </button>
+          </div>
+        )}
       </section>
-
       <section className="dm-card" aria-label="Histórico de ditados">
         <div className="dm-row-between">
-          <h4>Histórico de ditados ({history.length})</h4>
+          <h4>Histórico ({history.length})</h4>
           {history.length > 0 && (
             <button
               type="button"
@@ -658,4 +474,226 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
       </section>
     </div>
   );
+
+  const aside = (
+    <>
+      <SettingsCard
+        icon={<Keyboard size={16} />}
+        title="Atalho de ditado"
+        description="Aperte uma vez para falar e outra para transcrever e colar, em qualquer programa."
+        action={
+          <Toggle
+            label="Atalho global de ditado"
+            checked={dictCfg.enabled}
+            onChange={v => patchDictation({ enabled: v })}
+          />
+        }
+      >
+        <HotkeyEditor
+          value={dictCfg.hotkey}
+          superKey={superKey}
+          keyLabel="Tecla do atalho de ditado"
+          onChange={patchHotkey}
+        />
+        {dictCfg.enabled && status.dictationHotkeyError && (
+          <p className="dm-error" role="alert">
+            {status.dictationHotkeyError}
+          </p>
+        )}
+
+      </SettingsCard>
+
+      <SettingsCard
+        icon={<ClipboardPaste size={16} />}
+        title="Entrega do texto"
+        description="Como o texto chega ao programa em que você está."
+      >
+        <div className="dm-sub-stack">
+          <label className="dm-field">
+            <span>Método de colagem</span>
+            <select
+              className="dm-select"
+              value={dictCfg.pasteMode}
+              onChange={e => patchDictation({ pasteMode: e.target.value as DictationPasteMode })}
+            >
+              <option value="ctrl_v">Área de transferência (Ctrl+V)</option>
+              <option value="ctrl_shift_v">Área de transferência (Ctrl+Shift+V)</option>
+              <option value="shift_insert">Área de transferência (Shift+Insert)</option>
+              <option value="direct">Digitação direta</option>
+              <option value="none">Nenhum (não colar automaticamente)</option>
+            </select>
+          </label>
+
+          <label className="dm-field">
+            <span>Comportamento do clipboard</span>
+            <select
+              className="dm-select"
+              value={dictCfg.clipboardHandling ?? "dont_modify"}
+              onChange={e =>
+                patchDictation({
+                  clipboardHandling: e.target.value as DictationClipboardHandling,
+                })
+              }
+            >
+              <option value="dont_modify">Não modificar a área de transferência</option>
+              <option value="copy_to_clipboard">Manter copiado na área de transferência</option>
+            </select>
+          </label>
+        </div>
+
+        <div className="dm-toggles-col">
+          <label className="dm-inline-check">
+            <input
+              type="checkbox"
+              checked={dictCfg.autoSubmit}
+              disabled={dictCfg.pasteMode === "none"}
+              onChange={e => patchDictation({ autoSubmit: e.target.checked })}
+            />
+            <span>Enviar Enter automaticamente após colar</span>
+          </label>
+          <label className="dm-inline-check">
+            <input
+              type="checkbox"
+              checked={dictCfg.removeFillerWords}
+              onChange={e => patchDictation({ removeFillerWords: e.target.checked })}
+            />
+            <span>Remover vícios de linguagem (&ldquo;uh&rdquo;, &ldquo;hã&rdquo;, &ldquo;hmm&rdquo;)</span>
+          </label>
+        </div>
+      </SettingsCard>
+
+      <SettingsCard
+        icon={<BookOpenCheck size={16} />}
+        title="Palavras aprendidas"
+        description="Aprende com os ditados e as reuniões gravadas e corrige sozinho, nos dois, o que o seu modelo costuma errar. Guarda neste computador o áudio dos últimos 40 ditados para um modelo de voz mais preciso reler (a reunião já guarda o dela). Não precisa do polimento: só o aprendizado usa a IA, e manda apenas texto."
+        action={
+          <Toggle
+            label="Palavras aprendidas"
+            checked={!!dictCfg.learnedWordsEnabled}
+            onChange={v => patchDictation({ learnedWordsEnabled: v })}
+          />
+        }
+      />
+
+      <SettingsCard
+        icon={<Sparkles size={16} />}
+        title="Polimento com IA"
+        description="Antes de colar, manda só o texto ao OpenRouter para pontuar ou reescrever, com as suas regras de privacidade."
+        action={
+          <Toggle
+            label="Polimento com IA"
+            checked={dictCfg.postProcessEnabled}
+            onChange={v => patchDictation({ postProcessEnabled: v })}
+          />
+        }
+      >
+        {!status.keyConfigured && dictCfg.postProcessEnabled && (
+          <p className="dm-warn" role="status">
+            Configure sua chave do OpenRouter na aba Assistente para habilitar o pós-processamento.
+          </p>
+        )}
+
+        <div className="dm-sub-stack">
+          <div className="dm-field">
+            <span>Modelo</span>
+            <div className="dm-inline-form">
+              <input
+                type="text"
+                list="dictation-openrouter-models"
+                className="dm-input"
+                aria-label="Modelo OpenRouter do polimento"
+                placeholder={`Padrão do Assistente (${status.config.model})`}
+                value={modelDraft}
+                onChange={e => setModelDraft(e.target.value)}
+                onBlur={() => {
+                  const trimmed = modelDraft.trim();
+                  if (trimmed !== dictCfg.postProcessModel) {
+                    patchDictation({ postProcessModel: trimmed });
+                  }
+                }}
+              />
+              <datalist id="dictation-openrouter-models">
+                {catalogIds.map(id => (
+                  <option key={id} value={id} />
+                ))}
+              </datalist>
+              {dictCfg.postProcessModel && (
+                <button
+                  type="button"
+                  className="dm-btn dm-btn-sm"
+                  onClick={() => {
+                    setModelDraft("");
+                    patchDictation({ postProcessModel: "" });
+                  }}
+                >
+                  Usar padrão
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="dm-field">
+            <div className="dm-row-between">
+              <span>Instrução</span>
+              <button
+                type="button"
+                className="dm-btn dm-btn-sm"
+                onClick={() => setShowNewPrompt(v => !v)}
+              >
+                {showNewPrompt ? "Fechar" : "+ Novo prompt"}
+              </button>
+            </div>
+            <div className="dm-prompt-pills">
+              {dictCfg.postProcessPrompts.map(p => (
+                <div key={p.id} className="dm-prompt-chip-wrap">
+                  <button
+                    type="button"
+                    className={`dm-chip ${p.id === dictCfg.postProcessPromptId ? "is-active" : ""}`}
+                    onClick={() => patchDictation({ postProcessPromptId: p.id })}
+                  >
+                    {p.name}
+                  </button>
+                  {dictCfg.postProcessPrompts.length > 1 && (
+                    <button
+                      type="button"
+                      className="dm-chip-del"
+                      title={`Remover ${p.name}`}
+                      onClick={() => removePrompt(p.id)}
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+            {activePrompt && <p className="dm-prompt-preview">{activePrompt.prompt}</p>}
+          </div>
+
+          {showNewPrompt && (
+            <div className="dm-new-prompt">
+              <input
+                type="text"
+                className="dm-input"
+                placeholder="Nome do prompt (ex.: Traduzir para inglês)"
+                value={newPromptName}
+                onChange={e => setNewPromptName(e.target.value)}
+              />
+              <textarea
+                className="dm-textarea"
+                rows={3}
+                placeholder="Instrução para o modelo OpenRouter…"
+                value={newPromptBody}
+                onChange={e => setNewPromptBody(e.target.value)}
+              />
+              <button type="button" className="dm-btn dm-btn-primary dm-btn-sm" onClick={addPrompt}>
+                Salvar prompt
+              </button>
+            </div>
+          )}
+        </div>
+      </SettingsCard>
+    </>
+  );
+
+  return <SplitLayout main={main} aside={aside} asideLabel="Configuração do ditado" />;
 }

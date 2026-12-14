@@ -1,3 +1,5 @@
+import { History } from "lucide-react";
+import { SettingsSummary } from "./AssistantUi";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useRef, useState } from "react";
 import { ContextMeter } from "./AssistantOverlay";
@@ -495,7 +497,7 @@ export function AssistantHistory() {
         if ((e.currentTarget as HTMLDetailsElement).open) void load();
       }}
     >
-      <summary>Histórico desta sessão</summary>
+      <SettingsSummary icon={<History size={16} />} title="Histórico desta sessão" hint="Perguntas e respostas desde que o Pulse abriu" />
       <div className="assistant-history">
         <p className="assistant-muted">
           Suas perguntas e as respostas completas desde que o Pulse abriu. Fica só na memória: some ao fechar o Pulse

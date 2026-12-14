@@ -190,7 +190,15 @@ fn run_pipeline(dir: &Path, participants_override: Option<&str>) -> Result<(), S
     }
 
     // 1. Revisão linha a linha em lotes de até 6.000 chars.
-    let mut revised_entries = revise_entries(&cfg, &key, &model, &entries, &participants);
+    let stt_model = crate::assistant::vocabulary::meetings::meeting_model(dir);
+    let mut revised_entries = revise_entries(
+        &cfg,
+        &key,
+        &model,
+        &entries,
+        &participants,
+        stt_model.as_deref(),
+    );
 
     // 2. Resolve falantes com base nos participantes informados (1º nome = "Eu";
     // demais nomes mapeados sobre "Outros" / "Pessoa N").
@@ -529,9 +537,11 @@ fn revise_entries(
     model: &str,
     entries: &[TranscriptEntry],
     participants: &[String],
+    stt_model: Option<&str>,
 ) -> Vec<TranscriptEntry> {
     let mut out = entries.to_vec();
-    let mut vocab = cfg.dictation.custom_words.clone();
+    // Manual e, ligadas, as palavras aprendidas com ditados e reuniões.
+    let (mut vocab, _) = crate::assistant::vocabulary::for_model(&cfg.dictation, stt_model);
     for p in participants {
         if !vocab.iter().any(|w| w.eq_ignore_ascii_case(p)) {
             vocab.push(p.clone());

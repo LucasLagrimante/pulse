@@ -25,6 +25,7 @@ pub mod session;
 pub mod tools;
 pub mod usage_db;
 pub mod vault;
+pub mod vocabulary;
 #[cfg(target_os = "linux")]
 pub mod x11;
 
@@ -916,6 +917,115 @@ pub async fn dictation_reprocess_entry(id: i64) -> Result<dictation::DictationEn
     tauri::async_runtime::spawn_blocking(move || dictation::reprocess_entry(id))
         .await
         .map_err(|e| e.to_string())?
+}
+
+// ---------------------------------------------------------------------------
+// Comandos Tauri — Palavras aprendidas do ditado
+// ---------------------------------------------------------------------------
+
+/// Lê os ditados não lidos e aprende as palavras que o modelo de voz errou.
+#[tauri::command]
+pub async fn vocabulary_learn(app: AppHandle) -> Result<vocabulary::learn::LearnReport, String> {
+    tauri::async_runtime::spawn_blocking(move || vocabulary::learn::learn(app))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn vocabulary_status() -> vocabulary::learn::LearnStatus {
+    tauri::async_runtime::spawn_blocking(vocabulary::learn::status)
+        .await
+        .unwrap_or(vocabulary::learn::LearnStatus {
+            running: false,
+            progress: None,
+            last: None,
+            pending: 0,
+            pending_meetings: 0,
+        })
+}
+
+#[tauri::command]
+pub fn vocabulary_cancel() {
+    vocabulary::learn::cancel();
+}
+
+#[tauri::command]
+pub fn vocabulary_get() -> vocabulary::store::LearnedVocabulary {
+    vocabulary::store::load()
+}
+
+#[tauri::command]
+pub fn vocabulary_remove_word(
+    model_id: String,
+    word: String,
+) -> Result<vocabulary::store::LearnedVocabulary, String> {
+    vocabulary::store::update(|v| {
+        if let Some(model) = v.models.get_mut(&model_id) {
+            model.words.retain(|w| w.word != word);
+        }
+    })
+}
+
+/// Corrige a grafia de uma palavra aprendida, mantendo o contador.
+#[tauri::command]
+pub fn vocabulary_rename_word(
+    model_id: String,
+    word: String,
+    new_word: String,
+) -> Result<vocabulary::store::LearnedVocabulary, String> {
+    vocabulary::store::update(|v| {
+        if let Some(model) = v.models.get_mut(&model_id) {
+            vocabulary::store::rename_word(model, &word, &new_word);
+        }
+    })
+}
+
+/// Nomeia um termo que a IA não soube corrigir: vira palavra aprendida.
+#[tauri::command]
+pub fn vocabulary_resolve_suspect(
+    model_id: String,
+    heard_as: String,
+    word: String,
+) -> Result<vocabulary::store::LearnedVocabulary, String> {
+    vocabulary::store::update(|v| {
+        if let Some(model) = v.models.get_mut(&model_id) {
+            vocabulary::store::resolve_suspect(
+                model,
+                &heard_as,
+                &word,
+                vocabulary::store::now(),
+                vocabulary::learn::MAX_WORDS_PER_MODEL,
+            );
+        }
+    })
+}
+
+/// Esconde um suspeito de vez: ele não volta a ser sugerido.
+#[tauri::command]
+pub fn vocabulary_dismiss_suspect(
+    model_id: String,
+    heard_as: String,
+) -> Result<vocabulary::store::LearnedVocabulary, String> {
+    vocabulary::store::update(|v| {
+        if let Some(model) = v.models.get_mut(&model_id) {
+            vocabulary::store::dismiss_suspect(model, &heard_as);
+        }
+    })
+}
+
+#[tauri::command]
+pub fn vocabulary_clear(model_id: String) -> Result<vocabulary::store::LearnedVocabulary, String> {
+    vocabulary::store::update(|v| {
+        v.models.remove(&model_id);
+    })
+}
+
+/// `None` volta ao modelo instalado mais preciso.
+#[tauri::command]
+pub fn vocabulary_set_reference(
+    model_id: Option<String>,
+) -> Result<vocabulary::store::LearnedVocabulary, String> {
+    vocabulary::store::update(|v| v.reference_model = model_id.filter(|m| !m.is_empty()))
 }
 
 // ---------------------------------------------------------------------------

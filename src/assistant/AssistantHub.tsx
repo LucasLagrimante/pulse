@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { BookOpen, Cpu, MessageCircle, MessagesSquare, Mic, ShieldCheck, Users, Volume2, Wallet } from "lucide-react";
 import { listen } from "@tauri-apps/api/event";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import type { BetaFeaturesConfig } from "../betaFeatures";
@@ -19,8 +20,6 @@ import {
   type OverlayState,
 } from "./assistantApi";
 import { ModelPicker, OpenRouterKeyField, PrivacySettings, WebSearchSettings } from "./ModelPrivacyPanel";
-import { DictationPanel } from "./DictationPanel";
-import { MeetingPanel } from "./MeetingPanel";
 import { MemoryPanel } from "./MemoryPanel";
 import { UsagePanel } from "./UsagePanel";
 import { VaultPanel } from "./VaultPanel";
@@ -31,25 +30,17 @@ import {
   VoiceModelChoices,
   WakeTraining,
 } from "./VoiceSettings";
+import { DictationPanel } from "./DictationPanel";
+import { MeetingPanel } from "./MeetingPanel";
+import { HotkeyEditor, Keycaps, SettingsSummary, SplitLayout, Toggle, hotkeyIsUsable, hotkeyParts } from "./AssistantUi";
 import "../BetaHub.css";
 import "./AssistantHub.css";
+import "./AssistantLayout.css";
 
-/** Teclas aceitas pelo atalho global (códigos virtuais do Windows). */
-export const HOTKEY_KEYS: { code: number; label: string }[] = [
-  { code: 0x20, label: "Espaço" },
-  ...Array.from({ length: 26 }, (_, i) => ({ code: 0x41 + i, label: String.fromCharCode(65 + i) })),
-  ...Array.from({ length: 10 }, (_, i) => ({ code: 0x30 + i, label: String(i) })),
-  ...Array.from({ length: 12 }, (_, i) => ({ code: 0x70 + i, label: `F${i + 1}` })),
-];
+export { HOTKEY_KEYS, hotkeyIsUsable } from "./AssistantUi";
 
 /** Nomes de chamada sugeridos (qualquer outro pode ser digitado). */
 export const WAKE_NAME_SUGGESTIONS = ["Pulse", "Clipper", "Clip"];
-
-/** Atalho válido: tecla de função sozinha ou pelo menos um modificador. */
-export function hotkeyIsUsable(h: HotkeyConfig): boolean {
-  const isFunctionKey = h.key >= 0x70 && h.key <= 0x87;
-  return isFunctionKey || h.ctrl || h.alt || h.shift || h.win;
-}
 
 const KIND_LABEL: Record<LocalModelStatus["kind"], string> = {
   vad: "Detector de fala",
@@ -203,6 +194,27 @@ function Step({
 }
 
 const CALL_CONFIRMED_KEY = "pulse.assistant.callConfirmed";
+const TAB_KEY = "pulse.assistant.tab";
+
+type HubTab = "assistant" | "dictation" | "meetings";
+
+function readTab(): HubTab {
+  try {
+    const v = window.localStorage.getItem(TAB_KEY);
+    return v === "dictation" || v === "meetings" ? v : "assistant";
+  } catch {
+    return "assistant";
+  }
+}
+
+function writeTab(tab: HubTab) {
+  try {
+    window.localStorage.setItem(TAB_KEY, tab);
+  } catch {
+    // sem storage, a aba só volta para Assistente
+  }
+}
+
 
 function readCallConfirmed(): boolean {
   try {
@@ -285,7 +297,11 @@ export function AssistantHub({
   const [downloads, setDownloads] = useState<Record<string, DownloadProgress>>({});
   const [modelBusy, setModelBusy] = useState<string | null>(null);
   const [packBusy, setPackBusy] = useState(false);
-  const [activeTab, setActiveTab] = useState<"assistant" | "dictation" | "meetings">("assistant");
+  const [activeTab, setActiveTabState] = useState<HubTab>(readTab);
+  const setActiveTab = (tab: HubTab) => {
+    setActiveTabState(tab);
+    writeTab(tab);
+  };
   const [openStep, setOpenStep] = useState<number | null>(null);
   const [callConfirmed, setCallConfirmed] = useState(readCallConfirmed);
   const [heard, setHeard] = useState("");
@@ -522,32 +538,385 @@ export function AssistantHub({
     void save({ hotkey: next });
   };
   const ready = voiceDone && brainDone && !textOnly;
+  const testControls = (
+    <>
+      <div className="assistant-test-row">
+        <button type="button" className="assistant-primary is-large" disabled={!ready} onClick={() => void talk()}>
+          Falar agora
+        </button>
+        <button type="button" className="beta-btn-small" disabled={!status.voiceReady} onClick={() => void testVoice()}>
+          Ouvir a voz
+        </button>
+      </div>
+      <div className="assistant-inline-form">
+        <input
+          type="text"
+          value={question}
+          maxLength={2000}
+          placeholder="Ou digite: abre o Spotify"
+          aria-label="Pergunta para o assistente"
+          onChange={e => setQuestion(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === "Enter" && question.trim()) void ask();
+          }}
+        />
+        <button
+          type="button"
+          className="beta-btn-small"
+          disabled={!question.trim() || !status.keyConfigured}
+          onClick={() => void ask()}
+        >
+          Perguntar
+        </button>
+      </div>
+      {testMessage && (
+        <p className="assistant-muted" role="status">
+          {testMessage}
+        </p>
+      )}
+    </>
+  );
+
+  const setupDone = firstPending === -1;
+  const superKey = os === "linux";
+  const dictation = config.dictation;
+  const meeting = config.meeting;
+  const tabs: { id: HubTab; label: string; caption: string; icon: ReactNode }[] = [
+    {
+      id: "assistant",
+      label: "Assistente",
+      caption: setupDone ? `Perguntas por voz · ${status.hotkeyLabel}` : "Configuração pendente",
+      icon: <MessageCircle size={18} />,
+    },
+    {
+      id: "dictation",
+      label: "Ditado",
+      caption: dictation?.enabled ? `Fala vira texto · ${hotkeyParts(dictation.hotkey, superKey).join(" + ")}` : "Atalho desligado",
+      icon: <Mic size={18} />,
+    },
+    {
+      id: "meetings",
+      label: "Reuniões",
+      caption:
+        meeting?.hotkeyEnabled && meeting.hotkey
+          ? `Gravação e ata · ${hotkeyParts(meeting.hotkey, superKey).join(" + ")}`
+          : "Gravação, resumo e ata",
+      icon: <Users size={18} />,
+    },
+  ];
+  const privacyHint = [
+    config.privacy.zeroDataRetention ? "Retenção zero" : "Retenção permitida",
+    config.webSearch === "brave" ? "busca pelo Brave" : "busca pelo OpenRouter",
+  ].join(" · ");
+  const sttLabel = status.models.find(m => m.kind === "stt" && m.installed && m.id === config.sttModel)?.label;
+  const ttsLabel = status.models.find(m => m.kind === "tts" && m.installed && m.id === config.voice)?.label;
+
+  const steps = (
+    <ol className="assistant-steps" aria-label="Configuração guiada">
+      <Step
+        index={1}
+        title="Voz no seu computador"
+        summary={
+          textOnly
+            ? "Indisponível nesta instalação · modo texto"
+            : voiceDone
+              ? `Pronto · ${pack.map(m => m.label).join(" · ")}`
+              : `Um download de cerca de ${formatBytes(packBytes)}. Nada do que você fala sai daqui.`
+        }
+        state={stepState(1)}
+        open={isOpen(1)}
+        onToggle={() => toggleStep(1)}
+      >
+        <p className="assistant-muted">
+          Detector de fala, reconhecimento de voz e a voz que responde. Rodam localmente e são verificados por SHA-256
+          depois do download.
+        </p>
+        {packMissing.length > 0 && (
+          <button
+            type="button"
+            className="assistant-primary"
+            disabled={packBusy || modelBusy != null}
+            onClick={() => void downloadPack(pack)}
+          >
+            {packBusy ? "Baixando…" : `Baixar pacote recomendado · ${formatBytes(packBytes)}`}
+          </button>
+        )}
+        <ModelList models={pack} downloads={downloads} busyId={modelBusy} onAction={modelAction} />
+        <details className="assistant-details">
+          <summary>Busca semântica do vault (opcional)</summary>
+          <ModelList
+            models={status.models.filter(m => m.kind === "embed")}
+            downloads={downloads}
+            busyId={modelBusy}
+            onAction={modelAction}
+          />
+        </details>
+        {voiceDone && (
+          <button type="button" className="assistant-primary" onClick={nextStep}>
+            Continuar
+          </button>
+        )}
+      </Step>
+
+      <Step
+        index={2}
+        title="Cérebro na nuvem (OpenRouter)"
+        summary={brainDone ? `Chave configurada · ${config.model}` : "Sua chave e o modelo que responde."}
+        state={stepState(2)}
+        open={isOpen(2)}
+        onToggle={() => toggleStep(2)}
+      >
+        <OpenRouterKeyField status={status} onRefresh={() => void refresh()} />
+        {status.keyConfigured && <ModelPicker status={status} busy={busy} onSave={patch => void save(patch)} />}
+        {brainDone && (
+          <button type="button" className="assistant-primary" onClick={nextStep}>
+            Continuar
+          </button>
+        )}
+      </Step>
+
+      <Step
+        index={3}
+        title="Como chamar"
+        summary={`${status.hotkeyLabel}${config.wakeWord ? ` · ou diga “${config.wakeName}”` : ""}`}
+        state={stepState(3)}
+        open={isOpen(3)}
+        onToggle={() => toggleStep(3)}
+      >
+        <p className="assistant-muted">
+          Aperte o atalho em qualquer lugar, inclusive em jogos: o assistente aparece no canto inferior direito sem
+          tirar o foco. Aperte de novo para cancelar ou interromper a fala. Dentro do Pulse também há o botão flutuante.
+        </p>
+        {status.hotkeyNote && (
+          <p className="assistant-warning" role="note">
+            {status.hotkeyNote}
+          </p>
+        )}
+        <HotkeyEditor
+          value={hotkey}
+          disabled={busy}
+          superKey={superKey}
+          keyLabel="Tecla do atalho"
+          onChange={patchHotkey}
+        />
+        <label className="beta-option-row">
+          <div>
+            <strong>Responder pelo nome</strong>
+            <span>
+              O microfone fica aberto e cada fala é transcrita localmente até ouvir o nome. Nada sai do computador antes
+              disso, mas cada fala perto do microfone usa CPU por um instante.
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            aria-label="Responder pelo nome"
+            checked={config.wakeWord}
+            disabled={busy || !status.listeningReady}
+            onChange={e => void save({ wakeWord: e.target.checked })}
+          />
+        </label>
+        {config.wakeWord && (
+          <>
+            <WakeNameField
+              key={config.wakeName}
+              value={config.wakeName}
+              disabled={busy}
+              onCommit={name => void save({ wakeName: name, wakeSamples: [] })}
+            />
+            <WakeTraining config={config} busy={busy} ready={status.listeningReady} onSave={patch => void save(patch)} />
+            <p className="assistant-heard" role="status">
+              {heard ? (
+                <>
+                  Última fala que não chamou o assistente: <q>{heard}</q>
+                </>
+              ) : (
+                "Fale perto do microfone: o começo do que eu ouvir aparece aqui (só na tela, nunca em arquivo)."
+              )}
+            </p>
+          </>
+        )}
+        <button
+          type="button"
+          className="assistant-primary"
+          onClick={() => {
+            writeCallConfirmed();
+            setCallConfirmed(true);
+            nextStep();
+          }}
+        >
+          Continuar
+        </button>
+      </Step>
+
+      {!setupDone && (
+        <Step
+          index={4}
+          title="Testar"
+          summary={ready ? "Fale ou digite uma pergunta." : textOnly && brainDone ? "Digite uma pergunta (modo texto)." : "Conclua os passos acima."}
+          state={stepState(4)}
+          open={isOpen(4)}
+          onToggle={() => toggleStep(4)}
+        >
+          {testControls}
+        </Step>
+      )}
+    </ol>
+  );
+
+  const main = (
+    <div className="dm-stack">
+      {setupDone && (
+        <section className="dm-card dm-live-card" aria-label="Falar com o assistente">
+          <div className="dm-card-head">
+            <div>
+              <h4>Falar com o assistente</h4>
+              <p className="dm-muted">
+                {textOnly
+                  ? "Modo texto: digite a pergunta abaixo."
+                  : "Pesquisa na web, abre programas, olha a tela quando você pede e escreve no seu vault do Obsidian."}
+              </p>
+            </div>
+          </div>
+          {!textOnly && (
+            <p className="ah-shortcut-line">
+              Atalho: <Keycaps keys={hotkeyParts(hotkey, superKey)} /> em qualquer lugar
+              {config.wakeWord ? ` — ou diga “${config.wakeName}”` : ""}.
+            </p>
+          )}
+          {testControls}
+        </section>
+      )}
+      <section className="ah-setup" aria-label="Configuração inicial">
+        <header className="ah-setup-head">
+          <h4>{setupDone ? "Configuração inicial" : "Primeiros passos"}</h4>
+          <small>{setupDone ? "Tudo pronto. Abra um passo para mudar." : `Passo ${currentStep} de 4`}</small>
+        </header>
+        {steps}
+      </section>
+      <AssistantHistory />
+    </div>
+  );
+
+  const aside = (
+    <div className="assistant-settings">
+      <details className="assistant-settings-item">
+        <SettingsSummary
+          icon={<Volume2 size={16} />}
+          title="Voz e fala"
+          hint={`${config.speakAnswers ? "Fala as respostas" : "Só texto"} · ${config.speechRate.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}×`}
+        />
+        <label className="beta-option-row">
+          <div>
+            <strong>Falar as respostas</strong>
+            <span>Desligado, a resposta só aparece no cartão.</span>
+          </div>
+          <input
+            type="checkbox"
+            aria-label="Falar as respostas"
+            checked={config.speakAnswers}
+            disabled={busy}
+            onChange={e => void save({ speakAnswers: e.target.checked })}
+          />
+        </label>
+        <label className="beta-option-row">
+          <div>
+            <strong>Conversa contínua</strong>
+            <span>Depois de responder, o microfone reabre por alguns segundos para você continuar sem o atalho.</span>
+          </div>
+          <input
+            type="checkbox"
+            aria-label="Conversa contínua"
+            checked={config.followUp}
+            disabled={busy}
+            onChange={e => void save({ followUp: e.target.checked })}
+          />
+        </label>
+        <div className="assistant-fields-row">
+          <label className="assistant-field">
+            <span>Velocidade: {config.speechRate.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}×</span>
+            <input
+              type="range"
+              min={0.6}
+              max={1.6}
+              step={0.05}
+              value={config.speechRate}
+              disabled={busy}
+              onChange={e => void save({ speechRate: Number(e.target.value) })}
+            />
+          </label>
+        </div>
+      </details>
+      <details className="assistant-settings-item">
+        <SettingsSummary
+          icon={<Cpu size={16} />}
+          title="Modelos de voz"
+          hint={[sttLabel ?? "Sem reconhecimento", ttsLabel ?? "sem voz"].join(" · ")}
+        />
+        <VoiceModelChoices
+          status={status}
+          busy={busy}
+          onSave={patch => void save(patch)}
+          onTestVoice={() => void testVoice()}
+          downloads={downloads}
+          busyId={modelBusy}
+          onAction={modelAction}
+        />
+      </details>
+      <details className="assistant-settings-item">
+        <SettingsSummary
+          icon={<MessagesSquare size={16} />}
+          title="Conversa e contexto"
+          hint={`Cartão por ${config.cardSeconds}s · nova conversa após ${config.conversationIdleMinutes} min`}
+        />
+        <ConversationSettings config={config} overlay={overlay} busy={busy} onSave={patch => void save(patch)} />
+      </details>
+      <details className="assistant-settings-item">
+        <SettingsSummary icon={<ShieldCheck size={16} />} title="Privacidade e busca na web" hint={privacyHint} />
+        <PrivacySettings status={status} busy={busy} onSave={patch => void save(patch)} />
+        <WebSearchSettings status={status} busy={busy} onSave={patch => void save(patch)} onRefresh={() => void refresh()} />
+      </details>
+      <MemoryPanel config={config} busy={busy} onSave={patch => void save(patch)} />
+      <details className="assistant-settings-item">
+        <SettingsSummary
+          icon={<Wallet size={16} />}
+          title="Custos e orçamento"
+          hint={`Até US$ ${config.dailyBudgetUsd.toLocaleString("pt-BR")} por dia · US$ ${config.monthlyBudgetUsd.toLocaleString("pt-BR")} por mês`}
+        />
+        <UsagePanel config={config} budget={status.budget} busy={busy} onSave={patch => void save(patch)} />
+      </details>
+      <details className="assistant-settings-item">
+        <SettingsSummary
+          icon={<BookOpen size={16} />}
+          title="Obsidian"
+          hint={status.vault.configured ? status.vault.path : "Vault não configurado"}
+        />
+        <VaultPanel status={status} busy={busy} onSave={patch => void save(patch)} onRefresh={() => void refresh()} />
+      </details>
+    </div>
+  );
 
   return (
     <section className="assistant-hub" aria-label="Pulse Assistente">
-      <article className="assistant-hero">
-        <div>
+      <header className="ah-header">
+        <div className="ah-header-text">
           <div className="beta-title-row">
             <h3>Pulse Assistente</h3>
             <span className="beta-badge">BETA</span>
           </div>
           <p>
-            Fale com o Pulse sem sair do que está fazendo: ele pesquisa na web, abre programas, olha a tela quando você
-            pede e escreve no seu vault do Obsidian. Voz e índice ficam neste computador; só o texto da pergunta (e o
-            print, quando pedido) vai ao OpenRouter, com a sua chave e as suas regras de privacidade.
+            Assistente por voz, ditado e reuniões. Voz e índice ficam neste computador; só o texto (e o print, quando
+            você pede) vai ao OpenRouter, com a sua chave e as suas regras de privacidade.
           </p>
         </div>
-        <label className="beta-switch">
-          <input
-            type="checkbox"
-            aria-label="Ativar Pulse Assistente"
-            checked={enabled}
-            disabled={toggling || !status.platformSupported}
-            onChange={e => void toggle(e.target.checked)}
-          />
-          <span>{enabled ? "ATIVADO" : "DESATIVADO"}</span>
-        </label>
-      </article>
+        <Toggle
+          label="Ativar Pulse Assistente"
+          checked={enabled}
+          disabled={toggling || !status.platformSupported}
+          onChange={v => void toggle(v)}
+          onText="Ativado"
+          offText="Desativado"
+        />
+      </header>
 
       {!status.platformSupported && (
         <p className="assistant-warning" role="status">
@@ -573,334 +942,36 @@ export function AssistantHub({
 
       {enabled && (
         <>
-          <nav className="assistant-subtabs" aria-label="Modos do Pulse Assistente">
-            <button
-              type="button"
-              className={`assistant-subtab${activeTab === "assistant" ? " is-active" : ""}`}
-              onClick={() => setActiveTab("assistant")}
-            >
-              Assistente
-            </button>
-            <button
-              type="button"
-              className={`assistant-subtab${activeTab === "dictation" ? " is-active" : ""}`}
-              onClick={() => setActiveTab("dictation")}
-            >
-              Ditado (STT)
-              {config.dictation?.enabled && <span className="assistant-subtab-dot" aria-hidden="true" />}
-            </button>
-            <button
-              type="button"
-              className={`assistant-subtab${activeTab === "meetings" ? " is-active" : ""}`}
-              onClick={() => setActiveTab("meetings")}
-            >
-              Reuniões
-            </button>
-          </nav>
-
-          {activeTab === "dictation" && (
-            <DictationPanel status={status} onSaveConfig={save} />
-          )}
-
-          {activeTab === "meetings" && (
-            <MeetingPanel status={status} onSaveConfig={save} />
-          )}
-
-          {activeTab === "assistant" && (
-            <>
-              <ol className="assistant-steps" aria-label="Configuração guiada">
-            <Step
-              index={1}
-              title="Voz no seu computador"
-              summary={
-                textOnly
-                  ? "Indisponível nesta instalação · modo texto"
-                  : voiceDone
-                  ? `Pronto · ${pack.map(m => m.label).join(" · ")}`
-                  : `Um download de cerca de ${formatBytes(packBytes)}. Nada do que você fala sai daqui.`
-              }
-              state={stepState(1)}
-              open={isOpen(1)}
-              onToggle={() => toggleStep(1)}
-            >
-              <p className="assistant-muted">
-                Detector de fala, reconhecimento de voz e a voz que responde. Rodam localmente e são verificados por
-                SHA-256 depois do download.
-              </p>
-              {packMissing.length > 0 && (
-                <button
-                  type="button"
-                  className="assistant-primary"
-                  disabled={packBusy || modelBusy != null}
-                  onClick={() => void downloadPack(pack)}
-                >
-                  {packBusy ? "Baixando…" : `Baixar pacote recomendado · ${formatBytes(packBytes)}`}
-                </button>
-              )}
-              <ModelList models={pack} downloads={downloads} busyId={modelBusy} onAction={modelAction} />
-              <details className="assistant-details">
-                <summary>Busca semântica do vault (opcional)</summary>
-                <ModelList
-                  models={status.models.filter(m => m.kind === "embed")}
-                  downloads={downloads}
-                  busyId={modelBusy}
-                  onAction={modelAction}
-                />
-              </details>
-              {voiceDone && (
-                <button type="button" className="assistant-primary" onClick={nextStep}>
-                  Continuar
-                </button>
-              )}
-            </Step>
-
-            <Step
-              index={2}
-              title="Cérebro na nuvem (OpenRouter)"
-              summary={brainDone ? `Chave configurada · ${config.model}` : "Sua chave e o modelo que responde."}
-              state={stepState(2)}
-              open={isOpen(2)}
-              onToggle={() => toggleStep(2)}
-            >
-              <OpenRouterKeyField status={status} onRefresh={() => void refresh()} />
-              {status.keyConfigured && <ModelPicker status={status} busy={busy} onSave={patch => void save(patch)} />}
-              {brainDone && (
-                <button type="button" className="assistant-primary" onClick={nextStep}>
-                  Continuar
-                </button>
-              )}
-            </Step>
-
-            <Step
-              index={3}
-              title="Como chamar"
-              summary={`${status.hotkeyLabel}${config.wakeWord ? ` · ou diga “${config.wakeName}”` : ""}`}
-              state={stepState(3)}
-              open={isOpen(3)}
-              onToggle={() => toggleStep(3)}
-            >
-              <p className="assistant-muted">
-                Aperte o atalho em qualquer lugar, inclusive em jogos: o assistente aparece no canto inferior direito sem
-                tirar o foco. Aperte de novo para cancelar ou interromper a fala. Dentro do Pulse também há o botão
-                flutuante.
-              </p>
-              {status.hotkeyNote && (
-                <p className="assistant-warning" role="note">
-                  {status.hotkeyNote}
-                </p>
-              )}
-              <div className="assistant-hotkey">
-                {(["ctrl", "alt", "shift", "win"] as const).map(mod => (
-                  <label key={mod} className="assistant-check">
-                    <input
-                      type="checkbox"
-                      checked={hotkey[mod]}
-                      disabled={busy}
-                      onChange={e => patchHotkey({ [mod]: e.target.checked })}
-                    />
-                    <span>
-                      {mod === "win" ? (os === "linux" ? "Super" : "Win") : mod[0].toUpperCase() + mod.slice(1)}
-                    </span>
-                  </label>
-                ))}
-                <span aria-hidden="true">+</span>
-                <select
-                  aria-label="Tecla do atalho"
-                  value={hotkey.key}
-                  disabled={busy}
-                  onChange={e => patchHotkey({ key: Number(e.target.value) })}
-                >
-                  {HOTKEY_KEYS.map(k => (
-                    <option key={k.code} value={k.code}>
-                      {k.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <label className="beta-option-row">
-                <div>
-                  <strong>Responder pelo nome</strong>
-                  <span>
-                    O microfone fica aberto e cada fala é transcrita localmente até ouvir o nome. Nada sai do computador
-                    antes disso, mas cada fala perto do microfone usa CPU por um instante.
-                  </span>
-                </div>
-                <input
-                  type="checkbox"
-                  aria-label="Responder pelo nome"
-                  checked={config.wakeWord}
-                  disabled={busy || !status.listeningReady}
-                  onChange={e => void save({ wakeWord: e.target.checked })}
-                />
-              </label>
-              {config.wakeWord && (
-                <>
-                  <WakeNameField
-                    key={config.wakeName}
-                    value={config.wakeName}
-                    disabled={busy}
-                    onCommit={name => void save({ wakeName: name, wakeSamples: [] })}
-                  />
-                  <WakeTraining
-                    config={config}
-                    busy={busy}
-                    ready={status.listeningReady}
-                    onSave={patch => void save(patch)}
-                  />
-                  <p className="assistant-heard" role="status">
-                    {heard ? (
-                      <>
-                        Última fala que não chamou o assistente: <q>{heard}</q>
-                      </>
-                    ) : (
-                      "Fale perto do microfone: o começo do que eu ouvir aparece aqui (só na tela, nunca em arquivo)."
-                    )}
-                  </p>
-                </>
-              )}
+          <div className="ah-tabs" role="tablist" aria-label="Modos do Pulse Assistente">
+            {tabs.map(tab => (
               <button
+                key={tab.id}
                 type="button"
-                className="assistant-primary"
-                onClick={() => {
-                  writeCallConfirmed();
-                  setCallConfirmed(true);
-                  nextStep();
-                }}
+                role="tab"
+                id={`ah-tab-${tab.id}`}
+                aria-selected={activeTab === tab.id}
+                aria-controls={`ah-panel-${tab.id}`}
+                className={`ah-tab${activeTab === tab.id ? " is-active" : ""}`}
+                onClick={() => setActiveTab(tab.id)}
               >
-                Continuar
+                <span className="ah-tab-icon" aria-hidden="true">
+                  {tab.icon}
+                </span>
+                <span className="ah-tab-text">
+                  <strong>{tab.label}</strong>
+                  <small>{tab.caption}</small>
+                </span>
               </button>
-            </Step>
-
-            <Step
-              index={4}
-              title="Testar"
-              summary={
-                ready
-                  ? "Fale ou digite uma pergunta."
-                  : textOnly && brainDone
-                    ? "Digite uma pergunta (modo texto)."
-                    : "Conclua os passos acima."
-              }
-              state={stepState(4)}
-              open={isOpen(4)}
-              onToggle={() => toggleStep(4)}
-            >
-              <div className="assistant-test-row">
-                <button type="button" className="assistant-primary is-large" disabled={!ready} onClick={() => void talk()}>
-                  Falar agora
-                </button>
-                <button type="button" className="beta-btn-small" disabled={!status.voiceReady} onClick={() => void testVoice()}>
-                  Ouvir a voz
-                </button>
-              </div>
-              <div className="assistant-inline-form">
-                <input
-                  type="text"
-                  value={question}
-                  maxLength={2000}
-                  placeholder="Ou digite: abre o Spotify"
-                  aria-label="Pergunta para o assistente"
-                  onChange={e => setQuestion(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === "Enter" && question.trim()) void ask();
-                  }}
-                />
-                <button
-                  type="button"
-                  className="beta-btn-small"
-                  disabled={!question.trim() || !status.keyConfigured}
-                  onClick={() => void ask()}
-                >
-                  Perguntar
-                </button>
-              </div>
-              {testMessage && (
-                <p className="assistant-muted" role="status">
-                  {testMessage}
-                </p>
-              )}
-            </Step>
-          </ol>
-
-          <h3 className="assistant-settings-title">Ajustes</h3>
-          <div className="assistant-settings">
-            <details className="assistant-settings-item">
-              <summary>Voz e fala</summary>
-              <label className="beta-option-row">
-                <div>
-                  <strong>Falar as respostas</strong>
-                  <span>Desligado, a resposta só aparece no cartão.</span>
-                </div>
-                <input
-                  type="checkbox"
-                  aria-label="Falar as respostas"
-                  checked={config.speakAnswers}
-                  disabled={busy}
-                  onChange={e => void save({ speakAnswers: e.target.checked })}
-                />
-              </label>
-              <label className="beta-option-row">
-                <div>
-                  <strong>Conversa contínua</strong>
-                  <span>Depois de responder, o microfone reabre por alguns segundos para você continuar sem o atalho.</span>
-                </div>
-                <input
-                  type="checkbox"
-                  aria-label="Conversa contínua"
-                  checked={config.followUp}
-                  disabled={busy}
-                  onChange={e => void save({ followUp: e.target.checked })}
-                />
-              </label>
-              <div className="assistant-fields-row">
-                <label className="assistant-field">
-                  <span>Velocidade: {config.speechRate.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}×</span>
-                  <input
-                    type="range"
-                    min={0.6}
-                    max={1.6}
-                    step={0.05}
-                    value={config.speechRate}
-                    disabled={busy}
-                    onChange={e => void save({ speechRate: Number(e.target.value) })}
-                  />
-                </label>
-              </div>
-            </details>
-            <details className="assistant-settings-item">
-              <summary>Reconhecimento e voz (modelos)</summary>
-              <VoiceModelChoices
-                status={status}
-                busy={busy}
-                onSave={patch => void save(patch)}
-                onTestVoice={() => void testVoice()}
-                downloads={downloads}
-                busyId={modelBusy}
-                onAction={modelAction}
-              />
-            </details>
-            <details className="assistant-settings-item">
-              <summary>Conversa e contexto</summary>
-              <ConversationSettings config={config} overlay={overlay} busy={busy} onSave={patch => void save(patch)} />
-            </details>
-            <details className="assistant-settings-item">
-              <summary>Privacidade e busca na web</summary>
-              <PrivacySettings status={status} busy={busy} onSave={patch => void save(patch)} />
-              <WebSearchSettings status={status} busy={busy} onSave={patch => void save(patch)} onRefresh={() => void refresh()} />
-            </details>
-            <MemoryPanel config={config} busy={busy} onSave={patch => void save(patch)} />
-            <AssistantHistory />
-            <details className="assistant-settings-item">
-              <summary>Custos e orçamento</summary>
-              <UsagePanel config={config} budget={status.budget} busy={busy} onSave={patch => void save(patch)} />
-            </details>
-            <details className="assistant-settings-item">
-              <summary>Obsidian</summary>
-              <VaultPanel status={status} busy={busy} onSave={patch => void save(patch)} onRefresh={() => void refresh()} />
-            </details>
+            ))}
           </div>
-            </>
-          )}
+
+          <div className="ah-panel" role="tabpanel" id={`ah-panel-${activeTab}`} aria-labelledby={`ah-tab-${activeTab}`}>
+            {activeTab === "dictation" && <DictationPanel status={status} onSaveConfig={save} />}
+            {activeTab === "meetings" && <MeetingPanel status={status} onSaveConfig={save} />}
+            {activeTab === "assistant" && (
+              <SplitLayout main={main} aside={aside} asideLabel="Configuração do assistente" />
+            )}
+          </div>
         </>
       )}
     </section>

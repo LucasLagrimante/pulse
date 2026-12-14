@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom/vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -778,5 +778,63 @@ describe("VoiceModelSelector", () => {
       }),
     );
     expect(enabled.config.wakeWord).toBe(true);
+  });
+});
+
+describe("AssistantHub · abas", () => {
+  it("troca de aba, lembra a escolha e mostra a configuração ao lado", async () => {
+    window.localStorage.removeItem("pulse.assistant.tab");
+    vi.mocked(listen).mockImplementation(() => Promise.resolve(() => {}));
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "dictation_list_history") return Promise.resolve([]);
+      if (cmd === "vocabulary_get") return Promise.resolve({ models: {}, referenceModel: null });
+      if (cmd === "vocabulary_status") return Promise.resolve({ running: false, progress: null, last: null, pending: 0 });
+      if (cmd === "dictation_get_state") return Promise.resolve({ phase: "idle" });
+      if (cmd === "dictation_paste_support" || cmd === "assistant_list_models") return Promise.resolve(null);
+      return Promise.resolve(baseStatus());
+    });
+    render(<AssistantHub betaConfig={{ ...DEFAULT_BETA_FEATURES, pulseAssistant: true }} onBetaConfigChange={() => {}} />);
+    const assistantTab = await screen.findByRole("tab", { name: /Assistente/ });
+    expect(assistantTab).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("complementary", { name: "Configuração do assistente" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Ditado/ }));
+    expect(screen.getByRole("tab", { name: /Ditado/ })).toHaveAttribute("aria-selected", "true");
+    expect(window.localStorage.getItem("pulse.assistant.tab")).toBe("dictation");
+    const aside = await screen.findByRole("complementary", { name: "Configuração do ditado" });
+    expect(within(aside).getByRole("checkbox", { name: "Atalho global de ditado" })).toBeInTheDocument();
+    // Palavras aprendidas começam desligadas e não dependem do polimento com IA.
+    const learned = within(aside).getByRole("checkbox", { name: "Palavras aprendidas" });
+    expect(learned).not.toBeChecked();
+    expect(within(aside).getByRole("checkbox", { name: "Polimento com IA" })).not.toBeChecked();
+    expect(screen.queryByText("Nenhuma palavra aprendida ainda.")).not.toBeInTheDocument();
+    fireEvent.click(learned);
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        "assistant_save_config",
+        expect.objectContaining({
+          config: expect.objectContaining({
+            dictation: expect.objectContaining({ learnedWordsEnabled: true, postProcessEnabled: false }),
+          }),
+        }),
+      ),
+    );
+
+    // A reunião usa a mesma lista e o mesmo interruptor.
+    fireEvent.click(screen.getByRole("tab", { name: /Reuniões/ }));
+    const meetingAside = await screen.findByRole("complementary", { name: "Configuração de reuniões" });
+    const meetingLearned = within(meetingAside).getByRole("checkbox", { name: "Palavras aprendidas nas reuniões" });
+    expect(meetingLearned).not.toBeChecked();
+    vi.mocked(invoke).mockClear();
+    fireEvent.click(meetingLearned);
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        "assistant_save_config",
+        expect.objectContaining({
+          config: expect.objectContaining({ dictation: expect.objectContaining({ learnedWordsEnabled: true }) }),
+        }),
+      ),
+    );
+    window.localStorage.removeItem("pulse.assistant.tab");
   });
 });
