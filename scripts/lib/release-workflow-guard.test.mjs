@@ -5,6 +5,7 @@ import {
   guardProblems,
   jobBlocks,
   jobCondition,
+  landingSyncMirrorProblems,
   landingSyncTokenProblems,
   stripYamlComments,
 } from "./release-workflow-guard.mjs";
@@ -140,6 +141,47 @@ describe("release-workflow-guard", () => {
     expect(landingSyncTokenProblems(avisoOnly)).toEqual([
       'sync/sem-token: token ausente sem "exit 1" (run verde sem sincronizar a landing)',
     ]);
+  });
+
+  it("o landing-sync.yml real aponta o espelho para o checkout do CI", () => {
+    // Sem isso o script escreve em `../pulse-lp` (pai do workspace), o checkout
+    // real fica sem diff e o commit anuncia "Landing já estava sincronizada"
+    // (1.11.4 → 1.11.9 verdes com o site em 1.11.3).
+    expect(landingSyncMirrorProblems(landing())).toEqual([]);
+    expect(landing()).toContain("PULSE_LP_DIR");
+  });
+
+  it("acusa passo de sincronização sem PULSE_LP_DIR", () => {
+    const semEspelho = [
+      "jobs:",
+      "  sync:",
+      "    if: github.event.workflow_run.conclusion == 'success'",
+      "    steps:",
+      "      - name: Sincronizar landing a partir da Release",
+      "        if: env.LP_TOKEN != ''",
+      "        run: npm run lp:sync:release",
+    ].join("\n");
+    expect(landingSyncMirrorProblems(semEspelho)).toEqual([
+      "sync/sync: passo de sincronização sem PULSE_LP_DIR (espelho escreve fora do checkout do CI)",
+    ]);
+    // Controle positivo: o mesmo passo com a env passa.
+    expect(
+      landingSyncMirrorProblems(
+        semEspelho.replace(
+          "        run: npm run lp:sync:release",
+          "        env:\n          PULSE_LP_DIR: $" +
+            "{{ github.workspace }}/pulse-lp\n        run: npm run lp:sync:release"
+        )
+      )
+    ).toEqual([]);
+    // Workflow sem sincronização de landing não tem o que exigir.
+    expect(
+      landingSyncMirrorProblems(
+        ["jobs:", "  build:", "    steps:", "      - name: Build", "        run: npm run build"].join(
+          "\n"
+        )
+      )
+    ).toEqual([]);
   });
 
   it("acusa job de workflow_run com token de outro repositório sem a cláusula de origem", () => {
