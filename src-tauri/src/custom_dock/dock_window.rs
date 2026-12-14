@@ -77,7 +77,7 @@ use windows::{
             Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{
-                ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+                GetCapture, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
             },
             Shell::{
                 PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
@@ -85,14 +85,14 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, BringWindowToTop, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-                DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows, GetClassNameW,
-                GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW,
-                GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-                IsIconic, IsWindow, IsWindowVisible, KillTimer, LoadCursorW,
-                MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW, PostQuitMessage,
-                RegisterClassW, ReplyMessage, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-                SetWindowPos, ShowWindow, SwitchToThisWindow, TrackPopupMenu, TranslateMessage,
-                UnregisterClassW, CS_HREDRAW, CS_VREDRAW, EVENT_OBJECT_CREATE,
+                DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowW,
+                GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow,
+                GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+                GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, KillTimer,
+                LoadCursorW, MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW,
+                PostQuitMessage, RegisterClassW, ReplyMessage, SetForegroundWindow, SetTimer,
+                SetWindowLongPtrW, SetWindowPos, ShowWindow, SwitchToThisWindow, TrackPopupMenu,
+                TranslateMessage, UnregisterClassW, CS_HREDRAW, CS_VREDRAW, EVENT_OBJECT_CREATE,
                 EVENT_OBJECT_DESTROY, EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND,
                 GWLP_USERDATA, GWL_EXSTYLE, GW_OWNER, HWND_TOPMOST, IDC_ARROW, MF_CHECKED,
                 MF_SEPARATOR, MF_STRING, MSG, MWMO_INPUTAVAILABLE, PM_NOREMOVE, QS_SENDMESSAGE,
@@ -176,6 +176,8 @@ static DOCK_HWND: AtomicIsize = AtomicIsize::new(0);
 /// A janela reserva altura extra para o painel de janelas; usar o rect inteiro
 /// jogava qualquer janela ancorada "acima da Dock" para muito longe.
 static DOCK_PILL_TOP: AtomicI32 = AtomicI32::new(0);
+/// Topo da zona ocupada pela Dock (pílula + área do painel de janelas).
+static DOCK_ZONE_TOP: AtomicI32 = AtomicI32::new(0);
 static DOCK_PILL_BOTTOM: AtomicI32 = AtomicI32::new(0);
 static DOCK_RUNNING: AtomicBool = AtomicBool::new(false);
 static ITEM_COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -237,7 +239,15 @@ pub fn occupied_rect() -> Option<(i32, i32, i32, i32)> {
             return None;
         }
     }
-    let top = rect.top + DOCK_PILL_TOP.load(Ordering::SeqCst);
+    let zone = DOCK_ZONE_TOP.load(Ordering::SeqCst);
+    let pill_top = DOCK_PILL_TOP.load(Ordering::SeqCst);
+    // Janelas ancoradas acima da Dock precisam ficar acima do PAINEL também.
+    let rel_top = if zone > 0 && zone < pill_top {
+        zone
+    } else {
+        pill_top
+    };
+    let top = rect.top + rel_top;
     let bottom = rect.top + DOCK_PILL_BOTTOM.load(Ordering::SeqCst);
     (bottom > top && rect.right > rect.left).then_some((rect.left, top, rect.right, bottom))
 }
@@ -508,6 +518,11 @@ unsafe extern "system" fn dock_wndproc(
         WM_LBUTTONDOWN => {
             let x = (lparam.0 & 0xFFFF) as i16 as f32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+            // Ação no botão de baixo: não depende do WM_LBUTTONUP, que pode ser
+            // perdido se o painel fechar/repintar entre o down e o up.
+            if state.click_preview(x, y) {
+                return LRESULT(0);
+            }
             state.start_drag_candidate(x, y);
             LRESULT(0)
         }
@@ -788,6 +803,18 @@ fn create_dock_fonts(
             DWRITE_TEXT_ALIGNMENT_LEADING,
         )?,
     ))
+}
+
+/// Esconde a pílula flutuante do assistente ("Pulse Assistente"): ela é outra
+/// janela TOPMOST e cobre a área do painel de janelas, engolindo o clique.
+pub(super) fn hide_assistant_overlay() {
+    unsafe {
+        if let Ok(hwnd) = FindWindowW(None, windows::core::w!("Pulse Assistente")) {
+            if !hwnd.is_invalid() {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+    }
 }
 
 /// Foca sem bloquear a thread da Dock: `SetForegroundWindow`/`SwitchToThisWindow`

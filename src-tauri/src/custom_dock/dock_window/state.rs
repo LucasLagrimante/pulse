@@ -190,6 +190,14 @@ pub(super) struct DockState {
     pub(super) preview_key: Option<String>,
     /// Chave aguardando o tempo de espera para abrir o painel.
     pub(super) preview_pending: Option<String>,
+    /// Coordenada (cliente) do hover que agendou a prévia. Evita depender do
+    /// cálculo de origem da janela no disparo do timer — se `win_x/win_y`
+    /// estiverem defasados o painel nunca abria (Dock "travada").
+    pub(super) preview_at: Option<(f32, f32)>,
+    /// Captura do mouse enquanto o painel está aberto: a área pintada acima da
+    /// pílula não entra no hit-test da janela layered, então sem captura o clique
+    /// vai para a janela de baixo e a Dock parece travada.
+    pub(super) preview_captured: bool,
     /// Linha do painel sob o cursor.
     pub(super) preview_hover: Option<usize>,
     /// Caixa do painel e retângulos das linhas (hit-test), calculados no layout.
@@ -482,6 +490,7 @@ impl DockState {
 
     /// Fecha o painel sem mexer na janela (quem chama decide se reposiciona).
     pub(super) fn close_preview(&mut self) {
+        self.release_preview_capture();
         self.preview_key = None;
         self.preview_hover = None;
         self.preview_rows.clear();
@@ -506,8 +515,16 @@ impl DockState {
             .filter(|item| item.windows.len() > 1 && !item.split)
             .map(|item| item.key.clone());
         if key == self.preview_pending {
+            // Mesma intenção: rearma o timer (um KillTimer perdido deixava a
+            // prévia sem abrir para sempre).
+            if key.is_some() {
+                unsafe {
+                    let _ = SetTimer(Some(self.hwnd), TIMER_PREVIEW_ID, TIMER_PREVIEW_MS, None);
+                }
+            }
             return;
         }
+        self.preview_at = key.as_ref().map(|_| (x, y));
         self.preview_pending = key;
         // A Dock que acabou de reaparecer não é superfície livre: o cursor chegou
         // pela borda e pode estar só "atravessando". A primeira prévia espera mais.
@@ -554,7 +571,7 @@ impl DockState {
             }
             self.revealed_at = None;
         }
-        let Some((x, y)) = self.cursor_window_point() else {
+        let Some((x, y)) = self.preview_at.or_else(|| self.cursor_window_point()) else {
             return;
         };
         let still_there = self
@@ -566,11 +583,16 @@ impl DockState {
         }
         self.preview_key = Some(key);
         self.preview_hover = None;
+        // A pílula do assistente cobre o painel: esconde antes de desenhar as linhas.
+        super::hide_assistant_overlay();
         self.reposition_window();
         self.render();
         // Redimensionar/posicionar a layered window cancela o TME_LEAVE; reassina
         // para não perder o aviso de saída por causa do primeiro frame do painel.
         self.rearm_mouse_tracking();
+        // Captura já na abertura: sem ela o mouse "some" ao subir para o painel
+        // (a área acima da pílula não entra no hit-test da layered window).
+        self.preview_capture(true);
     }
 
     /// Mantém o painel enquanto o cursor estiver nele ou no próprio ícone.
@@ -579,6 +601,10 @@ impl DockState {
         if self.preview_key.is_none() {
             return false;
         }
+        // Com a captura do mouse, as coordenadas da mensagem podem chegar de outro
+        // espaço: usa a posição física para decidir o que está sob o cursor.
+        let (x, y) = self.cursor_window_point().unwrap_or((x, y));
+        self.preview_capture(true);
         let r = self.preview_rect;
         let inside_panel = r.right > r.left
             && x >= r.left - 4.0 * self.scale
@@ -620,6 +646,33 @@ impl DockState {
         false
     }
 
+    /// Liga/desliga a captura do mouse do painel de janelas.
+    fn preview_capture(&mut self, on: bool) {
+        if on == self.preview_captured {
+            return;
+        }
+        self.preview_captured = on;
+        unsafe {
+            if on {
+                let _ = SetCapture(self.hwnd);
+            } else if GetCapture() == self.hwnd {
+                let _ = ReleaseCapture();
+            }
+        }
+    }
+
+    /// Solta a captura (fechamento da prévia ou perda de captura).
+    pub(super) fn release_preview_capture(&mut self) {
+        if self.preview_captured {
+            self.preview_captured = false;
+            unsafe {
+                if GetCapture() == self.hwnd {
+                    let _ = ReleaseCapture();
+                }
+            }
+        }
+    }
+
     /// Clique no painel: foca a janela escolhida. `true` consome o clique.
     pub(super) fn click_preview(&mut self, x: f32, y: f32) -> bool {
         if self.preview_key.is_none() {
@@ -637,7 +690,19 @@ impl DockState {
             .find(|(rect, _)| {
                 x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
             })
-            .map(|(_, hwnd)| *hwnd);
+            .map(|(_, hwnd)| *hwnd)
+            // Clique no respiro entre as linhas: usa a linha mais próxima em vez de
+            // fechar o painel sem fazer nada.
+            .or_else(|| {
+                self.preview_rows
+                    .iter()
+                    .min_by(|a, b| {
+                        let da = (a.0.top + a.0.bottom) / 2.0 - y;
+                        let db = (b.0.top + b.0.bottom) / 2.0 - y;
+                        da.abs().total_cmp(&db.abs())
+                    })
+                    .map(|(_, hwnd)| *hwnd)
+            });
         // Fecha o painel antes de focar: o foco troca o foreground e dispara
         // WM_MOUSELEAVE/WM_ACTIVATE; mexer no layout depois disso re-entrava e
         // travava a thread da Dock.
@@ -800,6 +865,13 @@ impl DockState {
         };
         // Referência estável para o overlay do assistente (fica acima da pílula,
         // não da janela inteira que reserva altura do painel de janelas).
+        // Topo da zona do painel: o overlay do assistente é ancorado aqui para não
+        // ficar por cima das linhas de janelas (ele é TOPMOST e engolia o clique).
+        let panel_extra = (PREVIEW_MAX_ROWS as f32 * PREVIEW_ROW_H + 2.0 * PREVIEW_PAD)
+            * self.scale
+            + PREVIEW_GAP * self.scale;
+        let zone_top = pill_top - (m.max_icon - m.base_icon) - panel_extra;
+        DOCK_ZONE_TOP.store(zone_top.round() as i32, Ordering::Relaxed);
         DOCK_PILL_TOP.store(pill_top.round() as i32, Ordering::Relaxed);
         DOCK_PILL_BOTTOM.store(pill_bottom.round() as i32, Ordering::Relaxed);
 
@@ -2348,6 +2420,8 @@ pub(super) fn run_dock_loop(
         hovered_index: None,
         preview_key: None,
         preview_pending: None,
+        preview_at: None,
+        preview_captured: false,
         preview_hover: None,
         preview_rect: D2D_RECT_F::default(),
         preview_rows: Vec::new(),
