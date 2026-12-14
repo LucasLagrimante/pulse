@@ -825,7 +825,7 @@ fn build_windows_entries(
             // é apenas a ponte transparente — mantemos a entrada rica do WSL.
             let exe_path = pid_paths
                 .entry(listener.pid)
-                .or_insert_with(|| win32::image_path(listener.pid))
+                .or_insert_with(|| crate::process_identity::image_path(listener.pid))
                 .as_deref();
             let proc_name = exe_path
                 .and_then(|p| Path::new(p).file_name().and_then(|n| n.to_str()))
@@ -837,7 +837,7 @@ fn build_windows_entries(
 
         let exe_path = pid_paths
             .entry(listener.pid)
-            .or_insert_with(|| win32::image_path(listener.pid))
+            .or_insert_with(|| crate::process_identity::image_path(listener.pid))
             .clone();
         let proc_name = exe_path
             .as_deref()
@@ -1124,15 +1124,13 @@ mod win32 {
     use super::{Ipv4Addr, Ipv6Addr, RawTcpListener};
     use std::collections::HashMap;
     use std::ffi::c_void;
-    use windows::core::PWSTR;
     use windows::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, NO_ERROR};
     use windows::Win32::NetworkManagement::IpHelper::{
         GetExtendedTcpTable, MIB_TCP6TABLE_OWNER_PID, MIB_TCPTABLE_OWNER_PID, MIB_TCP_STATE_LISTEN,
         TCP_TABLE_OWNER_PID_LISTENER,
     };
     use windows::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_INFORMATION,
-        PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_VM_READ,
+        OpenProcess, PROCESS_QUERY_INFORMATION, PROCESS_VM_READ,
     };
 
     const AF_INET: u32 = 2;
@@ -1275,34 +1273,6 @@ mod win32 {
         }
 
         Ok(())
-    }
-
-    pub fn image_path(pid: u32) -> Option<String> {
-        if pid == 0 {
-            return None;
-        }
-        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
-        let mut buffer = [0u16; 1024];
-        let mut size = buffer.len() as u32;
-        let result = unsafe {
-            QueryFullProcessImageNameW(
-                handle,
-                PROCESS_NAME_WIN32,
-                PWSTR(buffer.as_mut_ptr()),
-                &mut size,
-            )
-        };
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        result.ok()?;
-        let path = String::from_utf16_lossy(&buffer[..size as usize]);
-        let path = path.trim();
-        if path.is_empty() || !path.contains('\\') {
-            None
-        } else {
-            Some(path.to_owned())
-        }
     }
 
     /// Lê `CurrentDirectory` e `CommandLine` diretamente do PEB (x64) sem spawn de subprocesso.

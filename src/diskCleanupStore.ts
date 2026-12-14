@@ -59,6 +59,7 @@ export type AutoCleanupStatus = {
 export type DiskCleanupSharedState = {
   analysis: CleanupAnalysis | null;
   insights: GuidedInsight[];
+  insightsError: string;
   autoCleanup: AutoCleanupStatus | undefined;
   loading: boolean;
   cleaning: boolean;
@@ -73,6 +74,7 @@ const AUTO_CLEANUP_EVENT = "pulse://auto-cleanup-finished";
 const createInitialState = (): DiskCleanupSharedState => ({
   analysis: null,
   insights: [],
+  insightsError: "",
   autoCleanup: undefined,
   loading: false,
   cleaning: false,
@@ -134,20 +136,28 @@ export function refreshDiskCleanup(options?: {
   patch({
     loading: true,
     error: "",
+    insightsError: "",
     ...(options?.preserveResult ? {} : { lastResult: null }),
   });
 
   inflightRefresh = (async () => {
+    let insightsError = "";
     try {
       const [nextAnalysis, nextInsights, nextAuto] = await Promise.all([
         invoke<CleanupAnalysis>("analyze_disk_cleanup"),
-        invoke<GuidedInsight[]>("get_cleanup_insights").catch(() => []),
+        // Falha na recuperação guiada não derruba a análise, mas também não pode
+        // virar lista vazia: a seção avisa o motivo em vez de desaparecer.
+        invoke<GuidedInsight[]>("get_cleanup_insights").catch(cause => {
+          insightsError = String(cause);
+          return [] as GuidedInsight[];
+        }),
         invoke<AutoCleanupStatus>("get_auto_cleanup").catch(() => undefined),
       ]);
       loadedOnce = true;
       patch({
         analysis: nextAnalysis ?? null,
         insights: Array.isArray(nextInsights) ? nextInsights : [],
+        insightsError,
         ...(nextAuto ? { autoCleanup: nextAuto } : {}),
         loading: false,
       });

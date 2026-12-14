@@ -1,0 +1,127 @@
+# Sincroniza a landing com a Release publicada.
+#
+# O `release.yml` publica a Release (binários + SHA-256), mas quem serve o site
+# é o repositório `pulse-lp` (deploy na Cloudflare). A versão anunciada,
+# `release.json`, o checksum em `index.html`, `index.md` e `llms.txt` vivem lá.
+# Sem este workflow a Release sai e o site continua na versão anterior — foi
+# exatamente o que aconteceu entre 1.11.0 e 1.11.3.
+#
+# Dispara sozinho quando o `release` termina com sucesso e também pode ser
+# rodado à mão (Actions → landing-sync → Run workflow), útil para recuperar
+# versões que ficaram para trás.
+#
+# Requer o secret LP_SYNC_TOKEN: PAT fine-grained com "Contents: read and write"
+# APENAS em LucasLagrimante/pulse-lp. O GITHUB_TOKEN não serve, porque não tem
+# permissão em outro repositório.
+name: landing-sync
+
+on:
+  workflow_run:
+    workflows: ["release"]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: landing-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    # `workflow_run` dispara a partir do run do `release`, e este job faz
+    # `npm ci` (que executa os scripts de `package.json`) com `LP_SYNC_TOKEN` no
+    # ambiente — um PAT que escreve em outro repositório. É o mesmo risco de
+    # "pwn request" do `release.yml`: o run de origem tem de ser deste
+    # repositório. `event == 'push'` não serve aqui, porque o `release`
+    # automático roda com evento `workflow_run`.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository)
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      LP_TOKEN: ${{ secrets.LP_SYNC_TOKEN }}
+    steps:
+      # Secret ausente é o ponto mais silencioso do pipeline: o job terminava
+      # VERDE em ~8 s, a Release saía e a landing ficava na versão anterior — foi
+      # assim que o site parou em 1.11.3 enquanto a Release ia a 1.11.5. Falhar
+      # aqui é o único sinal que aparece na lista de runs.
+      - name: Sem LP_SYNC_TOKEN — falhando
+        if: env.LP_TOKEN == ''
+        run: |
+          echo "::error::LP_SYNC_TOKEN não configurado. A landing não foi sincronizada e o site continua na versão anterior."
+          echo "Crie um PAT fine-grained com Contents: read/write em LucasLagrimante/pulse-lp e salve como secret LP_SYNC_TOKEN." >> "$GITHUB_STEP_SUMMARY"
+          echo "Depois de configurar, rode este workflow à mão (Run workflow) para recuperar a versão." >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+
+      # No workflow_run o ref do run é a tag; no dispatch é a default branch.
+      - name: Resolver ref de origem
+        id: ref
+        if: env.LP_TOKEN != ''
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            echo "ref=${{ github.event.workflow_run.head_branch }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=${{ github.event.repository.default_branch }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: env.LP_TOKEN != ''
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+
+      - uses: actions/setup-node@v4
+        if: env.LP_TOKEN != ''
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependências
+        if: env.LP_TOKEN != ''
+        run: npm ci
+
+      # `sync-landing.mjs` espelha em `../pulse-lp` a partir da raiz do repo do
+      # app, mas no runner `../` é o PAI do workspace: o checkout abaixo fica em
+      # `$GITHUB_WORKSPACE/pulse-lp` e o passo de sincronização aponta esse
+      # caminho por `PULSE_LP_DIR`.
+      - name: Checkout do repositório da landing
+        if: env.LP_TOKEN != ''
+        uses: actions/checkout@v4
+        with:
+          repository: LucasLagrimante/pulse-lp
+          path: pulse-lp
+          token: ${{ env.LP_TOKEN }}
+          fetch-depth: 0
+
+      - name: Sincronizar landing a partir da Release
+        if: env.LP_TOKEN != ''
+        env:
+          # `sync-landing.mjs` espelha em `../pulse-lp` (irmão da raiz do repo)
+          # por padrão, mas no runner `../` é o diretório PAI do workspace
+          # enquanto o checkout acima (com `path: pulse-lp`) cria
+          # `$GITHUB_WORKSPACE/pulse-lp`, um nível ABAIXO. Sem esta env o script
+          # escrevia numa pasta inexistente, o `git add -A` do checkout real não
+          # via diff e o passo de commit terminava verde dizendo "já estava
+          # sincronizada" — a landing parou em 1.11.3 com as Releases a 1.11.9.
+          PULSE_LP_DIR: ${{ github.workspace }}/pulse-lp
+        run: npm run lp:sync:release
+
+      - name: Commit e push no repositório da landing
+        if: env.LP_TOKEN != ''
+        run: |
+          cd pulse-lp
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Landing já estava sincronizada."
+            exit 0
+          fi
+          versao="$(node -p "require('../landing/public/release.json').version")"
+          git commit -m "chore(release): sincronizar landing com Pulse v${versao}"
+          git push
+          echo "Landing publicada na versão v${versao}." >> "$GITHUB_STEP_SUMMARY"

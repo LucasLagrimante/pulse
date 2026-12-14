@@ -522,10 +522,6 @@ mod focus {
 
     /// A janela em foco é o Iniciar/Pesquisa nativos do Windows.
     pub fn foreground_is_start_menu() -> bool {
-        use windows::Win32::System::Threading::{
-            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-            PROCESS_QUERY_LIMITED_INFORMATION,
-        };
         const HOSTS: &[&str] = &[
             "startmenuexperiencehost.exe",
             "searchhost.exe",
@@ -539,27 +535,11 @@ mod focus {
         if pid == 0 {
             return false;
         }
-        unsafe {
-            let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else {
-                return false;
-            };
-            let mut buf = [0u16; 512];
-            let mut len = buf.len() as u32;
-            let ok = QueryFullProcessImageNameW(
-                process,
-                PROCESS_NAME_WIN32,
-                windows::core::PWSTR(buf.as_mut_ptr()),
-                &mut len,
-            )
-            .is_ok();
-            let _ = windows::Win32::Foundation::CloseHandle(process);
-            if !ok {
-                return false;
-            }
-            let path = String::from_utf16_lossy(&buf[..len as usize]);
-            let name = path.rsplit(['\\', '/']).next().unwrap_or(&path);
-            HOSTS.iter().any(|host| name.eq_ignore_ascii_case(host))
-        }
+        let Some(path) = crate::process_identity::image_path(pid) else {
+            return false;
+        };
+        let name = path.rsplit(['\\', '/']).next().unwrap_or(&path);
+        HOSTS.iter().any(|host| name.eq_ignore_ascii_case(host))
     }
 
     pub fn foreground_description() -> String {

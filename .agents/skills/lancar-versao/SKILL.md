@@ -19,6 +19,17 @@ A parte mecânica fica em `scripts/release.mjs` (testado em `scripts/lib/release
 | `landing/public/release.json` | SHA-256 dos assets **do CI** (Windows + Linux + macOS quando presente); o auto-update do app (`self_update.rs` / `unix.rs`) lê esse arquivo em `https://pulse.lagrimante.com.br/release.json` e **recusa** binário com hash diferente |
 | `../pulse-lp` | único repo que faz deploy da landing (Cloudflare). Push nele só **depois** da Release existir com os assets de Windows e Linux |
 
+## Release automática (desde 2026-12-11)
+
+Merge na `main` já publica quando o intervalo desde a última tag tem `feat/fix/perf/refactor`:
+o `release.yml` decide pelo `workflow_run` do `ci`, compila, commita a versão e cria a tag
+(mecanismo e guardas em `docs/release.md`). A sincronização da landing também é automática
+(`landing-sync.yml`, atrás da conclusão do `release`): ela roda `lp:sync:release` e publica no
+`../pulse-lp` **quando o secret `LP_SYNC_TOKEN` existe**. Este skill manual continua valendo para
+major aprovado, renumeração (`--from`), correção de release já publicada e para os passos 5 e 6
+quando o `landing-sync` não rodou — sem secret o job fica **vermelho** (antes ele saía verde em ~8 s
+sem sincronizar nada).
+
 ## 0. A skill decide o tipo — pequena ou grande mudança
 
 Não pergunte ao usuário "patch ou minor?" e não escolha no olho. O classificador
@@ -109,6 +120,12 @@ Se falhar:
 
 Aguarde **todos os jobs** do `release.yml` (`build-sign-publish`, `build-linux` e `build-macos`) concluírem antes deste passo, para que `.deb`, `.AppImage` e `.dmg` já estejam anexados à Release.
 
+> **Desde o `landing-sync.yml` este passo é automático:** com o secret `LP_SYNC_TOKEN` configurado, o
+> workflow roda `lp:sync:release` e o push no `pulse-lp` sozinho quando a Release conclui. Rode à mão
+> só quando ele não rodou (job vermelho por secret ausente) ou para recuperar uma versão antiga, e
+> confira o resultado em `https://pulse.lagrimante.com.br/release.json` — run verde não prova que o
+> site recebeu: a falha clássica é o run terminar em segundos pelo caminho de aviso.
+
 ```bash
 npm run lp:sync:release           # baixa todos os assets publicados (Windows + Linux + macOS), grava SHA/tamanho, builda a landing e espelha em ../pulse-lp
 ```
@@ -119,6 +136,8 @@ Commit pela skill `commit` com **exatamente** `chore(landing): sincronizar relea
 Nunca rode `build:native` nem `build:linux` (sem `--no-landing`) entre este passo e o próximo: eles regravam o hash com o do bundle local.
 
 ## 6. Publicar o pulse-lp
+
+Normalmente **já feito** pelo `landing-sync.yml` (commit `chore(release): sincronizar landing com Pulse vX.Y.Z` no `pulse-lp`): confira com `git -C ../pulse-lp log -1 --oneline` antes de repetir; duplicar o commit é ruído.
 
 ```bash
 git -C ../pulse-lp status --short   # só pode conter o que o lp:sync:release espelhou

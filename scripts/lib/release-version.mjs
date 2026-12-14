@@ -97,6 +97,40 @@ export function suggestReleaseType(commits, addedFiles = []) {
   return classifyRelease(commits, addedFiles).type;
 }
 
+/**
+ * Tipos de commit que, sozinhos, não justificam release: docs/teste/chore/CI
+ * não mudam o binário. `merge` cobre os commits de merge de conflito
+ * (`merge: origin/main …`), que todo PR carrega e que não são mudança.
+ */
+export const NON_RELEASE_TYPES = ["docs", "doc", "test", "tests", "chore", "ci", "build", "style", "merge"];
+
+/**
+ * Decide se o intervalo merece release (pedido de 2026-12-11: "quando necessário").
+ * `false` = só docs/teste/chore/merge desde a base; `true` = há commit que muda o
+ * app, e aí o tipo vem de `classifyRelease` (patch/minor/major).
+ *
+ * Commits fora do padrão convencional contam como mudança (conservador), exceto
+ * merge de PR, que não tem tipo.
+ */
+export function decideRelease(commits, addedFiles = []) {
+  const significant = commits.filter(raw => {
+    const commit = parseCommit(raw);
+    if (isReleaseHousekeeping(commit)) return false;
+    if (commit.breaking) return true;
+    if (!commit.type) return !/^Merge /.test(raw.subject ?? "");
+    return !NON_RELEASE_TYPES.includes(commit.type);
+  });
+  if (!significant.length) {
+    return {
+      release: false,
+      type: null,
+      reasons: [`${commits.length} commit(s) desde a base, nenhum de código (só docs/teste/chore/merge)`],
+    };
+  }
+  const decision = classifyRelease(commits, addedFiles);
+  return { release: true, ...decision };
+}
+
 const SECTIONS = [
   { title: "Mudanças incompatíveis", match: c => c.breaking },
   { title: "Novidades", match: c => !c.breaking && c.type === "feat" },

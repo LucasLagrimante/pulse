@@ -28,7 +28,7 @@ use std::{
     os::windows::ffi::OsStrExt,
     path::Path,
     sync::{
-        atomic::{AtomicBool, AtomicIsize, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicUsize, Ordering},
         mpsc, Mutex, OnceLock,
     },
     thread::{self, JoinHandle},
@@ -56,7 +56,8 @@ use windows::{
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP,
+                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS,
+                DWRITE_WORD_WRAPPING_NO_WRAP,
             },
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -70,16 +71,13 @@ use windows::{
         System::{
             Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED},
             LibraryLoader::GetModuleHandleW,
-            Threading::{
-                AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
-                PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-            },
+            Threading::{AttachThreadInput, GetCurrentThreadId},
         },
         UI::{
             Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{
-                ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+                GetCapture, ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
             },
             Shell::{
                 PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow},
@@ -87,20 +85,20 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, BringWindowToTop, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-                DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows, GetClassNameW,
-                GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW,
-                GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
-                IsIconic, IsWindow, IsWindowVisible, KillTimer, LoadCursorW,
-                MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW, PostQuitMessage,
-                RegisterClassW, ReplyMessage, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
-                SetWindowPos, ShowWindow, SwitchToThisWindow, TrackPopupMenu, TranslateMessage,
-                UnregisterClassW, CS_HREDRAW, CS_VREDRAW, EVENT_OBJECT_CREATE,
+                DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows,
+                GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow,
+                GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
+                GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, KillTimer,
+                LoadCursorW, MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW,
+                PostQuitMessage, RegisterClassW, ReplyMessage, SetForegroundWindow, SetTimer,
+                SetWindowLongPtrW, SetWindowPos, ShowWindow, SwitchToThisWindow, TrackPopupMenu,
+                TranslateMessage, UnregisterClassW, CS_HREDRAW, CS_VREDRAW, EVENT_OBJECT_CREATE,
                 EVENT_OBJECT_DESTROY, EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND,
                 GWLP_USERDATA, GWL_EXSTYLE, GW_OWNER, HWND_TOPMOST, IDC_ARROW, MF_CHECKED,
                 MF_SEPARATOR, MF_STRING, MSG, MWMO_INPUTAVAILABLE, PM_NOREMOVE, QS_SENDMESSAGE,
-                SC_MINIMIZE, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SW_HIDE,
-                SW_MINIMIZE, SW_SHOWNA, SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
-                TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WINEVENT_OUTOFCONTEXT,
+                SC_MINIMIZE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
+                SWP_NOSIZE, SW_HIDE, SW_MINIMIZE, SW_SHOWNA, SW_SHOWNORMAL, TPM_BOTTOMALIGN,
+                TPM_LEFTALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WINEVENT_OUTOFCONTEXT,
                 WINEVENT_SKIPOWNPROCESS, WM_APP, WM_CAPTURECHANGED, WM_CLOSE, WM_DESTROY,
                 WM_DISPLAYCHANGE, WM_DPICHANGED, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
                 WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SYSCOMMAND,
@@ -131,8 +129,28 @@ const TIMER_RECONCILE_ID: usize = 1;
 const TIMER_RECONCILE_MS: u32 = 1100;
 const TIMER_AUTOHIDE_ID: usize = 2;
 const TIMER_AUTOHIDE_MS: u32 = 120;
+/// Saída do hot corner fica mais lenta que a entrada: o cursor costuma encostar
+/// na borda de passagem e a Dock sumia de imediato no meio da interação.
+const TIMER_AUTOHIDE_HIDDEN_MS: u32 = 60;
 const TIMER_ANIM_ID: usize = 3;
 const TIMER_ANIM_MS: u32 = 16;
+/// Espera antes de abrir a lista de janelas do ícone sob o cursor.
+const TIMER_PREVIEW_ID: usize = 4;
+const TIMER_PREVIEW_MS: u32 = 400;
+/// Espera antes de abrir a prévia quando a Dock acabou de ser revelada e o
+/// cursor já está sobre o ícone (evita abrir sozinho ao só passar pela borda).
+const PREVIEW_AFTER_REVEAL_DELAY_MS: u32 = 650;
+
+/// Folga do hot corner: entrada na borda inferior, saída para fora da faixa da Dock.
+const HOT_CORNER_ENTER_PX: i32 = 5;
+const HOT_CORNER_EXIT_PX: i32 = 26;
+
+/// Medidas do painel de janelas (hover), em pixels lógicos.
+const PREVIEW_WIDTH: f32 = 236.0;
+const PREVIEW_ROW_H: f32 = 24.0;
+const PREVIEW_PAD: f32 = 6.0;
+const PREVIEW_GAP: f32 = 8.0;
+const PREVIEW_MAX_ROWS: usize = 8;
 
 const MENU_NEW_WINDOW: u32 = 1001;
 const MENU_PIN_TOGGLE: u32 = 1002;
@@ -154,6 +172,13 @@ const PKEY_AUMID: windows::Win32::Foundation::PROPERTYKEY =
     };
 
 static DOCK_HWND: AtomicIsize = AtomicIsize::new(0);
+/// Faixa VISÍVEL da Dock (pílula), em coordenadas de cliente da janela da Dock.
+/// A janela reserva altura extra para o painel de janelas; usar o rect inteiro
+/// jogava qualquer janela ancorada "acima da Dock" para muito longe.
+static DOCK_PILL_TOP: AtomicI32 = AtomicI32::new(0);
+/// Topo da zona ocupada pela Dock (pílula + área do painel de janelas).
+static DOCK_ZONE_TOP: AtomicI32 = AtomicI32::new(0);
+static DOCK_PILL_BOTTOM: AtomicI32 = AtomicI32::new(0);
 static DOCK_RUNNING: AtomicBool = AtomicBool::new(false);
 static ITEM_COUNT: AtomicUsize = AtomicUsize::new(0);
 static DOCK_THREAD: OnceLock<Mutex<Option<JoinHandle<()>>>> = OnceLock::new();
@@ -197,6 +222,34 @@ pub fn visible_rect() -> Option<(i32, i32, i32, i32)> {
         rect.right,
         rect.bottom,
     ))
+}
+
+/// Área ocupada pela Dock mesmo quando ela está auto-oculta (pílula). É a
+/// referência estável para janelas que devem ficar "acima da Dock": usar o rect
+/// visível fazia o overlay pular toda vez que a Dock aparecia/sumia.
+pub fn occupied_rect() -> Option<(i32, i32, i32, i32)> {
+    let raw = DOCK_HWND.load(Ordering::SeqCst);
+    if raw == 0 || !is_running() {
+        return None;
+    }
+    let hwnd = HWND(raw as *mut _);
+    let mut rect = RECT::default();
+    unsafe {
+        if GetWindowRect(hwnd, &mut rect).is_err() {
+            return None;
+        }
+    }
+    let zone = DOCK_ZONE_TOP.load(Ordering::SeqCst);
+    let pill_top = DOCK_PILL_TOP.load(Ordering::SeqCst);
+    // Janelas ancoradas acima da Dock precisam ficar acima do PAINEL também.
+    let rel_top = if zone > 0 && zone < pill_top {
+        zone
+    } else {
+        pill_top
+    };
+    let top = rect.top + rel_top;
+    let bottom = rect.top + DOCK_PILL_BOTTOM.load(Ordering::SeqCst);
+    (bottom > top && rect.right > rect.left).then_some((rect.left, top, rect.right, bottom))
 }
 
 /// Re-alinha a AppBar inferior após a barra nativa do Windows ser ocultada
@@ -465,6 +518,11 @@ unsafe extern "system" fn dock_wndproc(
         WM_LBUTTONDOWN => {
             let x = (lparam.0 & 0xFFFF) as i16 as f32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+            // Ação no botão de baixo: não depende do WM_LBUTTONUP, que pode ser
+            // perdido se o painel fechar/repintar entre o down e o up.
+            if state.click_preview(x, y) {
+                return LRESULT(0);
+            }
             state.start_drag_candidate(x, y);
             LRESULT(0)
         }
@@ -496,12 +554,39 @@ unsafe extern "system" fn dock_wndproc(
                 }
             }
 
+            // Painel de janelas aberto: o cursor nele não pode desfazer a lupa.
+            if state.update_preview_hover(x, y) {
+                return LRESULT(0);
+            }
+
             state.apply_hover(x, y);
+            state.update_preview_intent(x, y);
             LRESULT(0)
         }
         WM_MOUSELEAVE => {
             state.tracking_mouse = false;
             if !state.menu_open {
+                // Leave sintético (layered window movida/redimensionada) só pode
+                // reassinar sobre pixel PINTADO. A altura do painel, a folga
+                // lateral e o vão entre painel e pílula são alpha 0: reassinar
+                // ali devolve WM_MOUSELEAVE na hora (laço na thread da Dock).
+                // No vão o leave é engolido sem reassinar — a prévia fica aberta
+                // no trajeto até o painel, o tracking volta no primeiro
+                // WM_MOUSEMOVE sobre a parte pintada e, se o cursor sair de vez,
+                // quem fecha é o tick (`update_visibility_state`).
+                match state.leave_action() {
+                    LeaveAction::Rearm => {
+                        state.rearm_mouse_tracking();
+                        return LRESULT(0);
+                    }
+                    LeaveAction::SwallowGap => return LRESULT(0),
+                    LeaveAction::Close => {}
+                }
+                state.cancel_preview_timer();
+                if state.preview_key.is_some() {
+                    state.close_preview();
+                    state.reposition_window();
+                }
                 state.mouse_x_target = None;
                 state.hovered_index = None;
                 state.hover_target = 0.0;
@@ -521,12 +606,17 @@ unsafe extern "system" fn dock_wndproc(
         WM_LBUTTONUP => {
             let x = (lparam.0 & 0xFFFF) as i16 as f32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+            if state.click_preview(x, y) {
+                return LRESULT(0);
+            }
             state.finish_drag_or_click(x, y);
             LRESULT(0)
         }
         WM_RBUTTONUP => {
             let x = (lparam.0 & 0xFFFF) as i16 as f32;
             let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+            state.cancel_preview_timer();
+            state.close_preview();
             state.handle_right_click(x, y);
             LRESULT(0)
         }
@@ -551,6 +641,9 @@ unsafe extern "system" fn dock_wndproc(
                     }
                     TIMER_ANIM_ID => {
                         state.step_animation();
+                    }
+                    TIMER_PREVIEW_ID => {
+                        state.show_preview();
                     }
                     _ => {}
                 }
@@ -645,7 +738,15 @@ unsafe extern "system" fn dock_wndproc(
 fn create_dock_fonts(
     dwrite: &IDWriteFactory,
     scale: f32,
-) -> Result<(IDWriteTextFormat, IDWriteTextFormat, IDWriteTextFormat), String> {
+) -> Result<
+    (
+        IDWriteTextFormat,
+        IDWriteTextFormat,
+        IDWriteTextFormat,
+        IDWriteTextFormat,
+    ),
+    String,
+> {
     let mut fonts: Option<IDWriteFontCollection> = None;
     let _ = unsafe { dwrite.GetSystemFontCollection(&mut fonts, false) };
     let has_font = |name: PCWSTR| {
@@ -662,7 +763,8 @@ fn create_dock_fonts(
     };
 
     let make = |weight: windows::Win32::Graphics::DirectWrite::DWRITE_FONT_WEIGHT,
-                size: f32|
+                size: f32,
+                align: windows::Win32::Graphics::DirectWrite::DWRITE_TEXT_ALIGNMENT|
      -> Result<IDWriteTextFormat, String> {
         unsafe {
             let fmt = dwrite
@@ -676,7 +778,7 @@ fn create_dock_fonts(
                     w!("pt-BR"),
                 )
                 .map_err(|e| format!("CreateTextFormat (Dock) falhou: {e}"))?;
-            let _ = fmt.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+            let _ = fmt.SetTextAlignment(align);
             let _ = fmt.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             let _ = fmt.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             Ok(fmt)
@@ -684,10 +786,33 @@ fn create_dock_fonts(
     };
 
     Ok((
-        make(DWRITE_FONT_WEIGHT_SEMI_BOLD, 11.5)?,
-        make(DWRITE_FONT_WEIGHT_BOLD, 9.5)?,
-        make(DWRITE_FONT_WEIGHT_SEMI_BOLD, 17.0)?,
+        make(
+            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            11.5,
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+        )?,
+        make(DWRITE_FONT_WEIGHT_BOLD, 9.5, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+        make(
+            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            17.0,
+            DWRITE_TEXT_ALIGNMENT_CENTER,
+        )?,
+        make(
+            DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            11.5,
+            DWRITE_TEXT_ALIGNMENT_LEADING,
+        )?,
     ))
+}
+
+/// Foca sem bloquear a thread da Dock: `SetForegroundWindow`/`SwitchToThisWindow`
+/// podem sincronizar com a thread do app alvo (WM_ACTIVATE/SENDMESSAGE) e travar
+/// a Dock por segundos quando o alvo está ocupado. O clique só dispara e segue.
+pub(super) fn focus_window_async(hwnd: HWND) {
+    let raw = hwnd.0 as isize;
+    std::thread::spawn(move || {
+        focus_window_reliable(HWND(raw as *mut _));
+    });
 }
 
 fn focus_window_reliable(hwnd: HWND) {
@@ -740,33 +865,13 @@ fn is_start_menu_window(hwnd: HWND) -> bool {
     if pid == 0 {
         return false;
     }
-    let Some(path) = process_image_path(pid) else {
+    let Some(path) = crate::process_identity::image_path(pid) else {
         return false;
     };
     let name = path.rsplit(['\\', '/']).next().unwrap_or(&path);
     START_MENU_HOSTS
         .iter()
         .any(|host| name.eq_ignore_ascii_case(host))
-}
-
-fn process_image_path(pid: u32) -> Option<String> {
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = vec![0u16; 1024];
-        let mut len = buf.len() as u32;
-        let ok = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            windows::core::PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        )
-        .is_ok();
-        let _ = windows::Win32::Foundation::CloseHandle(handle);
-        if !ok || len == 0 {
-            return None;
-        }
-        Some(String::from_utf16_lossy(&buf[..len as usize]))
-    }
 }
 
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
@@ -952,10 +1057,45 @@ fn window_aumid(hwnd: HWND) -> Option<String> {
 
 fn source_key(source: &str) -> String {
     if let Some(aumid) = source.strip_prefix(APPS_FOLDER) {
-        format!("aumid:{}", aumid.to_lowercase())
-    } else {
-        source.to_lowercase()
+        return format!("aumid:{}", aumid.to_lowercase());
     }
+    let lower = source.to_lowercase();
+    let mut parts: Vec<String> = Vec::new();
+    for segment in lower.split(['\\', '/']) {
+        // Pastas `app-1.2.3` (Squirrel/Electron) trocam a cada atualização do app.
+        if is_version_segment(segment) {
+            continue;
+        }
+        parts.push(normalize_package_segment(segment));
+    }
+    parts.join("\\")
+}
+
+/// `app-1.0.9271`, `app-4.38.125`: pasta de versão de app Electron.
+fn is_version_segment(segment: &str) -> bool {
+    let Some(rest) = segment.strip_prefix("app-") else {
+        return false;
+    };
+    let groups: Vec<&str> = rest.split('.').collect();
+    groups.len() >= 2
+        && groups
+            .iter()
+            .all(|group| !group.is_empty() && group.chars().all(|c| c.is_ascii_digit()))
+}
+
+/// `Pacote_1.2.3.0_x64__hash` → `Pacote__hash`: o nome do pacote MSIX muda de
+/// versão a cada update e o caminho em `WindowsApps` deixava de casar com o fixado.
+fn normalize_package_segment(segment: &str) -> String {
+    let Some((_, hash)) = segment.rsplit_once("__") else {
+        return segment.to_owned();
+    };
+    let Some((name, _)) = segment.split_once('_') else {
+        return segment.to_owned();
+    };
+    if name.is_empty() || hash.is_empty() {
+        return segment.to_owned();
+    }
+    format!("{name}__{hash}")
 }
 
 fn display_name_from_source(source: &str) -> String {
@@ -1027,6 +1167,17 @@ fn menu_window_title(hwnd: HWND) -> String {
     }
 }
 
+/// Título curto (sem o escape de menu) para rótulos e lista de janelas do hover.
+fn short_window_title(hwnd: HWND, max: usize) -> String {
+    let mut buf = [0u16; 512];
+    let len = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
+    String::from_utf16_lossy(&buf[..len])
+        .trim()
+        .chars()
+        .take(max)
+        .collect()
+}
+
 fn launch_source(source: &str) {
     let target = if source.starts_with(APPS_FOLDER) {
         source.to_owned()
@@ -1087,6 +1238,32 @@ fn xml_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_key_ignores_versioned_install_folders() {
+        let old_discord =
+            source_key(r"C:\Users\dev\AppData\Local\Discord\app-1.0.9271\Discord.exe");
+        let new_discord =
+            source_key(r"C:\Users\dev\AppData\Local\Discord\app-1.0.9273\Discord.exe");
+        assert_eq!(old_discord, new_discord);
+
+        let old_term = source_key(
+            r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.25.3131.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe",
+        );
+        let new_term = source_key(
+            r"C:\Program Files\WindowsApps\Microsoft.WindowsTerminal_1.26.1.0_x64__8wekyb3d8bbwe\WindowsTerminal.exe",
+        );
+        assert_eq!(old_term, new_term);
+
+        let code = source_key(r"C:\Users\dev\AppData\Local\Programs\Microsoft VS Code\Code.exe");
+        assert_ne!(old_discord, code);
+        assert_eq!(
+            source_key(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+            r"c:\program files\google\chrome\application\chrome.exe"
+        );
+        assert!(!is_version_segment("app-1"));
+        assert!(is_version_segment("app-4.38.125"));
+    }
 
     #[test]
     fn store_app_id_resolves_windowsapps_manifest() {

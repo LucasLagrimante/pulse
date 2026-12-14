@@ -9,6 +9,7 @@ import {
   readVersions,
   renderReleaseNotes,
   classifyRelease,
+  decideRelease,
   suggestReleaseType,
 } from "./release-version.mjs";
 
@@ -43,6 +44,34 @@ describe("release-version", () => {
   it("interpreta escopo, quebra e commits fora do padrão", () => {
     expect(parseCommit({ subject: "feat(debug)!: x" })).toMatchObject({ type: "feat", scope: "debug", breaking: true, description: "x" });
     expect(parseCommit({ subject: "Merge branch main" })).toMatchObject({ type: null, breaking: false });
+  });
+
+  it("decide release só quando algo muda de fato o app", () => {
+    // Só docs/teste/chore + merges (de PR e de conflito): nada a publicar.
+    expect(
+      decideRelease(commits([
+        "docs(evolution): fecharam o P2-4",
+        "test(cotas): ajustar import",
+        "chore(release): versão 1.10.1",
+        "merge: origin/main (e73412d) em auto/pulse-evolution-betac",
+        "Merge pull request #69 from LucasLagrimante/chore/logs",
+      ])),
+    ).toMatchObject({ release: false, type: null });
+    expect(decideRelease([]).release).toBe(false);
+
+    // Um commit que muda o app já libera, e o tipo continua vindo do classificador.
+    expect(decideRelease(commits(["merge: origin/main (abc) em x", "fix(flyout): retry da telemetria"]))).toMatchObject({
+      release: true,
+      type: "patch",
+    });
+    expect(decideRelease(commits(["feat(a): x", "feat(b): y", "feat(c): z"]))).toMatchObject({ release: true, type: "minor" });
+
+    // Quebra declarada vence até em tipo fora do padrão de release.
+    expect(decideRelease(commits(["chore(config)!: remove chave antiga"]))).toMatchObject({ release: true, type: "major" });
+
+    // Commit sem tipo convencional não é descartado (conservador); merge de PR é.
+    expect(decideRelease(commits(["ajusta o contador de cotas"])).release).toBe(true);
+    expect(decideRelease(commits(["Merge pull request #70 from x/y"])).release).toBe(false);
   });
 
   it("gera notas só com o que o usuário percebe", () => {

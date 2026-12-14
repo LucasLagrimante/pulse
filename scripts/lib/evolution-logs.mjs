@@ -20,6 +20,7 @@ const BULLET_EM_QUALQUER_LUGAR = /- \*\*\d{4}-\d{2}-\d{2} · /g;
 const NOME_METRICA = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(-03-00)?-[0-9a-f]{7,40}\.json$/;
 const NOME_DESCOBERTA = /^(\d{4}-\d{2}-\d{2})-[a-z0-9-]+(-\d+)?\.md$/;
 const CABECALHO_DESCOBERTA = /^- \*\*(\d{4}-\d{2}-\d{2}) · /;
+const FAIXAS_MEMORIA = ["ws_mb", "private_mb"];
 
 /**
  * @param {string[]} linhas linhas do backlog (já separadas por `\n`)
@@ -129,4 +130,76 @@ export function analisarDiscoveries(arquivos, pasta = "docs/evolution/discoverie
   }
 
   return { total: vistos.size, problemas };
+}
+
+/**
+ * Valida o baseline de memória/CPU (`docs/evolution/memory-baseline.jsonl`), o último
+ * log apendado linha por linha: sem gate, uma linha truncada ou um `min > max` entra
+ * na série e a próxima medição passa a comparar laranja com banana.
+ *
+ * Regras: JSON válido por linha, `at` presente e único, `ws_mb`/`private_mb` com
+ * `min/avg/max` numéricos e ordenados (`min ≤ avg ≤ max`), contagens inteiras > 0 e
+ * percentuais de CPU ≥ 0. Campo ausente é tolerado (amostra antiga continua válida).
+ * @param {string} conteudo
+ * @param {string} arquivo caminho usado nas mensagens
+ */
+export function analisarMemoryBaseline(conteudo, arquivo = "docs/evolution/memory-baseline.jsonl") {
+  const problemas = [];
+  const vistos = new Map();
+
+  conteudo.split("\n").forEach((linha, i) => {
+    const texto = linha.trim();
+    if (!texto) return;
+    const onde = `${arquivo}:${i + 1}`;
+
+    let amostra;
+    try {
+      amostra = JSON.parse(texto);
+    } catch {
+      problemas.push(`${onde}: não é JSON válido`);
+      return;
+    }
+    if (typeof amostra?.at !== "string" || !amostra.at) {
+      problemas.push(`${onde}: falta o campo "at"`);
+      return;
+    }
+    if (vistos.has(amostra.at)) {
+      problemas.push(`${onde}: amostra duplicada de ${amostra.at} (já em ${vistos.get(amostra.at)})`);
+    } else {
+      vistos.set(amostra.at, onde);
+    }
+
+    for (const campo of FAIXAS_MEMORIA) {
+      const faixa = amostra[campo];
+      if (faixa === undefined) continue;
+      const ok =
+        faixa && ["min", "avg", "max"].every((chave) => typeof faixa[chave] === "number" && Number.isFinite(faixa[chave]));
+      if (!ok) {
+        problemas.push(`${onde}: ${campo} precisa de min/avg/max numéricos`);
+        continue;
+      }
+      if (faixa.min > faixa.avg || faixa.avg > faixa.max) {
+        problemas.push(
+          `${onde}: ${campo} fora de ordem (min ${faixa.min} ≤ avg ${faixa.avg} ≤ max ${faixa.max} esperado)`,
+        );
+      }
+    }
+
+    for (const campo of ["processes", "roots", "cores"]) {
+      const valor = amostra[campo];
+      if (valor === undefined) continue;
+      if (!Number.isInteger(valor) || valor <= 0) problemas.push(`${onde}: ${campo} precisa ser inteiro > 0`);
+    }
+
+    for (const campo of ["cpu_pct_all_cores", "cpu_pct_one_core"]) {
+      const valor = amostra[campo];
+      if (valor === undefined) continue;
+      if (typeof valor !== "number" || !Number.isFinite(valor) || valor < 0) {
+        problemas.push(`${onde}: ${campo} precisa ser número ≥ 0`);
+      }
+    }
+  });
+
+  const datas = [...vistos.keys()].sort();
+  return { total: vistos.size, ultima: datas.at(-1) ?? null, problemas };
 }

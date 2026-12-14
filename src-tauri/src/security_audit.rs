@@ -1186,7 +1186,7 @@ mod platform {
     use std::ffi::OsStr;
     use std::net::{Ipv4Addr, Ipv6Addr};
     use std::os::windows::ffi::OsStrExt;
-    use windows::core::{PCWSTR, PWSTR};
+    use windows::core::PCWSTR;
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HANDLE, NO_ERROR,
     };
@@ -1210,10 +1210,7 @@ mod platform {
         SC_STATUS_PROCESS_INFO, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START_PENDING,
         SERVICE_STATUS_PROCESS, SERVICE_STOPPED, SERVICE_STOP_PENDING,
     };
-    use windows::Win32::System::Threading::{
-        GetCurrentProcess, OpenProcess, OpenProcessToken, QueryFullProcessImageNameW,
-        PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
     const AF_INET: u32 = 2;
     const AF_INET6: u32 = 23;
@@ -1525,7 +1522,7 @@ mod platform {
                 .position(|&c| c == 0)
                 .unwrap_or(entry.szExeFile.len());
             let name = String::from_utf16_lossy(&entry.szExeFile[..end]);
-            let executable_path = query_image_path(entry.th32ProcessID);
+            let executable_path = crate::process_identity::image_path(entry.th32ProcessID);
             list.push(RawProcess {
                 pid: entry.th32ProcessID,
                 name,
@@ -1538,30 +1535,6 @@ mod platform {
             let _ = CloseHandle(snapshot);
         }
         Ok(list)
-    }
-
-    fn query_image_path(pid: u32) -> Option<String> {
-        if pid == 0 {
-            return None;
-        }
-        let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
-        let mut buffer = [0u16; 1024];
-        let mut size = buffer.len() as u32;
-        let result = unsafe {
-            QueryFullProcessImageNameW(
-                handle,
-                PROCESS_NAME_WIN32,
-                PWSTR(buffer.as_mut_ptr()),
-                &mut size,
-            )
-        };
-        unsafe {
-            let _ = CloseHandle(handle);
-        }
-        if result.is_err() {
-            return None;
-        }
-        Some(String::from_utf16_lossy(&buffer[..size as usize]))
     }
 
     fn is_elevated() -> bool {

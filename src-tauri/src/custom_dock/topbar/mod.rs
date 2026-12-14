@@ -26,9 +26,7 @@ use super::{
 use crate::beta_features::BetaFeaturesConfig;
 use chrono::{Datelike, Local, Timelike};
 use std::{
-    ffi::OsString,
     mem::size_of,
-    os::windows::ffi::OsStringExt,
     path::Path,
     sync::{
         atomic::{AtomicBool, AtomicIsize, Ordering},
@@ -76,10 +74,6 @@ use windows::{
                 TH32CS_SNAPPROCESS,
             },
             LibraryLoader::GetModuleHandleW,
-            Threading::{
-                OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-                PROCESS_QUERY_LIMITED_INFORMATION,
-            },
         },
         UI::{
             Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},

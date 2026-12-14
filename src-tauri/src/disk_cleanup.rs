@@ -412,20 +412,28 @@ fn analyze_definition(definition: CleanupDefinition) -> CleanupCategory {
 }
 
 #[tauri::command]
-pub async fn analyze_disk_cleanup() -> CleanupAnalysis {
+pub async fn analyze_disk_cleanup() -> Result<CleanupAnalysis, String> {
+    // Um panic dentro do spawn_blocking não pode virar `categories: []`: a tela mostraria
+    // "0 B recuperável" como se a análise tivesse encontrado nada. Falha vira erro real.
     let categories = tauri::async_runtime::spawn_blocking(|| {
         definitions().into_iter().map(analyze_definition).collect()
     })
     .await
-    .unwrap_or_default();
-    crate::debug::record("disk_cleanup_analysis", 0, Ok(()));
-    CleanupAnalysis {
+    .map_err(|cause| format!("A análise da limpeza falhou: {cause}"))?;
+    let analysis = CleanupAnalysis {
         categories,
         scanned_at_unix_ms: SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as u64,
-    }
+    };
+    crate::debug::record_result(
+        "disk_cleanup_analysis",
+        0,
+        &Ok::<(), String>(()),
+        "Análise da limpeza falhou",
+    );
+    Ok(analysis)
 }
 
 /// `true` quando o item foi modificado depois do corte (ou a data é desconhecida)
@@ -997,10 +1005,10 @@ fn guided_insights() -> Vec<GuidedInsight> {
 }
 
 #[tauri::command]
-pub async fn get_cleanup_insights() -> Vec<GuidedInsight> {
+pub async fn get_cleanup_insights() -> Result<Vec<GuidedInsight>, String> {
     tauri::async_runtime::spawn_blocking(guided_insights)
         .await
-        .unwrap_or_default()
+        .map_err(|cause| format!("A recuperação guiada falhou: {cause}"))
 }
 
 #[cfg(test)]

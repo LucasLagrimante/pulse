@@ -23,10 +23,50 @@ pub(super) struct DockItem {
     pub(super) windows: Vec<HWND>,
     pub(super) pinned: bool,
     pub(super) is_pulse_files: bool,
+    /// Item sintético: representa uma janela só, criado pela opção "separar janelas".
+    pub(super) split: bool,
+    /// Caminho como está salvo em `dock_pinned_apps` (pode estar numa pasta de
+    /// versão antiga); usado para desafixar sem duplicar a entrada.
+    pub(super) pin_source: Option<String>,
     pub(super) active: bool,
     pub(super) rect: D2D_RECT_F,
     pub(super) hit_left: f32,
     pub(super) hit_right: f32,
+}
+
+/// Expande apps com várias janelas em um item por janela (opção "separar janelas").
+/// Mantém a ordem das janelas e destaca a que está em foco.
+fn expand_split_windows(items: Vec<DockItem>, foreground: HWND) -> Vec<DockItem> {
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        if item.split || item.is_pulse_files || item.windows.len() <= 1 {
+            out.push(item);
+            continue;
+        }
+        let base_label = item.label.clone();
+        for &hwnd in &item.windows {
+            let title = short_window_title(hwnd, 28);
+            out.push(DockItem {
+                key: format!("{}#{:x}", item.key, hwnd.0 as isize),
+                label: if title.is_empty() {
+                    base_label.clone()
+                } else {
+                    title
+                },
+                source: item.source.clone(),
+                windows: vec![hwnd],
+                pinned: item.pinned,
+                is_pulse_files: false,
+                split: true,
+                pin_source: item.pin_source.clone(),
+                active: hwnd == foreground,
+                rect: D2D_RECT_F::default(),
+                hit_left: 0.0,
+                hit_right: 0.0,
+            });
+        }
+    }
+    out
 }
 
 pub(super) struct DibSurface {
@@ -140,11 +180,35 @@ pub(super) struct DockState {
     pub(super) tooltip_format: IDWriteTextFormat,
     pub(super) badge_format: IDWriteTextFormat,
     pub(super) initial_format: IDWriteTextFormat,
+    pub(super) preview_format: IDWriteTextFormat,
     pub(super) surface: DibSurface,
     pub(super) icon_cache: HashMap<String, Option<ID2D1Bitmap>>,
     pub(super) cached_icon_px: u32,
     pub(super) items: Vec<DockItem>,
     pub(super) hovered_index: Option<usize>,
+    /// Item cujo painel de janelas está aberto (chave estável, sobrevive ao reconcile).
+    pub(super) preview_key: Option<String>,
+    /// Chave aguardando o tempo de espera para abrir o painel.
+    pub(super) preview_pending: Option<String>,
+    /// Coordenada (cliente) do hover que agendou a prévia. Evita depender do
+    /// cálculo de origem da janela no disparo do timer — se `win_x/win_y`
+    /// estiverem defasados o painel nunca abria (Dock "travada").
+    pub(super) preview_at: Option<(f32, f32)>,
+    /// Captura do mouse enquanto o painel está aberto: a área pintada acima da
+    /// pílula não entra no hit-test da janela layered, então sem captura o clique
+    /// vai para a janela de baixo e a Dock parece travada.
+    pub(super) preview_captured: bool,
+    /// Linha do painel sob o cursor.
+    pub(super) preview_hover: Option<usize>,
+    /// Caixa do painel e retângulos das linhas (hit-test), calculados no layout.
+    pub(super) preview_rect: D2D_RECT_F,
+    pub(super) preview_rows: Vec<(D2D_RECT_F, HWND)>,
+    /// Instante do "reaparecer": a prévia espera mais quando a Dock acabou de sair
+    /// do auto-hide e o cursor já está sobre o ícone (senão ela abre só de passar).
+    pub(super) reveal_instant: Instant,
+    pub(super) revealed_at: Option<Instant>,
+    /// Intervalo atual do timer do auto-hide (entrada e saída têm ritmos diferentes).
+    pub(super) visibility_timer_ms: u32,
     pub(super) mouse_x_target: Option<f32>,
     pub(super) mouse_x_smooth: f32,
     pub(super) hover_intensity: f32,
@@ -203,10 +267,11 @@ impl DockState {
     }
 
     pub(super) fn update_fonts(&mut self) {
-        if let Ok((tf, bf, inf)) = create_dock_fonts(&self.dwrite, self.scale) {
+        if let Ok((tf, bf, inf, pf)) = create_dock_fonts(&self.dwrite, self.scale) {
             self.tooltip_format = tf;
             self.badge_format = bf;
             self.initial_format = inf;
+            self.preview_format = pf;
         }
     }
 
@@ -270,6 +335,8 @@ impl DockState {
             windows: Vec::new(),
             pinned: true,
             is_pulse_files: true,
+            split: false,
+            pin_source: None,
             active: false,
             rect: D2D_RECT_F::default(),
             hit_left: 0.0,
@@ -280,11 +347,13 @@ impl DockState {
         for pinned_src in &self.config.dock_pinned_apps {
             let key = source_key(pinned_src);
             consumed.insert(key.clone());
-            let (windows, active, fg_title) = if let Some((_, wins)) = grouped.remove(&key) {
-                stabilize_windows(&key, wins)
-            } else {
-                (Vec::new(), false, String::new())
-            };
+            let (windows, active, fg_title, live_source) =
+                if let Some((src, wins)) = grouped.remove(&key) {
+                    let (windows, active, fg_title) = stabilize_windows(&key, wins);
+                    (windows, active, fg_title, src)
+                } else {
+                    (Vec::new(), false, String::new(), None)
+                };
             let base_name = display_name_from_source(pinned_src);
             let label = if base_name.is_empty() && !fg_title.is_empty() {
                 fg_title
@@ -294,15 +363,61 @@ impl DockState {
             items.push(DockItem {
                 key,
                 label,
-                source: Some(pinned_src.clone()),
+                // A pasta versionada do executável muda a cada atualização (Discord
+                // `app-1.0.9271` → `9273`): com janela aberta, o caminho vivo é o que
+                // abre a nova janela e extrai o ícone.
+                source: live_source.or_else(|| Some(pinned_src.clone())),
                 windows,
                 pinned: true,
                 is_pulse_files: false,
+                split: false,
+                pin_source: Some(pinned_src.clone()),
                 active,
                 rect: D2D_RECT_F::default(),
                 hit_left: 0.0,
                 hit_right: 0.0,
             });
+        }
+
+        // Caminho fixado que ficou numa pasta de versão antiga (Electron
+        // `app-<versão>`, pacote MSIX): migra uma vez para o caminho vivo, senão
+        // abrir/desafixar continuariam apontando para uma pasta que não existe.
+        let stale: Vec<(String, String)> = self
+            .items
+            .iter()
+            .filter(|it| it.pinned && !it.is_pulse_files && !it.split)
+            .filter_map(|it| {
+                let saved = it.pin_source.clone()?;
+                let live = it.source.clone()?;
+                (!live.eq_ignore_ascii_case(&saved) && !Path::new(&saved).exists())
+                    .then_some((saved, live))
+            })
+            .collect();
+        if !stale.is_empty() {
+            let pinned: Vec<String> = self
+                .config
+                .dock_pinned_apps
+                .iter()
+                .map(|src| {
+                    stale
+                        .iter()
+                        .find(|(old, _)| old == src)
+                        .map(|(_, new)| new.clone())
+                        .unwrap_or_else(|| src.clone())
+                })
+                .collect();
+            match crate::beta_features::save_dock_order(
+                pinned,
+                self.config.dock_unpinned_order.clone(),
+            ) {
+                Ok(config) => {
+                    self.config = config.clone();
+                    notify_config_changed(&config);
+                }
+                Err(err) => {
+                    shell_log::error("dock_pin_source", "Falha ao migrar caminho fixado", &err)
+                }
+            }
         }
 
         // 2. Apps abertos não fixados. A ordem salva por arraste tem prioridade;
@@ -315,7 +430,7 @@ impl DockState {
         unpinned_keys.sort_by_key(|key| {
             saved_unpinned_order
                 .iter()
-                .position(|saved| saved == key)
+                .position(|saved| source_key(saved) == *key)
                 .unwrap_or(usize::MAX)
         });
         for key in unpinned_keys {
@@ -335,6 +450,8 @@ impl DockState {
                 windows,
                 pinned: false,
                 is_pulse_files: false,
+                split: false,
+                pin_source: None,
                 active,
                 rect: D2D_RECT_F::default(),
                 hit_left: 0.0,
@@ -342,9 +459,329 @@ impl DockState {
             });
         }
 
+        if self.config.dock_separate_windows {
+            let foreground = unsafe { GetForegroundWindow() };
+            items = expand_split_windows(items, foreground);
+        }
+
         self.items = items;
+        // O painel de hover aponta para uma chave: se o item perdeu as janelas
+        // extras (ou virou item separado), fecha em vez de mostrar lista velha.
+        if self.preview_key.as_deref().is_some_and(|key| {
+            !self
+                .items
+                .iter()
+                .any(|it| it.key == key && it.windows.len() > 1)
+        }) {
+            self.close_preview();
+        }
         ITEM_COUNT.store(self.items.len(), Ordering::SeqCst);
         self.reposition_window();
+    }
+
+    /// Janelas visíveis no painel de hover (0 = painel fechado).
+    pub(super) fn preview_row_count(&self) -> usize {
+        self.preview_key
+            .as_deref()
+            .and_then(|key| self.items.iter().find(|it| it.key == key))
+            .map(|item| item.windows.len().min(PREVIEW_MAX_ROWS))
+            .unwrap_or(0)
+    }
+
+    /// Fecha o painel sem mexer na janela (quem chama decide se reposiciona).
+    pub(super) fn close_preview(&mut self) {
+        self.release_preview_capture();
+        self.preview_key = None;
+        self.preview_hover = None;
+        self.preview_rows.clear();
+        self.preview_rect = D2D_RECT_F::default();
+    }
+
+    pub(super) fn cancel_preview_timer(&mut self) {
+        self.preview_pending = None;
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_PREVIEW_ID);
+        }
+    }
+
+    /// Decide se o painel deve abrir para o ícone sob o cursor (com espera).
+    pub(super) fn update_preview_intent(&mut self, x: f32, y: f32) {
+        if self.preview_key.is_some() || self.config.dock_separate_windows {
+            return;
+        }
+        let key = self
+            .item_index_at(x, y)
+            .and_then(|idx| self.items.get(idx))
+            .filter(|item| item.windows.len() > 1 && !item.split)
+            .map(|item| item.key.clone());
+        if key == self.preview_pending {
+            // Mesma intenção: rearma o timer (um KillTimer perdido deixava a
+            // prévia sem abrir para sempre).
+            if key.is_some() {
+                unsafe {
+                    let _ = SetTimer(Some(self.hwnd), TIMER_PREVIEW_ID, TIMER_PREVIEW_MS, None);
+                }
+            }
+            return;
+        }
+        self.preview_at = key.as_ref().map(|_| (x, y));
+        self.preview_pending = key;
+        // A Dock que acabou de reaparecer não é superfície livre: o cursor chegou
+        // pela borda e pode estar só "atravessando". A primeira prévia espera mais.
+        let just_revealed = self.revealed_at.is_some_and(|at| {
+            at.elapsed() < Duration::from_millis(PREVIEW_AFTER_REVEAL_DELAY_MS.into())
+        });
+        let delay = if self.preview_pending.is_some() {
+            if just_revealed {
+                PREVIEW_AFTER_REVEAL_DELAY_MS
+            } else {
+                TIMER_PREVIEW_MS
+            }
+        } else {
+            TIMER_PREVIEW_MS
+        };
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_PREVIEW_ID);
+            if self.preview_pending.is_some() {
+                let _ = SetTimer(Some(self.hwnd), TIMER_PREVIEW_ID, delay, None);
+            }
+        }
+    }
+
+    /// Abre o painel se o cursor ainda estiver no ícone que pediu a espera.
+    pub(super) fn show_preview(&mut self) {
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), TIMER_PREVIEW_ID);
+        }
+        let Some(key) = self.preview_pending.take() else {
+            return;
+        };
+        if self.hidden_by_autohide {
+            return;
+        }
+        if let Some(at) = self.revealed_at {
+            if at.elapsed() < Duration::from_millis(PREVIEW_AFTER_REVEAL_DELAY_MS.into()) {
+                // Chegou cedo demais: reagenda em vez de abrir em cima do gesto
+                // que só encostou na borda.
+                self.preview_pending = Some(key);
+                unsafe {
+                    let _ = SetTimer(Some(self.hwnd), TIMER_PREVIEW_ID, TIMER_PREVIEW_MS, None);
+                }
+                return;
+            }
+            self.revealed_at = None;
+        }
+        let Some((x, y)) = self.preview_at.or_else(|| self.cursor_window_point()) else {
+            return;
+        };
+        let still_there = self
+            .item_index_at(x, y)
+            .and_then(|idx| self.items.get(idx))
+            .is_some_and(|item| item.key == key && item.windows.len() > 1);
+        if !still_there {
+            return;
+        }
+        self.preview_key = Some(key);
+        self.preview_hover = None;
+        // O overlay do assistente NÃO é escondido aqui: `occupied_rect()` já devolve
+        // o topo da zona do painel, então `overlay::show` o ancora acima das linhas.
+        // Esconder deixava a janela sem caminho de volta (o laço de manutenção só
+        // ticka o overlay visível) e apagava a pílula mesmo sem sobreposição.
+        self.reposition_window();
+        self.render();
+        // Redimensionar/posicionar a layered window cancela o TME_LEAVE; reassina
+        // para não perder o aviso de saída por causa do primeiro frame do painel.
+        self.rearm_mouse_tracking();
+        // Captura já na abertura: sem ela o mouse "some" ao subir para o painel
+        // (a área acima da pílula não entra no hit-test da layered window).
+        self.preview_capture(true);
+    }
+
+    /// Mantém o painel enquanto o cursor estiver nele ou no próprio ícone.
+    /// Devolve `true` quando o movimento foi consumido pelo painel.
+    pub(super) fn update_preview_hover(&mut self, x: f32, y: f32) -> bool {
+        if self.preview_key.is_none() {
+            return false;
+        }
+        // Com a captura do mouse, as coordenadas da mensagem podem chegar de outro
+        // espaço: usa a posição física para decidir o que está sob o cursor.
+        let (x, y) = self.cursor_window_point().unwrap_or((x, y));
+        self.preview_capture(true);
+        let r = self.preview_rect;
+        let inside_panel = r.right > r.left
+            && x >= r.left - 4.0 * self.scale
+            && x <= r.right + 4.0 * self.scale
+            && y >= r.top - 4.0 * self.scale
+            && y <= r.bottom + 4.0 * self.scale;
+        // A faixa entre o painel e o ícone (a folga de ancoragem) também conta:
+        // sem isso, subir o cursor para o painel atravessava um vão e fechava tudo.
+        let item = self
+            .preview_key
+            .as_deref()
+            .and_then(|key| self.items.iter().find(|it| it.key == key));
+        let in_gap = item.is_some_and(|it| {
+            y > r.bottom - 1.0 && y <= it.rect.top && x >= it.hit_left && x < it.hit_right
+        });
+        if inside_panel || in_gap {
+            let row = self.preview_rows.iter().position(|(rect, _)| {
+                x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+            });
+            if row != self.preview_hover {
+                self.preview_hover = row;
+                self.render();
+            }
+            return true;
+        }
+        let over_icon = item.is_some_and(|it| {
+            x >= it.hit_left && x < it.hit_right && y >= it.rect.top && y <= it.rect.bottom
+        });
+        if over_icon {
+            if self.preview_hover.is_some() {
+                self.preview_hover = None;
+                self.render();
+            }
+            return true;
+        }
+        self.close_preview();
+        self.reposition_window();
+        self.render();
+        false
+    }
+
+    /// Liga/desliga a captura do mouse do painel de janelas.
+    fn preview_capture(&mut self, on: bool) {
+        if on == self.preview_captured {
+            return;
+        }
+        self.preview_captured = on;
+        unsafe {
+            if on {
+                let _ = SetCapture(self.hwnd);
+            } else if GetCapture() == self.hwnd {
+                let _ = ReleaseCapture();
+            }
+        }
+    }
+
+    /// Solta a captura (fechamento da prévia ou perda de captura).
+    pub(super) fn release_preview_capture(&mut self) {
+        if self.preview_captured {
+            self.preview_captured = false;
+            unsafe {
+                if GetCapture() == self.hwnd {
+                    let _ = ReleaseCapture();
+                }
+            }
+        }
+    }
+
+    /// Clique no painel: foca a janela escolhida. `true` consome o clique.
+    pub(super) fn click_preview(&mut self, x: f32, y: f32) -> bool {
+        if self.preview_key.is_none() {
+            return false;
+        }
+        let r = self.preview_rect;
+        let inside_panel =
+            r.right > r.left && x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+        if !inside_panel {
+            return false;
+        }
+        let target = self
+            .preview_rows
+            .iter()
+            .find(|(rect, _)| {
+                x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+            })
+            .map(|(_, hwnd)| *hwnd)
+            // Clique no respiro entre as linhas: usa a linha mais próxima em vez de
+            // fechar o painel sem fazer nada.
+            .or_else(|| {
+                self.preview_rows
+                    .iter()
+                    .min_by(|a, b| {
+                        let da = (a.0.top + a.0.bottom) / 2.0 - y;
+                        let db = (b.0.top + b.0.bottom) / 2.0 - y;
+                        da.abs().total_cmp(&db.abs())
+                    })
+                    .map(|(_, hwnd)| *hwnd)
+            });
+        // Fecha o painel antes de focar: o foco troca o foreground e dispara
+        // WM_MOUSELEAVE/WM_ACTIVATE; mexer no layout depois disso re-entrava e
+        // travava a thread da Dock.
+        self.close_preview();
+        self.reposition_window();
+        self.render();
+        if let Some(hwnd) = target {
+            shell_log::info(
+                "dock_preview",
+                format!("clique na janela alvo 0x{:x}", hwnd.0 as isize),
+            );
+            focus_window_async(hwnd);
+        }
+        true
+    }
+
+    /// Decisão do `WM_MOUSELEAVE` a partir da posição real do cursor.
+    pub(super) fn leave_action(&self) -> LeaveAction {
+        let Some((x, y)) = self.cursor_window_point() else {
+            return LeaveAction::Close;
+        };
+        leave_action(
+            self.preview_key.is_some(),
+            point_over_painted_part(x, y, self.pill_rect, self.preview_rect),
+            point_in_visible_part(x, y, self.pill_rect, self.preview_rect),
+        )
+    }
+
+    /// Fecha a prévia quando o cursor já não está na parte visível da Dock.
+    ///
+    /// Saída pelo vão transparente **não** gera outro `WM_MOUSELEAVE` (o tracking
+    /// é deixado desligado de propósito, ver `LeaveAction::SwallowGap`), então o
+    /// tick é quem percebe que o cursor foi embora. Sem isso a prévia ficaria
+    /// aberta para sempre — e o auto-hide, que não roda com prévia aberta, junto.
+    fn close_preview_left_by_cursor(&mut self, cursor: POINT) {
+        if self.preview_key.is_none()
+            || self.menu_open
+            || self.drag_source.is_some()
+            || self.preview_rect.right <= self.preview_rect.left
+        {
+            return;
+        }
+        let inside = point_in_visible_part(
+            (cursor.x - self.win_x) as f32,
+            (cursor.y - self.win_y) as f32,
+            self.pill_rect,
+            self.preview_rect,
+        );
+        if inside {
+            return;
+        }
+        self.cancel_preview_timer();
+        self.close_preview();
+        self.reposition_window();
+        self.mouse_x_target = None;
+        self.hovered_index = None;
+        self.hover_target = 0.0;
+        self.start_animation();
+    }
+
+    /// Reassina o aviso de saída (mover/redimensionar a layered window cancela o TME_LEAVE).
+    pub(super) fn rearm_mouse_tracking(&mut self) {
+        let mut tme = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.hwnd,
+            dwHoverTime: 0,
+        };
+        if unsafe { TrackMouseEvent(&mut tme) }.is_ok() {
+            self.tracking_mouse = true;
+        }
+    }
+
+    fn cursor_window_point(&self) -> Option<(f32, f32)> {
+        let mut pt = POINT::default();
+        unsafe { GetCursorPos(&mut pt).ok()? };
+        Some(((pt.x - self.win_x) as f32, (pt.y - self.win_y) as f32))
     }
 
     pub(super) fn has_separator(&self) -> bool {
@@ -372,7 +809,16 @@ impl DockState {
             0.0
         };
         let total_w = rest_icons_w + zoom_extra_w + m.shadow_pad * 2.0;
-        let top_headroom = (m.max_icon - m.base_icon) + m.tooltip_space;
+        let preview_rows = self.preview_row_count();
+        // A altura do painel fica SEMPRE reservada (linhas máximas). Redimensionar
+        // a janela layered no meio do hover faz o Windows disparar WM_MOUSELEAVE
+        // sintético antes do UpdateLayeredWindow com o bitmap novo (alpha 0), o que
+        // fechava a prévia e piscava a Dock. Com altura fixa não existe resize
+        // durante a interação; a área extra é transparente e recebe clique através.
+        let reserved_preview_extra = PREVIEW_MAX_ROWS as f32 * PREVIEW_ROW_H * self.scale
+            + 2.0 * PREVIEW_PAD * self.scale
+            + PREVIEW_GAP * self.scale;
+        let top_headroom = (m.max_icon - m.base_icon) + m.tooltip_space + reserved_preview_extra;
         let total_h = top_headroom + m.pill_height() + m.shadow_pad;
 
         let base_left = (total_w - rest_icons_w) * 0.5 + m.pad_x;
@@ -419,6 +865,17 @@ impl DockState {
             right: pill_right,
             bottom: pill_bottom,
         };
+        // Referência estável para o overlay do assistente (fica acima da pílula,
+        // não da janela inteira que reserva altura do painel de janelas).
+        // Topo da zona do painel: o overlay do assistente é ancorado aqui para não
+        // ficar por cima das linhas de janelas (ele é TOPMOST e engolia o clique).
+        let panel_extra = (PREVIEW_MAX_ROWS as f32 * PREVIEW_ROW_H + 2.0 * PREVIEW_PAD)
+            * self.scale
+            + PREVIEW_GAP * self.scale;
+        let zone_top = pill_top - (m.max_icon - m.base_icon) - panel_extra;
+        DOCK_ZONE_TOP.store(zone_top.round() as i32, Ordering::Relaxed);
+        DOCK_PILL_TOP.store(pill_top.round() as i32, Ordering::Relaxed);
+        DOCK_PILL_BOTTOM.store(pill_bottom.round() as i32, Ordering::Relaxed);
 
         let icon_bottom = pill_bottom - m.pad_bottom;
         let mut x = pill_left + m.pad_x;
@@ -449,6 +906,47 @@ impl DockState {
         }
 
         self.hovered_index = hovered;
+
+        // Geometria do painel de janelas: ancorado acima do ícone, dentro da folga
+        // que `preview_extra` reservou no topo da janela.
+        self.preview_rows.clear();
+        self.preview_rect = D2D_RECT_F::default();
+        if preview_rows > 0 {
+            if let Some(item) = self
+                .preview_key
+                .as_deref()
+                .and_then(|key| self.items.iter().find(|it| it.key == key))
+            {
+                let w = PREVIEW_WIDTH * self.scale;
+                let pad = PREVIEW_PAD * self.scale;
+                let row_h = PREVIEW_ROW_H * self.scale;
+                let h = preview_rows as f32 * row_h + pad * 2.0;
+                let cx = (item.rect.left + item.rect.right) * 0.5;
+                let max_left = (total_w - w - 4.0 * self.scale).max(4.0 * self.scale);
+                let left = (cx - w * 0.5).clamp(4.0 * self.scale, max_left);
+                let bottom = item.rect.top - PREVIEW_GAP * self.scale;
+                let top = (bottom - h).max(2.0 * self.scale);
+                self.preview_rect = D2D_RECT_F {
+                    left,
+                    top,
+                    right: left + w,
+                    bottom,
+                };
+                let mut row_y = top + pad;
+                for &hwnd in item.windows.iter().take(preview_rows) {
+                    self.preview_rows.push((
+                        D2D_RECT_F {
+                            left: left + pad * 0.5,
+                            top: row_y,
+                            right: left + w - pad * 0.5,
+                            bottom: row_y + row_h,
+                        },
+                        hwnd,
+                    ));
+                    row_y += row_h;
+                }
+            }
+        }
         (total_w.ceil() as i32, total_h.ceil() as i32)
     }
 
@@ -542,6 +1040,7 @@ impl DockState {
         let s = self.scale;
         let m = DockMetrics::from_config(&self.config, s);
         let pill = self.pill_rect;
+        let foreground = unsafe { GetForegroundWindow() };
 
         let pill_fill = if dark {
             rgba(0.115, 0.135, 0.168, 0.86)
@@ -759,34 +1258,52 @@ impl DockState {
                         );
                     }
 
-                    // Ponto indicador estilo macOS abaixo de apps em execução
+                    // Um ponto por janela aberta (o da janela em foco fica destacado);
+                    // várias janelas não viram uma linha única.
                     if !item.windows.is_empty() {
                         let cx = (item.rect.left + item.rect.right) * 0.5;
-                        let dot_w = if item.active {
-                            11.0 * s
-                        } else if item.windows.len() > 1 {
-                            7.5 * s
-                        } else {
-                            4.5 * s
-                        };
+                        let visible = item.windows.len().min(6);
                         let dot_h = 3.5 * s;
+                        let gap = 2.2 * s;
+                        let active_pos = item
+                            .windows
+                            .iter()
+                            .position(|&h| h == foreground)
+                            // Sem foreground rastreado (ex.: menu nativo aberto), o
+                            // item marcado como ativo destaca a primeira janela.
+                            .or_else(|| item.active.then_some(0));
+                        let widths: Vec<f32> = (0..visible)
+                            .map(|pos| {
+                                if Some(pos) == active_pos {
+                                    8.0 * s
+                                } else {
+                                    4.0 * s
+                                }
+                            })
+                            .collect();
+                        let total =
+                            widths.iter().sum::<f32>() + gap * visible.saturating_sub(1) as f32;
                         let dot_y = pill.bottom - m.pad_bottom * 0.55 - dot_h * 0.5;
-                        let dot_rr = D2D1_ROUNDED_RECT {
-                            rect: D2D_RECT_F {
-                                left: cx - dot_w * 0.5,
-                                top: dot_y,
-                                right: cx + dot_w * 0.5,
-                                bottom: dot_y + dot_h,
-                            },
-                            radiusX: dot_h * 0.5,
-                            radiusY: dot_h * 0.5,
-                        };
-                        let brush = if item.active {
-                            &accent_brush
-                        } else {
-                            &dot_brush
-                        };
-                        self.dc_target.FillRoundedRectangle(&dot_rr, brush);
+                        let mut dot_x = cx - total * 0.5;
+                        for (pos, width) in widths.iter().enumerate() {
+                            let dot_rr = D2D1_ROUNDED_RECT {
+                                rect: D2D_RECT_F {
+                                    left: dot_x,
+                                    top: dot_y,
+                                    right: dot_x + width,
+                                    bottom: dot_y + dot_h,
+                                },
+                                radiusX: dot_h * 0.5,
+                                radiusY: dot_h * 0.5,
+                            };
+                            let brush = if Some(pos) == active_pos {
+                                &accent_brush
+                            } else {
+                                &dot_brush
+                            };
+                            self.dc_target.FillRoundedRectangle(&dot_rr, brush);
+                            dot_x += width + gap;
+                        }
                     }
                 }
 
@@ -808,8 +1325,75 @@ impl DockState {
                     );
                 }
 
+                // Painel de janelas do ícone sob o cursor: escolhe a janela direto,
+                // sem ciclar por cliques no ícone.
+                if !self.preview_rows.is_empty() {
+                    let panel_rr = D2D1_ROUNDED_RECT {
+                        rect: self.preview_rect,
+                        radiusX: 12.0 * s,
+                        radiusY: 12.0 * s,
+                    };
+                    self.dc_target.FillRoundedRectangle(&panel_rr, &tt_bg_brush);
+                    self.dc_target
+                        .DrawRoundedRectangle(&panel_rr, &tt_border_brush, 1.0, None);
+                    let pad = PREVIEW_PAD * s;
+                    for (row, (rect, hwnd)) in self.preview_rows.iter().enumerate() {
+                        if self.preview_hover == Some(row) {
+                            let tint = if dark {
+                                rgba(1.0, 1.0, 1.0, 0.10)
+                            } else {
+                                rgba(0.15, 0.22, 0.30, 0.08)
+                            };
+                            if let Ok(brush) = self.dc_target.CreateSolidColorBrush(&tint, None) {
+                                let rr = D2D1_ROUNDED_RECT {
+                                    rect: *rect,
+                                    radiusX: 8.0 * s,
+                                    radiusY: 8.0 * s,
+                                };
+                                self.dc_target.FillRoundedRectangle(&rr, &brush);
+                            }
+                        }
+                        let mid_y = (rect.top + rect.bottom) * 0.5;
+                        let marker = D2D_RECT_F {
+                            left: rect.left + pad * 0.8,
+                            top: mid_y - 2.0 * s,
+                            right: rect.left + pad * 0.8 + 4.0 * s,
+                            bottom: mid_y + 2.0 * s,
+                        };
+                        let marker_rr = D2D1_ROUNDED_RECT {
+                            rect: marker,
+                            radiusX: 2.0 * s,
+                            radiusY: 2.0 * s,
+                        };
+                        let marker_brush = if *hwnd == foreground {
+                            &accent_brush
+                        } else {
+                            &dot_brush
+                        };
+                        self.dc_target
+                            .FillRoundedRectangle(&marker_rr, marker_brush);
+                        let text_rect = D2D_RECT_F {
+                            left: rect.left + pad * 1.8,
+                            right: rect.right - pad * 0.5,
+                            top: rect.top,
+                            bottom: rect.bottom,
+                        };
+                        let title = short_window_title(*hwnd, 36);
+                        let wide: Vec<u16> = title.encode_utf16().collect();
+                        self.dc_target.DrawText(
+                            &wide,
+                            &self.preview_format,
+                            &text_rect,
+                            &text_brush,
+                            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                            DWRITE_MEASURING_MODE_NATURAL,
+                        );
+                    }
+                }
+
                 // Pílula flutuante de tooltip acima do ícone em foco (ao redor é alpha = 0!)
-                if let Some(hovered_idx) = self.hovered_index {
+                if let Some(hovered_idx) = self.hovered_index.filter(|_| self.preview_key.is_none())
+                {
                     if let Some(item) = items_snapshot.get(hovered_idx) {
                         let tip = if item.windows.len() > 1 {
                             format!("{} ({})", item.label, item.windows.len())
@@ -1018,7 +1602,7 @@ impl DockState {
                 }
                 Some(i) => {
                     let next = item.windows[(i + 1) % item.windows.len()];
-                    focus_window_reliable(next);
+                    focus_window_async(next);
                 }
                 None => {
                     let target = item
@@ -1027,7 +1611,7 @@ impl DockState {
                         .copied()
                         .find(|&h| IsWindow(Some(h)).as_bool() && !IsIconic(h).as_bool())
                         .unwrap_or(item.windows[0]);
-                    focus_window_reliable(target);
+                    focus_window_async(target);
                 }
             }
         }
@@ -1046,7 +1630,7 @@ impl DockState {
             self.dragging = false;
             return;
         };
-        if item.is_pulse_files || item.source.is_none() {
+        if item.is_pulse_files || item.source.is_none() || item.split {
             self.drag_source = None;
             self.dragging = false;
             return;
@@ -1089,7 +1673,12 @@ impl DockState {
         let target_key = self
             .items
             .iter()
-            .filter(|it| it.pinned == src_pinned && !it.is_pulse_files && it.key != src_key)
+            .filter(|it| {
+                it.pinned == src_pinned
+                    && !it.is_pulse_files
+                    && !it.key.contains('#')
+                    && it.key != src_key
+            })
             .map(|it| {
                 let mid = (it.rect.left + it.rect.right) * 0.5;
                 (it.key.clone(), (drop_x - mid).abs())
@@ -1101,40 +1690,46 @@ impl DockState {
         };
 
         let updated = if src_pinned {
-            let mut entries: Vec<(String, String)> = self
+            // Parte da lista SALVA (não dos itens da tela): com "separar janelas"
+            // um app fixado com N janelas vira N itens `split`, e reconstruir a
+            // ordem a partir da tela apagaria esse app do config.
+            let mut entries: Vec<String> = self.config.dock_pinned_apps.clone();
+            for item in self
                 .items
                 .iter()
-                .filter(|it| it.pinned && !it.is_pulse_files)
-                .map(|it| {
-                    (
-                        it.key.clone(),
-                        it.source.clone().unwrap_or_else(|| it.key.clone()),
-                    )
-                })
-                .collect();
-            let Some(from) = entries.iter().position(|(key, _)| key == src_key) else {
+                .filter(|it| it.pinned && !it.is_pulse_files && !it.split)
+            {
+                if !entries.iter().any(|src| source_key(src) == item.key) {
+                    if let Some(src) = item.source.clone() {
+                        entries.push(src);
+                    }
+                }
+            }
+            let Some(from) = entries.iter().position(|src| source_key(src) == src_key) else {
                 return;
             };
-            let Some(to) = entries.iter().position(|(key, _)| key == &target_key) else {
+            let Some(to) = entries.iter().position(|src| source_key(src) == target_key) else {
                 return;
             };
             let moved = entries.remove(from);
             entries.insert(to, moved);
-            crate::beta_features::save_dock_order(
-                entries.into_iter().map(|(_, src)| src).collect(),
-                self.config.dock_unpinned_order.clone(),
-            )
+            crate::beta_features::save_dock_order(entries, self.config.dock_unpinned_order.clone())
         } else {
-            let mut order: Vec<String> = self
-                .items
-                .iter()
-                .filter(|it| !it.pinned)
-                .map(|it| it.key.clone())
-                .collect();
-            let Some(from) = order.iter().position(|key| key == src_key) else {
+            // Mesma regra para abertos: a lista salva é preservada e só muda de
+            // posição; apps que ainda não estavam nela entram no fim.
+            let mut order: Vec<String> = self.config.dock_unpinned_order.clone();
+            for item in self.items.iter().filter(|it| !it.pinned && !it.split) {
+                if !order.iter().any(|saved| source_key(saved) == item.key) {
+                    order.push(item.key.clone());
+                }
+            }
+            let Some(from) = order.iter().position(|saved| source_key(saved) == src_key) else {
                 return;
             };
-            let Some(to) = order.iter().position(|key| key == &target_key) else {
+            let Some(to) = order
+                .iter()
+                .position(|saved| source_key(saved) == target_key)
+            else {
                 return;
             };
             let moved = order.remove(from);
@@ -1172,7 +1767,7 @@ impl DockState {
             } else {
                 (cur + item.windows.len() - 1) % item.windows.len()
             };
-            focus_window_reliable(item.windows[next]);
+            focus_window_async(item.windows[next]);
         }
     }
 
@@ -1290,7 +1885,32 @@ impl DockState {
                 GWL_EXSTYLE,
                 prev_ex & !(WS_EX_NOACTIVATE.0 as isize),
             );
+            // Reaplica o estilo na hora: sem SWP_FRAMECHANGED o Windows continua
+            // tratando a janela como não-ativável e o popup fecha ao mover o mouse.
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(self.z_anchor()),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            // `SetForegroundWindow` de um processo em segundo plano é recusado e o
+            // popup ficava "inativo" — fechava ao levar o cursor para as opções.
+            // O AttachThreadInput destrava a troca de foco (mesma técnica do foco
+            // de janelas) e deixa o menu realmente modal.
+            let foreground = GetForegroundWindow();
+            let mut fg_pid = 0u32;
+            let fg_thread = GetWindowThreadProcessId(foreground, Some(&mut fg_pid));
+            let own_thread = GetCurrentThreadId();
+            let attached = fg_thread != 0
+                && fg_thread != own_thread
+                && AttachThreadInput(own_thread, fg_thread, true).as_bool();
             let _ = SetForegroundWindow(self.hwnd);
+            if attached {
+                let _ = AttachThreadInput(own_thread, fg_thread, false);
+            }
             let selected = TrackPopupMenu(
                 menu,
                 TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -1316,7 +1936,7 @@ impl DockState {
             if cmd >= MENU_FOCUS_WINDOW_BASE {
                 let wi = (cmd - MENU_FOCUS_WINDOW_BASE) as usize;
                 if let Some(&target_hwnd) = open_hwnds.get(wi) {
-                    focus_window_reliable(target_hwnd);
+                    focus_window_async(target_hwnd);
                 }
                 return;
             }
@@ -1330,12 +1950,16 @@ impl DockState {
                     }
                 }
                 MENU_PIN_TOGGLE => {
-                    if let Some(src) = clicked_item.and_then(|i| i.source) {
-                        if let Ok(updated) = crate::beta_features::toggle_pinned_app(&src) {
-                            self.config = updated.clone();
-                            notify_config_changed(&updated);
-                            self.rebuild_items();
-                            self.render();
+                    if let Some(target) = clicked_item {
+                        // O caminho salvo pode estar numa pasta de versão antiga: desafixar
+                        // usa exatamente a entrada do config, não o caminho vivo da janela.
+                        if let Some(src) = target.pin_source.or(target.source) {
+                            if let Ok(updated) = crate::beta_features::toggle_pinned_app(&src) {
+                                self.config = updated.clone();
+                                notify_config_changed(&updated);
+                                self.rebuild_items();
+                                self.render();
+                            }
                         }
                     }
                 }
@@ -1487,7 +2111,10 @@ impl DockState {
             self.reveal_until.is_some() || self.hold_from_launcher || self.start_menu_open;
 
         let mut cursor = POINT::default();
-        let has_cursor = unsafe { GetCursorPos(&mut cursor).is_ok() };
+        let has_cursor = unsafe { GetCursorPos(&mut cursor) }.is_ok();
+        if has_cursor {
+            self.close_preview_left_by_cursor(cursor);
+        }
         if self.start_menu_open && has_cursor {
             // Com o Iniciar aberto a Dock pode não receber WM_MOUSEMOVE; a lupa
             // segue a posição do cursor lida a cada tick.
@@ -1498,20 +2125,45 @@ impl DockState {
         // e a borda inferior NÃO a revela: passar o mouse no fundo da tela
         // durante o jogo não pode cobrir nada. Só a tecla Windows (runner ou
         // Menu Iniciar) a mostra. Fora de tela cheia vale o hot corner.
+        //
+        // A Dock sumindo "sozinha" era consequência desta conta: ao abrir a
+        // prévia de janelas o cursor está ACIMA do ícone, onde o rect da
+        // janela da Dock ainda não chegou (ela cresce no tick seguinte). O tick
+        // via `inside_pill = false` e escondia a Dock junto com o painel. Por
+        // isso a permanência agora é medida pela faixa dela, não por
+        // `mouse_x_target`.
         let mut want_hide_auto = false;
         if (self.config.dock_auto_hide || fullscreen)
             && !forced_visible
             && !self.menu_open
+            && self.preview_key.is_none()
             && self.drag_source.is_none()
             && has_cursor
         {
-            let zone = (9.0 * self.scale).max(6.0) as i32;
-            let near_bottom = !fullscreen
-                && cursor.y >= self.monitor.bottom - zone
-                && cursor.x >= self.monitor.left
-                && cursor.x < self.monitor.right;
-            let inside_pill = self.mouse_x_target.is_some();
-            want_hide_auto = !(near_bottom || inside_pill);
+            // Fechada: reabre só encostando na borda inferior. Aberta: mantém só
+            // enquanto o cursor estiver sobre a Dock (faixa com folga, que inclui
+            // a ampliação e o topo do painel de prévia). Em tela cheia o cursor
+            // não decide nada: a Dock fica oculta (ver `auto_hide_after_tick`).
+            want_hide_auto = auto_hide_after_tick(
+                fullscreen,
+                self.hidden_by_autohide,
+                self.cursor_leaves_hot_corner(cursor),
+                self.cursor_over_dock_band(cursor),
+            );
+        }
+
+        // Abrir e fechar do hot corner têm ritmos diferentes: a entrada responde
+        // na hora, a saída espera o cursor realmente sair da faixa.
+        let wanted_timer = if want_hide_auto {
+            TIMER_AUTOHIDE_HIDDEN_MS
+        } else {
+            TIMER_AUTOHIDE_MS
+        };
+        if wanted_timer != self.visibility_timer_ms {
+            self.visibility_timer_ms = wanted_timer;
+            unsafe {
+                let _ = SetTimer(Some(self.hwnd), TIMER_AUTOHIDE_ID, wanted_timer, None);
+            }
         }
 
         // Com o popup aberto, o timer não pode mexer em Z-order nem em posição:
@@ -1536,8 +2188,21 @@ impl DockState {
                     ),
                 );
             }
+            let was_hidden = self.hidden_by_autohide;
             self.fullscreen_active = fullscreen;
             self.hidden_by_autohide = want_hide_auto;
+            if want_hide_auto {
+                // Fechar a Dock não pode deixar hover, prévia ou timer de espera
+                // vivos: eram eles que reapareciam "sozinhos" depois.
+                self.close_preview();
+                self.cancel_preview_timer();
+                self.mouse_x_target = None;
+                self.hovered_index = None;
+                self.hover_target = 0.0;
+            } else if was_hidden {
+                self.reveal_instant = Instant::now();
+                self.revealed_at = Some(self.reveal_instant);
+            }
             self.reposition_window();
             if !self.hidden_by_autohide {
                 self.reassert_topmost();
@@ -1547,6 +2212,129 @@ impl DockState {
             // Enquanto estiver visível por atalho, compete com a Z-order do jogo.
             self.reassert_topmost();
         }
+    }
+
+    /// Cursor saiu do hot corner: fora da faixa da Dock e da borda inferior.
+    /// Só importa fora de tela cheia (lá quem decide é `auto_hide_after_tick`).
+    fn cursor_leaves_hot_corner(&self, cursor: POINT) -> bool {
+        let near_bottom = cursor.y >= self.monitor.bottom - HOT_CORNER_ENTER_PX
+            && cursor.x >= self.monitor.left
+            && cursor.x < self.monitor.right;
+        !(near_bottom || self.cursor_over_dock_band(cursor))
+    }
+
+    /// Cursor dentro da faixa ocupada pela Dock: da parte VISÍVEL (pílula ou topo
+    /// do painel) até a borda inferior, com folga lateral. Não usa o topo do rect
+    /// da janela porque a altura do painel fica reservada (transparente) o tempo
+    /// todo — o rect sozinho manteria a Dock aberta no meio da tela.
+    fn cursor_over_dock_band(&self, cursor: POINT) -> bool {
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(self.hwnd, &mut rect) }.is_err() {
+            return false;
+        }
+        let visible_top =
+            if self.preview_key.is_some() && self.preview_rect.right > self.preview_rect.left {
+                self.preview_rect.top
+            } else {
+                self.pill_rect.top
+            };
+        let pad = HOT_CORNER_EXIT_PX;
+        let top = rect.top + visible_top as i32 - pad;
+        cursor.x >= rect.left - pad
+            && cursor.x < rect.right + pad
+            && cursor.y >= top
+            && cursor.y < self.monitor.bottom + pad
+    }
+}
+
+/// Rect contém o ponto (rect vazio — `right <= left` — nunca contém).
+fn rect_contains(rect: D2D_RECT_F, x: f32, y: f32) -> bool {
+    rect.right > rect.left
+        && rect.bottom > rect.top
+        && x >= rect.left
+        && x <= rect.right
+        && y >= rect.top
+        && y <= rect.bottom
+}
+
+/// Ponto sobre a parte **pintada** da Dock (pílula ou painel de prévia). Só ali
+/// a layered window recebe hit-test; o resto — área reservada, folga lateral e o
+/// vão entre painel e pílula — é alpha 0 e não recebe mouse.
+fn point_over_painted_part(x: f32, y: f32, pill: D2D_RECT_F, preview: D2D_RECT_F) -> bool {
+    rect_contains(pill, x, y) || rect_contains(preview, x, y)
+}
+
+/// O que fazer com um `WM_MOUSELEAVE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LeaveAction {
+    /// Leave sintético (layered window movida/redimensionada) com o cursor ainda
+    /// sobre a parte pintada: reassina o `TME_LEAVE` uma vez.
+    Rearm,
+    /// Cursor no vão transparente entre painel e pílula: engole o leave **sem**
+    /// reassinar. Reassinar sobre alpha 0 devolve `WM_MOUSELEAVE` na hora (laço);
+    /// a prévia fica aberta no trajeto e o tracking volta no primeiro
+    /// `WM_MOUSEMOVE` sobre a parte pintada. Se o cursor sair de vez, quem fecha
+    /// a prévia é o tick de visibilidade.
+    SwallowGap,
+    /// Cursor fora da parte visível: leave de verdade (fecha a prévia).
+    Close,
+}
+
+/// Decide o `WM_MOUSELEAVE` só pela geometria. `over_painted` é o que autoriza
+/// reassinar; `in_band` inclui o vão e serve para não fechar a prévia no trajeto.
+fn leave_action(has_preview: bool, over_painted: bool, in_band: bool) -> LeaveAction {
+    if !has_preview {
+        return LeaveAction::Close;
+    }
+    if over_painted {
+        LeaveAction::Rearm
+    } else if in_band {
+        LeaveAction::SwallowGap
+    } else {
+        LeaveAction::Close
+    }
+}
+
+/// Ponto sobre a parte VISÍVEL da Dock, em coordenadas de janela: pílula, painel
+/// de prévia (`vazio` = painel fechado) e o vão entre os dois.
+///
+/// A área reservada para o painel é alpha 0 e transparente ao hit-test: contá-la
+/// como "dentro" transforma a guarda de `WM_MOUSELEAVE` em laço, porque o Windows
+/// posta o leave imediatamente a cada `TrackMouseEvent` feito com o cursor ali.
+fn point_in_visible_part(x: f32, y: f32, pill: D2D_RECT_F, preview: D2D_RECT_F) -> bool {
+    if point_over_painted_part(x, y, pill, preview) {
+        return true;
+    }
+    // Vão entre o painel e a pílula: o cursor atravessa essa faixa indo do painel
+    // para o ícone, e o painel continua aberto durante o trajeto.
+    preview.right > preview.left
+        && preview.bottom > preview.top
+        && x >= preview.left
+        && x <= preview.right
+        && y > preview.bottom
+        && y < pill.top
+}
+
+/// Decide se a Dock deve ficar oculta pelo auto-hide neste tick.
+///
+/// Em tela cheia (jogo) a Dock fica **sempre** oculta e o cursor não a revela: a
+/// faixa dela é o rodapé centralizado da tela, onde o mouse fica em muitos jogos.
+/// Quem revela nesse caso é só `forced_visible` (tecla Windows, launcher, Iniciar),
+/// avaliado antes desta conta pelo chamador. Fora de tela cheia, fechada reabre
+/// pelo hot corner e aberta permanece enquanto o cursor estiver na faixa.
+fn auto_hide_after_tick(
+    fullscreen: bool,
+    hidden_by_autohide: bool,
+    leaves_hot_corner: bool,
+    over_dock_band: bool,
+) -> bool {
+    if fullscreen {
+        return true;
+    }
+    if hidden_by_autohide {
+        leaves_hot_corner
+    } else {
+        !over_dock_band
     }
 }
 
@@ -1635,7 +2423,8 @@ pub(super) fn run_dock_loop(
 
     let dpi = unsafe { GetDpiForWindow(hwnd) };
     let scale = if dpi > 0 { dpi as f32 / 96.0 } else { 1.0 };
-    let (tooltip_format, badge_format, initial_format) = create_dock_fonts(&dwrite, scale)?;
+    let (tooltip_format, badge_format, initial_format, preview_format) =
+        create_dock_fonts(&dwrite, scale)?;
     let surface = DibSurface::new(320, 120)?;
     let mon = primary_monitor_rect();
 
@@ -1650,11 +2439,22 @@ pub(super) fn run_dock_loop(
         tooltip_format,
         badge_format,
         initial_format,
+        preview_format,
         surface,
         icon_cache: HashMap::new(),
         cached_icon_px: 0,
         items: Vec::new(),
         hovered_index: None,
+        preview_key: None,
+        preview_pending: None,
+        preview_at: None,
+        preview_captured: false,
+        preview_hover: None,
+        preview_rect: D2D_RECT_F::default(),
+        preview_rows: Vec::new(),
+        reveal_instant: Instant::now(),
+        revealed_at: None,
+        visibility_timer_ms: TIMER_AUTOHIDE_MS,
         mouse_x_target: None,
         mouse_x_smooth: 0.0,
         hover_intensity: 0.0,
@@ -1716,6 +2516,7 @@ pub(super) fn run_dock_loop(
         let _ = KillTimer(Some(hwnd), TIMER_RECONCILE_ID);
         let _ = KillTimer(Some(hwnd), TIMER_AUTOHIDE_ID);
         let _ = KillTimer(Some(hwnd), TIMER_ANIM_ID);
+        let _ = KillTimer(Some(hwnd), TIMER_PREVIEW_ID);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
         let mut boxed = Box::from_raw(state_ptr);
         if let Some(space) = boxed.appbar_space.take() {
@@ -1726,4 +2527,147 @@ pub(super) fn run_dock_loop(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dock_item(key: &str, windows: Vec<HWND>) -> DockItem {
+        DockItem {
+            key: key.to_owned(),
+            label: key.to_owned(),
+            source: Some(r"C:\Apps\app.exe".to_owned()),
+            windows,
+            pinned: true,
+            is_pulse_files: false,
+            split: false,
+            pin_source: None,
+            active: false,
+            rect: D2D_RECT_F::default(),
+            hit_left: 0.0,
+            hit_right: 0.0,
+        }
+    }
+
+    fn hwnd(raw: isize) -> HWND {
+        HWND(raw as *mut core::ffi::c_void)
+    }
+
+    #[test]
+    fn tela_cheia_nunca_revela_a_dock_pelo_cursor() {
+        // Fechada e cursor parado no rodapé centralizado (dentro da faixa da
+        // Dock): em tela cheia continua oculta; fora dela o hot corner revela.
+        assert!(auto_hide_after_tick(true, true, false, true));
+        assert!(!auto_hide_after_tick(false, true, false, true));
+    }
+
+    #[test]
+    fn entrar_em_tela_cheia_esconde_mesmo_com_cursor_na_faixa() {
+        // Transição: Dock aberta e cursor dentro da faixa no instante em que o
+        // jogo entra em tela cheia — não pode ficar sobre o jogo.
+        assert!(auto_hide_after_tick(true, false, false, true));
+        assert!(!auto_hide_after_tick(false, false, false, true));
+    }
+
+    #[test]
+    fn hot_corner_e_faixa_seguem_valendo_fora_de_tela_cheia() {
+        // Fechada e o cursor saiu do hot corner → esconde.
+        assert!(auto_hide_after_tick(false, true, true, false));
+        // Aberta com o cursor na faixa (prévia/ampliação) → permanece.
+        assert!(!auto_hide_after_tick(false, false, true, true));
+        // Aberta com o cursor fora da faixa → esconde.
+        assert!(auto_hide_after_tick(false, false, false, false));
+    }
+
+    #[test]
+    fn area_reservada_do_painel_nao_conta_como_dentro_da_dock() {
+        // Janela de 300x420 com a pílula embaixo, o painel de prévia acima dela e
+        // a altura reservada (alpha 0) no topo — chão do laço de WM_MOUSELEAVE.
+        let pill = D2D_RECT_F {
+            left: 20.0,
+            top: 300.0,
+            right: 280.0,
+            bottom: 348.0,
+        };
+        let preview = D2D_RECT_F {
+            left: 40.0,
+            top: 180.0,
+            right: 240.0,
+            bottom: 294.0,
+        };
+        // Pílula, painel e o vão entre os dois contam como "dentro".
+        assert!(point_in_visible_part(150.0, 320.0, pill, preview));
+        assert!(point_in_visible_part(150.0, 200.0, pill, preview));
+        assert!(point_in_visible_part(150.0, 296.0, pill, preview));
+        // Área reservada acima do painel: transparente, não recebe hit, não conta.
+        assert!(!point_in_visible_part(150.0, 60.0, pill, preview));
+        // Fora da largura visível (folga lateral) também não conta.
+        assert!(!point_in_visible_part(5.0, 320.0, pill, preview));
+        // Painel fechado: o rect vazio não conta, a pílula continua contando.
+        assert!(!point_in_visible_part(
+            150.0,
+            200.0,
+            pill,
+            D2D_RECT_F::default()
+        ));
+        assert!(point_in_visible_part(
+            150.0,
+            320.0,
+            pill,
+            D2D_RECT_F::default()
+        ));
+    }
+
+    #[test]
+    fn vao_entre_painel_e_pilula_nao_reassina_tracking() {
+        // Geometria do bloqueio do QA #89 (com ampliação `preview.bottom` fica
+        // ACIMA de `pill.top`): a faixa entre painel e pílula é alpha 0 — o
+        // painel só é pintado em `preview_rect`. Reassinar o tracking ali
+        // devolve WM_MOUSELEAVE na hora, então o leave tem que ser engolido.
+        let pill = D2D_RECT_F {
+            left: 20.0,
+            top: 300.0,
+            right: 280.0,
+            bottom: 348.0,
+        };
+        let preview = D2D_RECT_F {
+            left: 40.0,
+            top: 180.0,
+            right: 240.0,
+            bottom: 294.0,
+        };
+        // Vão: dentro da faixa visível, mas em pixel transparente.
+        assert!(point_in_visible_part(150.0, 297.0, pill, preview));
+        assert!(!point_over_painted_part(150.0, 297.0, pill, preview));
+        assert_eq!(leave_action(true, false, true), LeaveAction::SwallowGap);
+        // Pílula e painel são pintados: leave sintético pode reassinar.
+        assert!(point_over_painted_part(150.0, 320.0, pill, preview));
+        assert!(point_over_painted_part(150.0, 200.0, pill, preview));
+        assert_eq!(leave_action(true, true, true), LeaveAction::Rearm);
+        // Área reservada / folga lateral: leave de verdade.
+        assert_eq!(leave_action(true, false, false), LeaveAction::Close);
+        // Sem prévia aberta não há o que reassinar.
+        assert_eq!(leave_action(false, true, true), LeaveAction::Close);
+    }
+
+    #[test]
+    fn split_expands_only_multi_window_apps() {
+        let foreground = hwnd(2);
+        let first = hwnd(1);
+        let other = hwnd(9);
+        let items = vec![
+            dock_item("discord", vec![first, foreground]),
+            dock_item("terminal", vec![other]),
+        ];
+        let out = expand_split_windows(items, foreground);
+
+        assert_eq!(out.len(), 3);
+        assert!(out[0].split && out[1].split && !out[2].split);
+        assert_eq!(out[0].windows, vec![first]);
+        assert_eq!(out[1].windows, vec![foreground]);
+        assert!(!out[0].active && out[1].active);
+        assert_ne!(out[0].key, out[1].key);
+        assert!(out[0].pinned && out[1].pinned);
+    }
 }

@@ -28,10 +28,18 @@ import {
   matchReleaseAssets,
   restoreAssetFromEntry,
 } from "./lib/release-assets.mjs";
+import {
+  resolveSiblingLpDir,
+  siblingLpMirrorProblem,
+} from "./lib/landing-sync-path.mjs";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const landingDir = join(rootDir, "landing");
-const siblingLpDir = resolve(rootDir, "..", "pulse-lp");
+// No CI o checkout do `pulse-lp` fica DENTRO do workspace
+// (`$GITHUB_WORKSPACE/pulse-lp`), não ao lado do repo do app: `PULSE_LP_DIR`
+// aponta o caminho real do espelho. Sem isso o script escrevia numa pasta
+// inexistente e o job anunciava "Landing já estava sincronizada".
+const siblingLpDir = resolveSiblingLpDir(rootDir, process.env);
 const bundleRoot = join(rootDir, "src-tauri", "target", "release", "bundle");
 
 const tauriConfPath = join(rootDir, "src-tauri", "tauri.conf.json");
@@ -81,6 +89,21 @@ const previousSameVersion = previous?.version === version ? previous : null;
 // --from-release: lê todos os instaladores já publicados na GitHub Release (build do CI)
 // em vez dos bundles locais, que possuem outros SHA-256.
 const fromRelease = process.argv.includes("--from-release");
+
+// Espelho impossível não pode terminar verde: no CI, sem o repositório da
+// landing, nada é publicado e o passo de commit anuncia "já estava
+// sincronizada" (foi assim que 1.11.4 → 1.11.9 não chegaram ao site).
+const mirrorProblem = fromRelease
+  ? siblingLpMirrorProblem({
+      dir: siblingLpDir,
+      exists: existsSync(siblingLpDir),
+      ci: Boolean(process.env.CI),
+    })
+  : null;
+if (mirrorProblem) {
+  console.error(`[sync-landing] ERRO: ${mirrorProblem}`);
+  process.exit(1);
+}
 let windows = null;
 let linuxDeb = null;
 let linuxAppImage = null;
@@ -336,4 +359,8 @@ if (existsSync(siblingLpDir)) {
     copyFileSync(checkSeoSrc, join(siblingLpDir, "scripts", "check-seo.mjs"));
   }
   console.log(`[sync-landing] Repositório irmão sincronizado em ${siblingLpDir}`);
+} else {
+  console.log(
+    `[sync-landing] Repositório irmão ausente em ${siblingLpDir} — só landing/ foi atualizada.`,
+  );
 }

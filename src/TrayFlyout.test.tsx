@@ -610,6 +610,51 @@ describe("TrayFlyout standalone component", () => {
     expect(screen.getAllByText("pulse.exe")[0]).toBeInTheDocument();
   });
 
+  it("declares telemetry unavailable with retry after three consecutive overview failures", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.mocked(invoke).mockImplementation((command: string) => {
+        if (command === "get_system_overview") {
+          return Promise.reject("telemetria travada") as never;
+        }
+        return Promise.resolve() as never;
+      });
+
+      render(<TrayFlyout onOpenMain={vi.fn()} />);
+
+      const overviewCalls = () =>
+        vi.mocked(invoke).mock.calls.filter(call => call[0] === "get_system_overview").length;
+
+      await act(async () => {});
+      // 1ª falha: o painel continua em "conectando", sem erro na tela
+      expect(screen.getByText("CONECTANDO")).toBeInTheDocument();
+      expect(screen.queryByText(/Telemetria local indisponível/)).not.toBeInTheDocument();
+
+      // 2ª falha (5 s): ainda dentro da tolerância
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(screen.queryByText(/Telemetria local indisponível/)).not.toBeInTheDocument();
+
+      // 3ª falha (15 s): estado explícito + retry, sem "CONECTANDO" perpétuo
+      await act(async () => {
+        vi.advanceTimersByTime(5000);
+      });
+      expect(screen.getByText(/Telemetria local indisponível/)).toBeInTheDocument();
+      expect(screen.queryByText("CONECTANDO")).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Tentar novamente" })).toBeInTheDocument();
+
+      const beforeRetry = overviewCalls();
+      fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
+      await act(async () => {});
+      expect(overviewCalls()).toBe(beforeRetry + 1);
+      // Retry que falha de novo volta a "conectando" até fechar outro ciclo de 3
+      expect(screen.queryByText(/Telemetria local indisponível/)).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("lists active Windows and WSL dev ports, opens browser URL and kills a port process", async () => {
     vi.clearAllMocks();
     const portsInventory = {
