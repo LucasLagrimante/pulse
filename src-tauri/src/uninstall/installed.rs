@@ -378,7 +378,12 @@ fn read_app(hive: Hive, view: RegistryView, subkey: &str) -> Option<InstalledApp
     ) {
         return None;
     }
-    let uninstall_string = handle.query_string("UninstallString");
+    // `QuietUninstallString` é o caminho não interativo que alguns instaladores
+    // registram sozinhos; sem este fallback o app aparecia como "sem
+    // desinstalador" mesmo tendo um comando válido.
+    let uninstall_string = handle
+        .query_string("UninstallString")
+        .or_else(|| handle.query_string("QuietUninstallString"));
     let display_icon = handle.query_string("DisplayIcon");
     let install_location = handle.query_string("InstallLocation");
     let icon = resolve_app_icon(
@@ -398,7 +403,11 @@ fn read_app(hive: Hive, view: RegistryView, subkey: &str) -> Option<InstalledApp
         install_date: handle.query_string("InstallDate"),
         install_location,
         estimated_size_kb: handle.query_u32("EstimatedSize").map(|kb| kb as u64),
-        is_msi: detect_msi(uninstall_string.as_deref()),
+        // `WindowsInstaller=1` é a marca do MSI na própria chave: vale mesmo
+        // quando o UninstallString está ausente ou quebrado, e é o que permite
+        // o fallback `msiexec /X{código}` pelo GUID da subchave.
+        is_msi: detect_msi(uninstall_string.as_deref())
+            || handle.query_u32("WindowsInstaller").unwrap_or(0) == 1,
         uninstall_string,
         icon,
         source: None,

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pulse · preview do aviso de permissão</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--neu-bg);
+        color: var(--neu-text-primary);
+        font-family: "Segoe UI Variable", "Segoe UI", sans-serif;
+      }
+      #root {
+        padding: 40px;
+        display: flex;
+        align-items: flex-start;
+        justify-content: flex-end;
+      }
+      .command-bar {
+        position: relative;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      const { mockIPC } = await import("/node_modules/@tauri-apps/api/mocks.js");
+      mockIPC(async command => {
+        if (command === "get_privilege_status") {
+          return {
+            elevated: false,
+            limitations: [
+              { area: "Desinstalar", feature: "Ponto de restauração antes de desinstalar", detail: "O Windows só grava pontos de restauração com privilégio administrativo." },
+              { area: "Desinstalar", feature: "Resíduos em HKLM", detail: "Chaves de registro de máquina não podem ser removidas sem administrador." },
+              { area: "Serviços", feature: "Iniciar e parar serviços do sistema", detail: "Serviços do Windows recusam o controle sem administrador." },
+            ],
+          };
+        }
+        return undefined;
+      });
+      await import("/src/styles/theme/theme-tokens.css");
+      await import("/src/App.css");
+      await import("/src/identity.css");
+      const [{ default: React }, { createRoot }, { PrivilegeIndicator }, platform] = await Promise.all([
+        import("react"),
+        import("react-dom/client"),
+        import("/src/PrivilegeIndicator.tsx"),
+        import("/src/platform.ts"),
+      ]);
+      // O preview roda no Chrome; força o perfil do Windows para exibir a ação
+      // de elevação que existe no app instalado.
+      platform.setPlatformForTests("windows");
+      createRoot(document.getElementById("root")).render(
+        React.createElement(
+          "div",
+          { className: "command-bar" },
+          React.createElement(PrivilegeIndicator),
+        ),
+      );
+    </script>
+  </body>
+</html>

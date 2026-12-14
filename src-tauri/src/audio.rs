@@ -334,24 +334,29 @@ mod windows_impl {
                 .map(str::to_string)
         });
         let (key, app_name, display_name) = if is_system {
+            let friendly_display = crate::process_identity::humanize_app_name(&display);
             (
                 "system".to_string(),
                 "system".to_string(),
-                if display.is_empty() {
+                if friendly_display.is_empty() {
                     "Sons do sistema".to_string()
                 } else {
-                    display
+                    friendly_display
                 },
             )
         } else if let Some(exe) = exe {
-            let fallback = exe.clone();
+            // `app_name` é a CHAVE da sessão (nome do .exe em caixa baixa): é o
+            // que agrupa as sessões, casa o ícone em `first_path` e volta no
+            // set de volume. Só o rótulo visível é humanizado.
+            let friendly = crate::process_identity::humanize_app_name(&exe);
+            let friendly_display = crate::process_identity::humanize_app_name(&display);
             (
                 exe.to_lowercase(),
                 exe,
-                if display.is_empty() {
-                    fallback
+                if friendly_display.is_empty() {
+                    friendly
                 } else {
-                    display
+                    friendly_display
                 },
             )
         } else if pid != 0 {

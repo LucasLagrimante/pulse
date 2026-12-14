@@ -367,9 +367,31 @@ button:disabled {
   letter-spacing: 0.08em;
 }
 
+.privilege-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+/* A ação privilegiada fica à DIREITA e é a única com cor: o alvo comum
+   ("AGORA NÃO") vem primeiro, então o UAC não abre por clique reflexo. */
 .command-bar .privilege-panel .privilege-relaunch {
   justify-content: center;
-  color: var(--neu-accent-text) !important;
+  margin-left: auto;
+  border-color: var(--neu-accent) !important;
+  background: var(--neu-accent) !important;
+  color: var(--neu-on-accent) !important;
+  font-weight: 700;
+}
+
+.command-bar .privilege-panel .privilege-relaunch:hover:not(:disabled) {
+  background: var(--neu-accent-hover) !important;
+  border-color: var(--neu-accent-hover) !important;
+}
+
+.command-bar .privilege-panel .privilege-dismiss {
+  color: var(--neu-text-secondary) !important;
 }
 
 /* Botões da Command Bar */
@@ -552,3 +574,36 @@ button:disabled {
   color: var(--neu-text-muted);
 }
 
+
+/* O bloco genérico `.command-bar div` (grid/coluna) também alcança o
+   contêiner de ações do painel de permissão; aqui ele volta a ser uma linha. */
+.command-bar .privilege-panel .privilege-actions {
+  display: flex !important;
+  grid-template-columns: none !important;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  padding: 0 !important;
+  border-left: 0 !important;
+}
+
+.command-bar .privilege-panel .privilege-actions .privilege-dismiss {
+  flex: 0 0 auto;
+}
+
+.command-bar .privilege-panel .privilege-actions .privilege-relaunch {
+  flex: 0 0 auto;
+  margin-left: auto;
+  background: var(--neu-accent) !important;
+  border-color: var(--neu-accent) !important;
+  color: var(--neu-on-accent) !important;
+  font-weight: 700;
+}
+
+/* O gatilho vive na ponta direita da command bar: ancorar o painel à esquerda
+   dele jogava a caixa para fora da janela. */
+.privilege-panel {
+  left: auto;
+  right: 0;
+}

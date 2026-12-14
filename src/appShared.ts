@@ -520,3 +520,19 @@ export function quantia(n: number, one: string, many: string, zero?: string): st
   if (n === 0 && zero) return zero;
   return `${n} ${n === 1 ? one : many}`;
 }
+
+/**
+ * Módulos que dependem de privilégio administrativo e a área correspondente em
+ * `get_privilege_status` (`Limpeza`, `Desinstalar`, `Serviços`). O aviso de
+ * modo padrão só aparece quando o backend reporta limitação real para a área —
+ * em modo administrador a lista vem vazia e nada é exibido.
+ */
+const ADMIN_AREAS_BY_MODULE: Record<string, readonly string[]> = {
+  "Desinstalar programas": ["Desinstalar"],
+  "Armazenamento": ["Limpeza"],
+  "Serviços e atualizações": ["Serviços"],
+};
+
+export function adminAreasForModule(module: string): readonly string[] {
+  return ADMIN_AREAS_BY_MODULE[module] ?? [];
+}

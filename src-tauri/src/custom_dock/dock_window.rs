@@ -1136,26 +1136,30 @@ fn display_name_from_source_with_title(source: &str, window_title: &str) -> Stri
 }
 
 fn prettify_dock_name(stem: &str) -> String {
-    let trimmed = stem.trim();
-    match trimmed.to_ascii_lowercase().as_str() {
-        "whatsapp.root" | "whatsappdesktop" | "whatsapp" => "WhatsApp".to_owned(),
-        "explorer" => "Explorador".to_owned(),
-        "msedge" => "Microsoft Edge".to_owned(),
-        "chrome" => "Google Chrome".to_owned(),
-        "firefox" => "Firefox".to_owned(),
-        "code" => "VS Code".to_owned(),
-        "windowsterminal" => "Terminal".to_owned(),
-        "notepad" => "Bloco de Notas".to_owned(),
-        "discord" => "Discord".to_owned(),
-        "pulse-windows" => "Pulse".to_owned(),
-        _ => trimmed.strip_suffix(".Root").unwrap_or(trimmed).to_owned(),
+    // O catálogo e a capitalização vivem em `process_identity` para a dock e o
+    // mixer de áudio mostrarem o mesmo nome para o mesmo binário.
+    crate::process_identity::humanize_app_name(stem)
+}
+
+/// Título de janela que é só um identificador (`immersivecontrolpanel`) não
+/// comunica nada no tooltip. Só humaniza quando a string inteira parece
+/// técnica: sem espaços e toda minúscula (ou com `%`, `@`, `_`), o que nunca
+/// acontece com um título real de documento.
+fn humanize_title_if_technical(raw: &str) -> String {
+    let single = !raw.chars().any(char::is_whitespace);
+    let technical = raw.chars().any(|c| matches!(c, '%' | '@' | '_' | '\\'))
+        || (raw.chars().any(char::is_alphabetic) && raw.chars().all(|c| !c.is_uppercase()));
+    if single && technical {
+        crate::process_identity::humanize_app_name(raw)
+    } else {
+        raw.to_string()
     }
 }
 
 fn menu_window_title(hwnd: HWND) -> String {
     let mut buf = [0u16; 256];
     let len = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
-    let raw = String::from_utf16_lossy(&buf[..len]);
+    let raw = humanize_title_if_technical(&String::from_utf16_lossy(&buf[..len]));
     let mut short: String = raw.chars().take(54).collect();
     if raw.chars().count() > 54 {
         short.push('…');
@@ -1171,8 +1175,7 @@ fn menu_window_title(hwnd: HWND) -> String {
 fn short_window_title(hwnd: HWND, max: usize) -> String {
     let mut buf = [0u16; 512];
     let len = unsafe { GetWindowTextW(hwnd, &mut buf) }.max(0) as usize;
-    String::from_utf16_lossy(&buf[..len])
-        .trim()
+    humanize_title_if_technical(String::from_utf16_lossy(&buf[..len]).trim())
         .chars()
         .take(max)
         .collect()

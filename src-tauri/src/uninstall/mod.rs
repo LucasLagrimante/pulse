@@ -1,15 +1,17 @@
 //! Desinstalador de programas com rastreamento de resíduos.
 //!
-//! Fluxo em quatro etapas, cada uma com um comando próprio:
+//! Fluxo contínuo em uma única tela (abas), cada ação com um comando próprio:
 //!
 //! 1. `list_installed_apps` — inventário vindo do registro (Windows) ou dos
 //!    gerenciadores de pacote/pastas de aplicativos (Linux/macOS);
 //! 2. `start_uninstall_session` + `create_restore_point` — restauração
 //!    opcional e o **snapshot** do que existe agora;
-//! 3. `run_app_uninstaller` — desinstalador padrão do fabricante (ou
-//!    `apt-get`/`flatpak`/`snap`/Lixeira fora do Windows), aguardado de
-//!    verdade (a chave de desinstalação precisa sumir; no unix, o item
-//!    precisa sair do inventário);
+//! 3. `run_app_uninstaller` — no Windows, o comando resolvido por `launcher`
+//!    (MSI, caminho com variável de ambiente, nome sem diretório, `rundll32`,
+//!    `cmd` ou desinstalador na pasta do app); no unix, o gerenciador de
+//!    pacotes (`apt-get`/`flatpak`/`snap`) ou a Lixeira. Aguardado de verdade:
+//!    a chave de desinstalação precisa sumir (no unix, o item sai do
+//!    inventário);
 //! 4. `cleanup_uninstall_residue` — remoção apenas do que o usuário marcou
 //!    **e** do que ainda bate com o snapshot.
 //!
@@ -26,6 +28,7 @@
 
 pub mod footprint;
 pub mod installed;
+pub mod launcher;
 pub mod platform;
 pub mod registry;
 pub mod residue;

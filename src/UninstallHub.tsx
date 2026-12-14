@@ -16,7 +16,8 @@ import {
 
 import "./DataTable.css";
 import "./UninstallHub.css";
-import { currentPlatformCopy, usePlatformCopy } from "./platform";
+import { quantia } from "./appShared";
+import { usePlatformCopy } from "./platform";
 import { StatePanel } from "./ui/StatePanel";
 import { DialogA11y } from "./ui/dialogA11y";
 
@@ -86,9 +87,18 @@ export type UninstallCapabilities = {
   verificationAvailable: boolean;
 };
 
+export type UninstallLaunchPreview = {
+  method: string;
+  methodLabel: string;
+  program?: string | null;
+  args: string[];
+  detail?: string | null;
+};
+
 export type UninstallSession = {
   token: string;
   targets: UninstallTargets;
+  launch: UninstallLaunchPreview;
   elevated: boolean;
   restorePointSupported: boolean;
   restorePointUnavailableReason?: string | null;
@@ -161,7 +171,8 @@ export type EffectiveSize = {
   source: "measured" | "partial" | "registry";
 };
 
-type Stage = "restore" | "running" | "registry" | "folders" | "done";
+type ModalPhase = "idle" | "running" | "after";
+type ModalTab = "overview" | "registry" | "files" | "result";
 
 const UNAVAILABLE = "Indisponível";
 
@@ -398,7 +409,8 @@ export function UninstallHub() {
   const [capabilities, setCapabilities] = useState<UninstallCapabilities>();
   const [app, setApp] = useState<InstalledApp>();
   const [session, setSession] = useState<UninstallSession>();
-  const [stage, setStage] = useState<Stage>("restore");
+  const [tab, setTab] = useState<ModalTab>("overview");
+  const [phase, setPhase] = useState<ModalPhase>("idle");
   const [restoreRequested, setRestoreRequested] = useState(true);
   const [runningMessages, setRunningMessages] = useState<string[]>([]);
   const [outcome, setOutcome] = useState<UninstallerOutcome>();
@@ -480,7 +492,8 @@ export function UninstallHub() {
     setSession(undefined);
     setOutcome(undefined);
     setReport(undefined);
-    setStage("restore");
+    setTab("overview");
+    setPhase("idle");
     setStageError("");
     setSelectedRegistry(new Set());
     setSelectedFolders(new Set());
@@ -495,7 +508,8 @@ export function UninstallHub() {
     setSession(undefined);
     setOutcome(undefined);
     setReport(undefined);
-    setStage("restore");
+    setTab("overview");
+    setPhase("idle");
     try {
       const next = await invoke<UninstallSession>("start_uninstall_session", { appId: target.id });
       setSession(next);
@@ -507,21 +521,24 @@ export function UninstallHub() {
 
   const runUninstaller = async () => {
     if (!session) return;
-    setStage("running");
+    setPhase("running");
+    setTab("overview");
     setStageError("");
-    setRunningMessages(["O desinstalador do fabricante foi aberto. Aguarde…"]);
+    setRunningMessages(["Abrindo o desinstalador do fabricante…"]);
     try {
       const result = await invoke<UninstallerOutcome>("run_app_uninstaller", {
         sessionToken: session.token,
-        createRestorePoint: restoreRequested,
+        createRestorePoint: canRestore && restoreRequested,
       });
       setOutcome(result);
       setSession(current => (current ? { ...current, targets: result.targets } : current));
-      setStage("registry");
       setRunningMessages(result.messages);
+      setPhase("after");
+      const hasResidue = result.targets.registryKeys.length > 0 || result.targets.folders.length > 0;
+      setTab(hasResidue ? "registry" : "result");
     } catch (cause) {
-      setStage("registry");
-      setRunningMessages(["O desinstalador não pôde ser executado."]);
+      setRunningMessages([]);
+      setPhase("after");
       setStageError(String(cause));
     }
   };
@@ -561,7 +578,7 @@ export function UninstallHub() {
       });
       setReport(next);
       setSelectedFolders(new Set());
-      setStage("done");
+      setTab("result");
       void loadApps(true);
     } catch (cause) {
       setStageError(String(cause));
@@ -569,6 +586,29 @@ export function UninstallHub() {
       setCleaning(false);
     }
   };
+
+  const busy = phase === "running" || cleaning;
+  const launch = session?.launch;
+  const launchReady = launch != null && launch.method !== "unknown";
+  const removedTotal = (report?.registryRemoved ?? 0) + (report?.folderRemoved ?? 0);
+  const statusTone =
+    phase === "running" ? "running" : phase === "idle" ? "idle" : stageError ? "warn" : outcome?.entryRemoved ? "ok" : "warn";
+  const statusLabel =
+    phase === "running"
+      ? "Desinstalando"
+      : phase === "idle"
+        ? "Pronto"
+        : stageError
+          ? "Atenção"
+          : outcome?.entryRemoved
+            ? "Concluído"
+            : "Verificar";
+  const tabs: { id: ModalTab; label: string; count?: number }[] = [
+    { id: "overview", label: "Resumo" },
+    { id: "registry", label: pc.uninstallRegistryStage, count: registryCandidates.length },
+    { id: "files", label: "Arquivos", count: folderCandidates.length },
+    { id: "result", label: "Resultado", count: report ? removedTotal : undefined },
+  ];
 
   const renderTree = (node: FolderNode, depth: number) => {
     const state = nodeCheckState(node, selectedFolders);
@@ -621,8 +661,6 @@ export function UninstallHub() {
       </li>
     );
   };
-
-  const modalTitle = app ? `Desinstalar ${app.displayName}` : "Desinstalar programa";
 
   return (
     <section className="un-hub" aria-label="Desinstalar programas">
@@ -820,222 +858,381 @@ export function UninstallHub() {
 
       {app && session && (
         <div className="un-modal-backdrop">
-          <div className="un-modal" role="dialog" aria-modal="true" aria-labelledby="un-modal-title" ref={uninstallDialogRef}>
+          <div
+            className="un-modal un-modal--wide"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="un-modal-title"
+            ref={uninstallDialogRef}
+          >
             <DialogA11y
               target={uninstallDialogRef}
               onClose={() => void closeModal()}
-              busy={stage === "running" || cleaning}
+              busy={busy}
               initialFocus={uninstallCancelRef}
             />
             <header className="un-modal-header">
               <div className="un-modal-header-info">
-                {app.icon && (
+                {app.icon ? (
                   <img src={app.icon} alt="" className="un-modal-app-icon" aria-hidden="true" />
-                )}
-                <div>
-                  <span className="eyebrow">
-                    ETAPA {stage === "restore" ? 1 : stage === "running" ? 2 : stage === "registry" ? 3 : 4} DE 4
+                ) : (
+                  <span className="un-modal-app-icon un-modal-monogram" aria-hidden="true">
+                    {monogram(app)}
                   </span>
-                  <h3 id="un-modal-title">{modalTitle}</h3>
+                )}
+                <div className="un-modal-identity">
+                  <h3 id="un-modal-title">Desinstalar {app.displayName}</h3>
+                  <p className="un-modal-subtitle">
+                    {[app.publisher, app.version ? `versão ${app.version}` : null]
+                      .filter(Boolean)
+                      .join(" · ") || "Fabricante não informado"}
+                  </p>
                 </div>
               </div>
-              <span className="un-modal-stage">{stageLabel(stage)}</span>
+              <div className="un-modal-header-side">
+                <span className={`un-status un-status--${statusTone}`}>{statusLabel}</span>
+                <button
+                  type="button"
+                  className="un-icon-btn"
+                  aria-label="Fechar"
+                  disabled={busy}
+                  onClick={() => void closeModal()}
+                >
+                  ×
+                </button>
+              </div>
             </header>
 
-            {stageError && <p className="un-alert" role="alert">{stageError}</p>}
-
-            {stage === "restore" && (
-              <div className="un-modal-body">
-                <p>
-                  O Pulse vai executar o desinstalador padrão do fabricante
-                  {app.isMsi ? " (Windows Installer)" : ""}. Nada é apagado nesta etapa.
-                </p>
-                <label className="un-check">
-                  <input
-                    type="checkbox"
-                    checked={restoreRequested}
-                    disabled={!canRestore}
-                    onChange={event => setRestoreRequested(event.target.checked)}
-                  />
-                  <span>
-                    <strong>Gravar ponto de restauração antes de desinstalar</strong>
-                    <small>
-                      {canRestore
-                        ? capabilities?.elevated
-                          ? "Um ponto será criado e confirmado no log do System Restore."
-                          : "O Pulse será elevado para esta etapa."
-                        : (restoreBlockedReason ?? `Ponto de restauração ${UNAVAILABLE.toLowerCase()}`)}
-                    </small>
-                  </span>
-                </label>
-                {restoreBlockedReason && (
-                  <p className="un-hint">
-                    <ShieldAlert size={14} aria-hidden="true" /> {restoreBlockedReason}
-                  </p>
-                )}
-                <div className="un-modal-actions">
-                  <button type="button" className="un-btn-primary" onClick={() => void runUninstaller()}>
-                    SEGUIR PARA O DESINSTALADOR
-                  </button>
-                  <button type="button" className="un-btn" onClick={() => void closeModal()} ref={uninstallCancelRef}>
-                    Cancelar
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {stage === "running" && (
-              <div className="un-modal-body" aria-live="polite">
-                <div className="un-spinner" aria-hidden="true" />
-                <p role="status">
-                  {restoreRequested
-                    ? "Gravando o ponto de restauração e abrindo o desinstalador…"
-                    : "Abrindo o desinstalador do fabricante…"}
-                </p>
-                <p className="un-hint">
-                  {pc.uninstallWaitHint}
-                </p>
-              </div>
-            )}
-
-            {stage === "registry" && (
-              <div className="un-modal-body">
-                {runningMessages.length > 0 && (
-                  <ul className="un-messages">
-                    {runningMessages.map(message => <li key={message}>{message}</li>)}
-                  </ul>
-                )}
-                {outcome && !outcome.entryRemoved && (
-                  <p className="un-alert" role="alert">
-                    {outcome.detectionNote ?? pc.uninstallStillListed}
-                  </p>
-                )}
-                {outcome?.restorePoint && (
-                  <p className="un-hint">
-                    {outcome.restorePoint.created
-                      ? outcome.restorePoint.verified
-                        ? `Ponto de restauração confirmado: ${outcome.restorePoint.description}`
-                        : `Ponto de restauração criado, sem confirmação no log: ${outcome.restorePoint.description}`
-                      : (outcome.restorePoint.unavailableReason ?? `Ponto de restauração ${UNAVAILABLE.toLowerCase()}`)}
-                  </p>
-                )}
-                <h4>{pc.uninstallRegistryTitle}</h4>
-                {registryCandidates.length === 0 ? (
-                  <p className="un-hint">{pc.uninstallRegistryEmpty}</p>
-                ) : (
+            {(phase !== "idle" || runningMessages.length > 0) && (
+              <div className="un-run-status" role="status">
+                {phase === "running" ? (
                   <>
-                    <div className="un-bulk">
-                      <button type="button" className="un-btn-ghost" onClick={() => setSelectedRegistry(new Set(registryCandidates.map(key => key.id)))}>
-                        MARCAR TODAS
+                    <div className="un-spinner" aria-hidden="true" />
+                    <div>
+                      <strong>Desinstalador aberto</strong>
+                      <p>{pc.uninstallWaitHint}</p>
+                    </div>
+                  </>
+                ) : (
+                  <div className="un-run-status-text">
+                    <strong>
+                      {stageError
+                        ? "O desinstalador não foi executado"
+                        : outcome?.entryRemoved
+                          ? "Desinstalação concluída"
+                          : "Desinstalação sem confirmação do Windows"}
+                    </strong>
+                    {runningMessages.length > 0 && (
+                      <ul className="un-messages">
+                        {runningMessages.map(message => (
+                          <li key={message}>{message}</li>
+                        ))}
+                      </ul>
+                    )}
+                    {outcome?.restorePoint && (
+                      <p className="un-hint">
+                        {outcome.restorePoint.created
+                          ? outcome.restorePoint.verified
+                            ? `Ponto de restauração confirmado: ${outcome.restorePoint.description}`
+                            : `Ponto de restauração criado, sem confirmação no log: ${outcome.restorePoint.description}`
+                          : (outcome.restorePoint.unavailableReason ??
+                            `Ponto de restauração ${UNAVAILABLE.toLowerCase()}`)}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {stageError && (
+              <p className="un-alert" role="alert">
+                {stageError}
+              </p>
+            )}
+            {outcome && !outcome.entryRemoved && !outcome.timedOut && (
+              <p className="un-alert" role="alert">
+                {outcome.detectionNote ?? pc.uninstallStillListed}
+              </p>
+            )}
+
+            <nav className="un-tabs" role="tablist" aria-label="Desinstalação">
+              {tabs.map(item => (
+                <button
+                  key={item.id}
+                  type="button"
+                  role="tab"
+                  id={`un-tab-${item.id}`}
+                  aria-selected={tab === item.id}
+                  aria-controls={`un-panel-${item.id}`}
+                  className={`un-tab${tab === item.id ? " is-active" : ""}`}
+                  disabled={phase === "running" && item.id !== "overview"}
+                  onClick={() => setTab(item.id)}
+                >
+                  {item.label}
+                  {typeof item.count === "number" && (
+                    <span className="un-tab-count">{item.count}</span>
+                  )}
+                </button>
+              ))}
+            </nav>
+
+            <div className="un-modal-body">
+              {tab === "overview" && (
+                <div
+                  className="un-panel"
+                  role="tabpanel"
+                  id="un-panel-overview"
+                  aria-labelledby="un-tab-overview"
+                >
+                  <div className="un-method">
+                    <div className="un-method-info">
+                      <span className="un-method-label">Método de desinstalação</span>
+                      <strong>{launch?.methodLabel ?? "Detectando…"}</strong>
+                    </div>
+                    {launch?.program && (
+                      <code className="un-command" title={launch.program}>
+                        {launch.program}
+                        {launch.args.length > 0 ? ` ${launch.args.join(" ")}` : ""}
+                      </code>
+                    )}
+                  </div>
+                  {launch && !launchReady && (
+                    <p className="un-alert" role="alert">
+                      {launch.detail ?? "O Pulse não conseguiu resolver o desinstalador deste programa."}
+                    </p>
+                  )}
+                  {launch && launchReady && launch.detail && (
+                    <p className="un-hint">
+                      <ShieldAlert size={14} aria-hidden="true" /> {launch.detail}
+                    </p>
+                  )}
+                  <ol className="un-flow">
+                    <li>
+                      <strong>Desinstalador oficial</strong>
+                      <span>
+                        {app.isMsi
+                          ? "O Windows Installer remove o produto e o Pulse aguarda o serviço terminar."
+                          : "O Pulse abre o desinstalador do fabricante e aguarda ele terminar."}
+                      </span>
+                    </li>
+                    <li>
+                      <strong>Resíduos</strong>
+                      <span>
+                        O Pulse relê o registro e as pastas de dados para saber exatamente o que sobrou.
+                      </span>
+                    </li>
+                    <li>
+                      <strong>Limpeza</strong>
+                      <span>Você marca o que remover; nada é apagado por semelhança ou adivinhação.</span>
+                    </li>
+                  </ol>
+                  <label className="un-check un-restore">
+                    <input
+                      type="checkbox"
+                      checked={canRestore && restoreRequested}
+                      disabled={!canRestore || phase === "running"}
+                      onChange={event => setRestoreRequested(event.target.checked)}
+                    />
+                    <span>
+                      <strong>Gravar ponto de restauração antes de desinstalar</strong>
+                      <small>
+                        {canRestore
+                          ? capabilities?.elevated
+                            ? "Um ponto será criado e confirmado no log do System Restore."
+                            : "O Pulse será elevado para esta etapa."
+                          : (restoreBlockedReason ?? `Ponto de restauração ${UNAVAILABLE.toLowerCase()}`)}
+                      </small>
+                    </span>
+                  </label>
+                  <footer className="un-modal-actions">
+                    <button
+                      type="button"
+                      className="un-btn-primary"
+                      disabled={busy || !launchReady}
+                      onClick={() => void runUninstaller()}
+                    >
+                      {phase === "after" ? "EXECUTAR NOVAMENTE" : "DESINSTALAR AGORA"}
+                    </button>
+                    {phase === "after" && (
+                      <button type="button" className="un-btn" onClick={() => setTab("registry")}>
+                        REVISAR RESÍDUOS
                       </button>
-                      <button type="button" className="un-btn-ghost" onClick={() => setSelectedRegistry(new Set())}>
-                        DESMARCAR TODAS
+                    )}
+                    <button
+                      type="button"
+                      className="un-btn"
+                      onClick={() => void closeModal()}
+                      ref={uninstallCancelRef}
+                    >
+                      {phase === "after" ? "Fechar" : "Cancelar"}
+                    </button>
+                  </footer>
+                </div>
+              )}
+
+              {tab === "registry" && (
+                <div
+                  className="un-panel"
+                  role="tabpanel"
+                  id="un-panel-registry"
+                  aria-labelledby="un-tab-registry"
+                >
+                  <div className="un-panel-head">
+                    <h4>{pc.uninstallRegistryTitle}</h4>
+                    <span className="un-panel-count">
+                      {quantia(registryCandidates.length, "entrada encontrada", "entradas encontradas")}
+                    </span>
+                  </div>
+                  {registryCandidates.length === 0 ? (
+                    <p className="un-hint">{pc.uninstallRegistryEmpty}</p>
+                  ) : (
+                    <>
+                      <div className="un-bulk">
+                        <button
+                          type="button"
+                          className="un-btn-ghost"
+                          onClick={() => setSelectedRegistry(new Set(registryCandidates.map(key => key.id)))}
+                        >
+                          MARCAR TODAS
+                        </button>
+                        <button
+                          type="button"
+                          className="un-btn-ghost"
+                          onClick={() => setSelectedRegistry(new Set())}
+                        >
+                          DESMARCAR TODAS
+                        </button>
+                      </div>
+                      <ul className="un-keys" role="list">
+                        {registryCandidates.map(key => (
+                          <li key={key.id}>
+                            <label className="un-check">
+                              <input
+                                type="checkbox"
+                                checked={selectedRegistry.has(key.id)}
+                                onChange={() =>
+                                  setSelectedRegistry(current => {
+                                    const next = new Set(current);
+                                    if (next.has(key.id)) next.delete(key.id);
+                                    else next.add(key.id);
+                                    return next;
+                                  })
+                                }
+                              />
+                              <span>
+                                <strong>{key.path}</strong>
+                                <small>
+                                  {key.reason} · confiança{" "}
+                                  {key.confidence === "high" ? "alta" : "média"}
+                                </small>
+                              </span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                  <footer className="un-modal-actions">
+                    <button
+                      type="button"
+                      className="un-btn-primary"
+                      disabled={cleaning || selectedRegistry.size === 0}
+                      onClick={() => void cleanRegistry()}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      {cleaning
+                        ? "REMOVENDO…"
+                        : selectedRegistry.size === 1
+                          ? "REMOVER 1 CHAVE"
+                          : `REMOVER ${selectedRegistry.size} CHAVES`}
+                    </button>
+                    <button type="button" className="un-btn" onClick={() => setTab("files")}>
+                      IR PARA OS ARQUIVOS
+                    </button>
+                  </footer>
+                  {report && <CleanupSummary report={report} />}
+                </div>
+              )}
+
+              {tab === "files" && (
+                <div
+                  className="un-panel"
+                  role="tabpanel"
+                  id="un-panel-files"
+                  aria-labelledby="un-tab-files"
+                >
+                  <div className="un-panel-head">
+                    <div className="un-selection-summary">
+                      <strong>{formatBytes(selectedFolderBytes)}</strong>
+                      <small>{selectedFolders.size} itens marcados</small>
+                    </div>
+                    <div className="un-bulk">
+                      <button
+                        type="button"
+                        className="un-btn-ghost"
+                        onClick={() => setSelectedFolders(new Set(collectAllFolderPaths(folderCandidates)))}
+                      >
+                        MARCAR TODOS
+                      </button>
+                      <button type="button" className="un-btn-ghost" onClick={() => setSelectedFolders(new Set())}>
+                        DESMARCAR TODOS
                       </button>
                     </div>
-                    <ul className="un-keys" role="list">
-                      {registryCandidates.map(key => (
-                        <li key={key.id}>
-                          <label className="un-check">
-                            <input
-                              type="checkbox"
-                              checked={selectedRegistry.has(key.id)}
-                              onChange={() =>
-                                setSelectedRegistry(current => {
-                                  const next = new Set(current);
-                                  if (next.has(key.id)) next.delete(key.id);
-                                  else next.add(key.id);
-                                  return next;
-                                })
-                              }
-                            />
-                            <span>
-                              <strong>{key.path}</strong>
-                              <small>
-                                {key.reason} · confiança {key.confidence === "high" ? "alta" : "média"}
-                              </small>
-                            </span>
-                          </label>
-                        </li>
-                      ))}
+                  </div>
+                  {folderCandidates.length === 0 ? (
+                    <p className="un-hint">Nenhuma pasta sobrou para este programa.</p>
+                  ) : (
+                    <ul className="un-tree" role="tree">
+                      {folderCandidates.map(folder => renderTree(folder, 0))}
                     </ul>
-                  </>
-                )}
-                <div className="un-modal-actions">
-                  <button
-                    type="button"
-                    className="un-btn-primary"
-                    disabled={cleaning || selectedRegistry.size === 0}
-                    onClick={() => void cleanRegistry()}
-                  >
-                    {cleaning ? "REMOVENDO…" : `REMOVER ${selectedRegistry.size} CHAVE(S)`}
-                  </button>
-                  <button type="button" className="un-btn" onClick={() => setStage("folders")}>
-                    IR PARA AS PASTAS
-                  </button>
+                  )}
+                  <footer className="un-modal-actions">
+                    <button
+                      type="button"
+                      className="un-btn-primary"
+                      disabled={cleaning || selectedFolders.size === 0}
+                      onClick={() => void cleanFolders()}
+                    >
+                      <Trash2 size={14} aria-hidden="true" />
+                      {cleaning ? "REMOVENDO…" : "REMOVER PASTAS MARCADAS"}
+                    </button>
+                    <button type="button" className="un-btn" onClick={() => setTab("result")}>
+                      CONCLUIR SEM REMOVER
+                    </button>
+                  </footer>
+                  {report && <CleanupSummary report={report} />}
                 </div>
-                {report && <CleanupSummary report={report} />}
-              </div>
-            )}
+              )}
 
-            {stage === "folders" && (
-              <div className="un-modal-body">
-                <div className="un-selection-summary">
-                  <strong>{formatBytes(selectedFolderBytes)}</strong>
-                  <small>{selectedFolders.size} itens marcados</small>
+              {tab === "result" && (
+                <div
+                  className="un-panel"
+                  role="tabpanel"
+                  id="un-panel-result"
+                  aria-labelledby="un-tab-result"
+                >
+                  <p className="un-result-head">
+                    <Undo2 size={15} aria-hidden="true" /> A desinstalação foi concluída.
+                    {app.isMsi
+                      ? " Produtos MSI podem deixar componentes registrados no Windows Installer; a lista abaixo mostra o que o Pulse removeu."
+                      : ""}
+                  </p>
+                  {report ? (
+                    <CleanupSummary report={report} />
+                  ) : (
+                    <p className="un-hint">Nada foi removido além do desinstalador do fabricante.</p>
+                  )}
+                  <footer className="un-modal-actions">
+                    <button type="button" className="un-btn-primary" onClick={() => void closeModal()}>
+                      FECHAR
+                    </button>
+                    <button type="button" className="un-btn" onClick={() => void loadApps(true)}>
+                      ATUALIZAR LISTA
+                    </button>
+                  </footer>
                 </div>
-                <div className="un-bulk">
-                  <button
-                    type="button"
-                    className="un-btn-ghost"
-                    onClick={() => setSelectedFolders(new Set(collectAllFolderPaths(folderCandidates)))}
-                  >
-                    MARCAR TODOS
-                  </button>
-                  <button type="button" className="un-btn-ghost" onClick={() => setSelectedFolders(new Set())}>
-                    DESMARCAR TODOS
-                  </button>
-                </div>
-                {folderCandidates.length === 0 ? (
-                  <p className="un-hint">Nenhuma pasta sobrou para este programa.</p>
-                ) : (
-                  <ul className="un-tree" role="tree">
-                    {folderCandidates.map(folder => renderTree(folder, 0))}
-                  </ul>
-                )}
-                <div className="un-modal-actions">
-                  <button
-                    type="button"
-                    className="un-btn-primary"
-                    disabled={cleaning || selectedFolders.size === 0}
-                    onClick={() => void cleanFolders()}
-                  >
-                    {cleaning ? "REMOVENDO…" : "REMOVER PASTAS MARCADAS"}
-                  </button>
-                  <button type="button" className="un-btn" onClick={() => setStage("done")}>
-                    CONCLUIR SEM REMOVER
-                  </button>
-                </div>
-                {report && <CleanupSummary report={report} />}
-              </div>
-            )}
-
-            {stage === "done" && (
-              <div className="un-modal-body">
-                <p>
-                  <Undo2 size={15} aria-hidden="true" /> A desinstalação foi concluída.
-                  {app.isMsi ? " Produtos MSI deixam alguns registros de componente no Windows Installer." : ""}
-                </p>
-                {report && <CleanupSummary report={report} />}
-                <div className="un-modal-actions">
-                  <button type="button" className="un-btn-primary" onClick={() => void closeModal()}>
-                    FECHAR
-                  </button>
-                  <button type="button" className="un-btn" onClick={() => void loadApps(true)}>
-                    ATUALIZAR LISTA
-                  </button>
-                </div>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -1048,21 +1245,6 @@ export function formatScanTime(timestamp: number): string {
   const date = new Date(timestamp);
   if (Number.isNaN(date.getTime())) return "data indisponível";
   return date.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-}
-
-export function stageLabel(stage: Stage): string {
-  switch (stage) {
-    case "restore":
-      return "Restauração";
-    case "running":
-      return "Desinstalando";
-    case "registry":
-      return currentPlatformCopy().uninstallRegistryStage;
-    case "folders":
-      return "Pastas";
-    default:
-      return "Concluído";
-  }
 }
 
 export function CleanupSummary({ report }: { report: CleanupReport }) {

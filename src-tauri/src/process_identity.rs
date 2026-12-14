@@ -211,6 +211,161 @@ pub fn clean_version_name(raw: &str, exe_stem: &str) -> Option<String> {
     (!generic).then(|| name.to_owned())
 }
 
+/// Nome humano para dock e mixer de áudio.
+///
+/// `immersivecontrolpanel` → "Configurações", `steam.exe` → "Steam",
+/// `SuperApp-Win64-Shipping` → "SuperApp Win64 Shipping". Nome que já contém
+/// espaços é tratado como copy do fabricante e devolvido intacto: o objetivo é
+/// corrigir identificador técnico, nunca reescrever o nome que o app escolheu.
+pub fn humanize_app_name(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches('"').trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    // Nome de sessão de áudio pode ser uma referência de recurso do Windows
+    // (`@%SystemRoot%\System32\AudioSrv.Dll,-202`). Sem tratar, a
+    // capitalização transformava isso em "@%System Root%\System32\Audio Srv
+    // Dll, 202" na tela.
+    if trimmed.starts_with('@') {
+        return resource_reference_name(trimmed).unwrap_or_default();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let without_ext = lower
+        .strip_suffix(".exe")
+        .or_else(|| lower.strip_suffix(".dll"))
+        .unwrap_or(&lower);
+    if let Some(known) = known_app_name(without_ext) {
+        return known.to_string();
+    }
+    let base = trimmed
+        .strip_suffix(".exe")
+        .or_else(|| trimmed.strip_suffix(".EXE"))
+        .or_else(|| trimmed.strip_suffix(".Exe"))
+        .unwrap_or(trimmed)
+        .trim();
+    if base.contains(' ') {
+        return base.to_string();
+    }
+    let words = split_identifier_words(base);
+    if words.is_empty() {
+        return base.to_string();
+    }
+    let mut output = String::with_capacity(base.len() + 4);
+    for (index, word) in words.iter().enumerate() {
+        if index > 0 {
+            output.push(' ');
+        }
+        output.push_str(&capitalize_word(word, index == 0));
+    }
+    output
+}
+
+/// Nome humano para uma referência `@...dll,-NNN`. Devolve `Some("")` quando
+/// o recurso é desconhecido: a tela cai no nome do executável em vez de mostrar
+/// o caminho do recurso.
+fn resource_reference_name(raw: &str) -> Option<String> {
+    let reference = raw.strip_prefix('@')?;
+    let path = reference.split(',').next().unwrap_or(reference);
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path);
+    let stem = file.split('.').next().unwrap_or(file).to_ascii_lowercase();
+    Some(known_app_name(&stem).unwrap_or_default().to_string())
+}
+
+/// Catálogo mínimo de binários cujo nome técnico não comunica nada. Só entra
+/// aqui o que o usuário vê hoje como `immersivecontrolpanel`, `steam.exe` ou
+/// `sz` — o resto passa pela capitalização.
+fn known_app_name(lower: &str) -> Option<&'static str> {
+    let name = match lower {
+        "immersivecontrolpanel" | "systemsettings" | "settings" => "Configurações",
+        "searchapp" | "searchhost" | "searchui" => "Pesquisa do Windows",
+        "startmenuexperiencehost" => "Iniciar",
+        "shellexperiencehost" | "shellapp" => "Shell do Windows",
+        "textinputhost" => "Entrada de Texto",
+        "lockapp" => "Tela de Bloqueio",
+        "applicationframehost" => "Aplicativo do Windows",
+        "svchost" => "Serviço do Windows",
+        "audiodg" | "audiosrv" => "Áudio do Windows",
+        "sndvol" | "sndvolsso" => "Mixer de Volume",
+        "msrdc" => "Área de Trabalho Remota",
+        "signalrgb" | "signal rgb" => "SignalRGB",
+        "dwm" => "Gerenciador de Janelas",
+        "taskmgr" => "Gerenciador de Tarefas",
+        "wmplayer" => "Windows Media Player",
+        "music.ui" | "mediaplayer" => "Media Player",
+        "steam" | "steamwebhelper" | "steamservice" => "Steam",
+        "chrome" => "Google Chrome",
+        "msedge" => "Microsoft Edge",
+        "msedgewebview2" => "Microsoft Edge WebView2",
+        "firefox" => "Firefox",
+        "code" => "VS Code",
+        "windowsterminal" => "Terminal",
+        "notepad" => "Bloco de Notas",
+        "explorer" => "Explorador de Arquivos",
+        "discord" => "Discord",
+        "spotify" => "Spotify",
+        "telegram" => "Telegram",
+        "whatsapp" | "whatsappdesktop" | "whatsapp.root" => "WhatsApp",
+        "obs" | "obs64" | "obs32" => "OBS Studio",
+        "pulse" | "pulse-windows" => "Pulse",
+        _ => return None,
+    };
+    Some(name)
+}
+
+/// Separa `ImmersiveControlPanel`, `super_app-v2` e `OBSStudio` em palavras sem
+/// perder siglas: uma sequência de maiúsculas só quebra quando a próxima
+/// minúscula indica início de palavra (`OBSStudio` → `OBS` + `Studio`).
+fn split_identifier_words(input: &str) -> Vec<String> {
+    let chars: Vec<char> = input.chars().collect();
+    let mut words = Vec::new();
+    let mut current = String::new();
+    for (index, ch) in chars.iter().enumerate() {
+        if matches!(ch, '-' | '_' | '.' | ' ' | '\t') {
+            if !current.is_empty() {
+                words.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        if ch.is_uppercase() && !current.is_empty() {
+            let previous = chars[index - 1];
+            let next_lower = chars.get(index + 1).is_some_and(|next| next.is_lowercase());
+            if previous.is_lowercase()
+                || previous.is_ascii_digit()
+                || (previous.is_uppercase() && next_lower)
+            {
+                words.push(std::mem::take(&mut current));
+            }
+        }
+        current.push(*ch);
+    }
+    if !current.is_empty() {
+        words.push(current);
+    }
+    words
+}
+
+fn capitalize_word(word: &str, first: bool) -> String {
+    if !first
+        && matches!(
+            word.to_ascii_lowercase().as_str(),
+            "de" | "da" | "do" | "das" | "dos" | "e" | "em" | "no" | "na" | "com" | "para"
+        )
+    {
+        return word.to_ascii_lowercase();
+    }
+    if word.chars().count() <= 4 && word.chars().all(|c| !c.is_lowercase()) {
+        return word.to_string();
+    }
+    let mut chars = word.chars();
+    match chars.next() {
+        Some(first_char) => {
+            let rest: String = chars.collect();
+            format!("{}{}", first_char.to_uppercase(), rest)
+        }
+        None => String::new(),
+    }
+}
+
 /// Escolhe o rótulo exibido: apelido conhecido > nome oficial > nome do arquivo.
 pub fn choose_display_name(stem: &str, official: Option<&str>, friendly: Option<&str>) -> String {
     let stem = stem.trim();
@@ -504,6 +659,60 @@ mod native {
     /// Sem recurso de versão PE, o rótulo vem do `.desktop` ou do próprio nome.
     pub fn version_field(_path: &str, _field: &str) -> Option<String> {
         None
+    }
+}
+
+#[cfg(test)]
+mod humanize_tests {
+    use super::humanize_app_name;
+
+    #[test]
+    fn identificadores_tecnicos_viram_nome_legivel() {
+        assert_eq!(humanize_app_name("immersivecontrolpanel"), "Configurações");
+        assert_eq!(humanize_app_name("SystemSettings.exe"), "Configurações");
+        assert_eq!(humanize_app_name("steam.exe"), "Steam");
+        assert_eq!(humanize_app_name("msedge"), "Microsoft Edge");
+        assert_eq!(humanize_app_name("WhatsApp.Root"), "WhatsApp");
+        assert_eq!(humanize_app_name("OBSStudio"), "OBS Studio");
+    }
+
+    #[test]
+    fn referencia_de_recurso_do_windows_vira_nome_humano() {
+        assert_eq!(
+            humanize_app_name("@%SystemRoot%\\System32\\AudioSrv.Dll,-202"),
+            "Áudio do Windows"
+        );
+        assert_eq!(
+            humanize_app_name("@%SystemRoot%\\System32\\Desconhecido.Dll,-9"),
+            ""
+        );
+    }
+
+    #[test]
+    fn catalogo_cobre_nomes_tecnicos_do_mixer() {
+        assert_eq!(humanize_app_name("Msrdc"), "Área de Trabalho Remota");
+        assert_eq!(humanize_app_name("Signal Rgb"), "SignalRGB");
+        assert_eq!(humanize_app_name("sndvol.exe"), "Mixer de Volume");
+    }
+
+    #[test]
+    fn nome_do_fabricante_com_espacos_nao_e_reescrito() {
+        assert_eq!(
+            humanize_app_name("Windows Audio Device Graph Isolation"),
+            "Windows Audio Device Graph Isolation"
+        );
+        assert_eq!(humanize_app_name("Sons do sistema"), "Sons do sistema");
+    }
+
+    #[test]
+    fn nomes_compostos_sao_capitalizados_sem_perder_sigla() {
+        assert_eq!(humanize_app_name("super_app-v2"), "Super App V2");
+        assert_eq!(humanize_app_name("pulse-windows"), "Pulse");
+    }
+
+    #[test]
+    fn vazio_continua_vazio() {
+        assert_eq!(humanize_app_name("   "), "");
     }
 }
 
