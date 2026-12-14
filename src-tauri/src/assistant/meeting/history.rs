@@ -57,6 +57,7 @@ fn inspect_dir(dir: &Path, active_name: Option<&str>, active_phase: &str) -> Opt
         .filter_map(|e| e.ok())
         .filter(|e| e.path().is_file())
         .filter_map(|e| e.file_name().into_string().ok())
+        .filter(|f| !is_blank_ai_file(dir, f))
         .collect();
 
     let has = |f: &str| files.iter().any(|x| x == f);
@@ -121,6 +122,19 @@ fn inspect_dir(dir: &Path, active_name: Option<&str>, active_phase: &str) -> Opt
         files,
         participants: writer::load_participants(dir),
     })
+}
+
+/// Arquivo de IA sem texto conta como ausente: uma geração que falhou (versões antigas gravavam
+/// a resposta vazia do modelo) não pode marcar a reunião como "Com resumo e ata" e esconder o
+/// botão de gerar. Arquivos que não são da IA (áudio, transcrição) nunca são filtrados.
+fn is_blank_ai_file(dir: &Path, file: &str) -> bool {
+    if !summary::AI_FILES.contains(&file) {
+        return false;
+    }
+    match fs::read_to_string(dir.join(file)) {
+        Ok(text) => text.trim().is_empty(),
+        Err(_) => false,
+    }
 }
 
 fn parse_dir_timestamp(name: &str) -> Option<i64> {
@@ -194,5 +208,39 @@ pub fn open_path_in_os(path: &Path) -> Result<(), String> {
     {
         let _ = path;
         Err("Abertura de pasta indisponível nesta plataforma.".into())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn blank_ai_files_do_not_mark_meeting_as_summarized() {
+        let dir = std::env::temp_dir().join(format!(
+            "pulse-meeting-test-{}_00-00-00",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(
+            dir.join("transcript-final.jsonl"),
+            r#"{"start_ms":0,"end_ms":1000,"speaker":"Eu","channel":"mic","text":"Oi"}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("resumo.md"), "\n").unwrap();
+        fs::write(dir.join("ata.md"), "  \n").unwrap();
+        fs::write(dir.join("transcript-final.md"), "").unwrap();
+
+        let info = inspect_dir(&dir, None, "idle").unwrap();
+        assert_eq!(info.state, "transcribed");
+        assert!(!info.files.iter().any(|f| f == "resumo.md" || f == "ata.md"));
+        // Transcrição vazia não é arquivo de IA: continua listada.
+        assert!(info.files.iter().any(|f| f == "transcript-final.md"));
+
+        fs::write(dir.join("resumo.md"), "# Resumo\n").unwrap();
+        let info = inspect_dir(&dir, None, "idle").unwrap();
+        assert_eq!(info.state, "summarized");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
