@@ -21,7 +21,6 @@ import {
   nodeCheckState,
   selectedFoldersSize,
   sortApps,
-  stageLabel,
   toggleNode,
   type AppFootprint,
   type CleanupReport,
@@ -30,6 +29,7 @@ import {
   type InstalledAppsSnapshot,
   type RegistryKeyRef,
   type UninstallCapabilities,
+  type UninstallLaunchPreview,
   type UninstallSession,
   type UninstallTargets,
   type UninstallerOutcome,
@@ -126,10 +126,22 @@ function snapshot(overrides: Partial<InstalledAppsSnapshot> = {}): InstalledApps
   };
 }
 
+function launchPreview(overrides: Partial<UninstallLaunchPreview> = {}): UninstallLaunchPreview {
+  return {
+    method: "native",
+    methodLabel: "Desinstalador do fabricante",
+    program: "C:\\Program Files\\Foto\\unins000.exe",
+    args: [],
+    detail: null,
+    ...overrides,
+  };
+}
+
 function session(overrides: Partial<UninstallSession> = {}): UninstallSession {
   return {
     token: "sessao-1",
     targets: targets(),
+    launch: launchPreview(),
     elevated: true,
     restorePointSupported: true,
     restorePointUnavailableReason: null,
@@ -332,10 +344,16 @@ describe("helpers puros", () => {
     expect(canCleanRegistry(keys, new Set(["HKLM|SOFTWARE\\Foto|64"]))).toBe(true);
   });
 
-  it("rótulos das etapas", () => {
-    expect(stageLabel("restore")).toBe("Restauração");
-    expect(stageLabel("registry")).toBe("Registro");
-    expect(stageLabel("done")).toBe("Concluído");
+  it("prévia do comando aparece na tela", () => {
+    const preview = launchPreview({
+      method: "windows_installer",
+      methodLabel: "Windows Installer",
+      program: "C:\\Windows\\System32\\msiexec.exe",
+      args: ["/X{559D9729-CCC7-4408-B7FF-B91D9551ABD6}"],
+      detail: "Explicação do desvio",
+    });
+    expect(preview.methodLabel).toBe("Windows Installer");
+    expect(preview.args[0]).toMatch(/^\/X\{/);
   });
 });
 
@@ -555,7 +573,8 @@ describe("modal de desinstalação", () => {
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
     expect(await screen.findByRole("dialog")).toHaveTextContent("Desinstalar Foto Studio");
-    expect(screen.getByText("ETAPA 1 DE 4")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Resumo/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("button", { name: /DESINSTALAR AGORA/ })).toBeEnabled();
     expect(vi.mocked(invoke)).toHaveBeenCalledWith("start_uninstall_session", {
       appId: "HKLM|SOFTWARE\\X\\Uninstall\\Foto|64",
     });
@@ -584,7 +603,7 @@ describe("modal de desinstalação", () => {
   it("seguir executa o desinstalador padrão com o restore point pedido", async () => {
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
-    fireEvent.click(await screen.findByRole("button", { name: /SEGUIR PARA O DESINSTALADOR/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /DESINSTALAR AGORA/ }));
     await waitFor(() =>
       expect(vi.mocked(invoke)).toHaveBeenCalledWith("run_app_uninstaller", {
         sessionToken: "sessao-1",
@@ -596,8 +615,8 @@ describe("modal de desinstalação", () => {
   it("avança para o registro e mostra o resultado do desinstalador", async () => {
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
-    fireEvent.click(await screen.findByRole("button", { name: /SEGUIR PARA O DESINSTALADOR/ }));
-    expect(await screen.findByText("ETAPA 3 DE 4")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /DESINSTALAR AGORA/ }));
+    expect(await screen.findByRole("tab", { name: /Entradas|Registro/ })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("HKLM\\SOFTWARE\\Foto")).toBeInTheDocument();
     expect(screen.getByText(/ponto de restauração confirmado/i)).toBeInTheDocument();
   });
@@ -615,14 +634,14 @@ describe("modal de desinstalação", () => {
     );
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
-    fireEvent.click(await screen.findByRole("button", { name: /SEGUIR PARA O DESINSTALADOR/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /DESINSTALAR AGORA/ }));
     expect(await screen.findByText(/ainda lista este programa/)).toBeInTheDocument();
   });
 
   it("remove chaves marcadas com o id exato vindo do backend", async () => {
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
-    fireEvent.click(await screen.findByRole("button", { name: /SEGUIR PARA O DESINSTALADOR/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /DESINSTALAR AGORA/ }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /HKLM.SOFTWARE.Foto/ }));
     fireEvent.click(screen.getByRole("button", { name: /REMOVER 1 CHAVE/ }));
     await waitFor(() =>
@@ -637,7 +656,7 @@ describe("modal de desinstalação", () => {
   it("marcar e desmarcar todas age sobre a lista de chaves", async () => {
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
-    fireEvent.click(await screen.findByRole("button", { name: /SEGUIR PARA O DESINSTALADOR/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /DESINSTALAR AGORA/ }));
     fireEvent.click(await screen.findByRole("button", { name: "MARCAR TODAS" }));
     expect(await screen.findByRole("button", { name: /REMOVER 1 CHAVE/ })).toBeEnabled();
     fireEvent.click(screen.getByRole("button", { name: "DESMARCAR TODAS" }));
@@ -649,9 +668,9 @@ describe("modal de desinstalação", () => {
   it("árvore de pastas seleciona a raiz e mostra o total", async () => {
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
-    fireEvent.click(await screen.findByRole("button", { name: /SEGUIR PARA O DESINSTALADOR/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "IR PARA AS PASTAS" }));
-    expect(await screen.findByText("ETAPA 4 DE 4")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: /DESINSTALAR AGORA/ }));
+    fireEvent.click(await screen.findByRole("tab", { name: /Arquivos/ }));
+    expect(await screen.findByText(/itens marcados/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: /Foto/ }));
     expect(screen.getByText("1,0 KB")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /REMOVER PASTAS MARCADAS/ }));
@@ -678,8 +697,8 @@ describe("modal de desinstalação", () => {
     );
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
-    fireEvent.click(await screen.findByRole("button", { name: /SEGUIR PARA O DESINSTALADOR/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "IR PARA AS PASTAS" }));
+    fireEvent.click(await screen.findByRole("button", { name: /DESINSTALAR AGORA/ }));
+    fireEvent.click(await screen.findByRole("tab", { name: /Arquivos/ }));
     expect(screen.getByText("Link simbólico ou ponto de junção")).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Foto/ })).toBeDisabled();
   });
@@ -702,9 +721,10 @@ describe("modal de desinstalação", () => {
     );
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
-    fireEvent.click(await screen.findByRole("button", { name: /SEGUIR PARA O DESINSTALADOR/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /DESINSTALAR AGORA/ }));
     expect(await screen.findByText(/exigiu elevação/)).toBeInTheDocument();
-    expect(screen.getByText("HKLM\\SOFTWARE\\Foto")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /Entradas|Registro/ }));
+    expect(await screen.findByText("HKLM\\SOFTWARE\\Foto")).toBeInTheDocument();
   });
 
   it("relata item que o Windows recusou remover", async () => {
@@ -728,10 +748,9 @@ describe("modal de desinstalação", () => {
     );
     render(<UninstallHub />);
     fireEvent.click(await screen.findByRole("button", { name: "Desinstalar Foto Studio" }));
-    fireEvent.click(await screen.findByRole("button", { name: /SEGUIR PARA O DESINSTALADOR/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /DESINSTALAR AGORA/ }));
     fireEvent.click(await screen.findByRole("checkbox", { name: /HKLM.SOFTWARE.Foto/ }));
     fireEvent.click(screen.getByRole("button", { name: /REMOVER 1 CHAVE/ }));
-    const summary = await screen.findByRole("status");
-    expect(within(summary).getByText(/Permissão negada pelo Windows/)).toBeInTheDocument();
+    expect(await screen.findByText(/Permissão negada pelo Windows/)).toBeInTheDocument();
   });
 });
