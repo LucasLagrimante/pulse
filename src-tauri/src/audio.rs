@@ -334,24 +334,29 @@ mod windows_impl {
                 .map(str::to_string)
         });
         let (key, app_name, display_name) = if is_system {
+            let friendly_display = crate::process_identity::humanize_app_name(&display);
             (
                 "system".to_string(),
                 "system".to_string(),
-                if display.is_empty() {
+                if friendly_display.is_empty() {
                     "Sons do sistema".to_string()
                 } else {
-                    display
+                    friendly_display
                 },
             )
         } else if let Some(exe) = exe {
-            let fallback = exe.clone();
+            // O mixer mostrava o nome do binário (`steam.exe`). O rótulo passa
+            // pelo mesmo humanizador da dock; a chave continua sendo o nome do
+            // executável, que é o que agrupa as sessões.
+            let friendly = crate::process_identity::humanize_app_name(&exe);
+            let friendly_display = crate::process_identity::humanize_app_name(&display);
             (
                 exe.to_lowercase(),
-                exe,
-                if display.is_empty() {
-                    fallback
+                friendly.clone(),
+                if friendly_display.is_empty() {
+                    friendly
                 } else {
-                    display
+                    friendly_display
                 },
             )
         } else if pid != 0 {
