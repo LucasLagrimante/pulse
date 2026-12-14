@@ -80,6 +80,8 @@ static LAST_RECT: std::sync::Mutex<Option<(i32, i32, i32, i32)>> = std::sync::Mu
 /// Distância da borda direita e da base (px lógicos): longe da quina.
 const MARGIN_X: f64 = 32.0;
 const MARGIN_Y: f64 = 40.0;
+/// Folga acima da pílula da Dock para o overlay flutuante (ícones ampliados).
+const DOCK_PILL_GAP: f64 = 64.0;
 
 /// Tamanho lógico do estado curto (ouvindo/pensando): a pílula no Windows; o
 /// cartão compacto nas outras plataformas (sem recorte de janela).
@@ -627,7 +629,8 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
         {
             let overlaps_x = x < right && x + pw > left;
             if overlaps_x {
-                y = (top - ph - margin).max(area.top);
+                // Logo acima da pílula, com folga para os ícones ampliados.
+                y = (top - ph - (DOCK_PILL_GAP * scale).round() as i32).max(area.top);
             }
         }
         let rect = (x, y, pw, ph);

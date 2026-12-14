@@ -865,13 +865,6 @@ impl DockState {
         };
         // Referência estável para o overlay do assistente (fica acima da pílula,
         // não da janela inteira que reserva altura do painel de janelas).
-        // Topo da zona do painel: o overlay do assistente é ancorado aqui para não
-        // ficar por cima das linhas de janelas (ele é TOPMOST e engolia o clique).
-        let panel_extra = (PREVIEW_MAX_ROWS as f32 * PREVIEW_ROW_H + 2.0 * PREVIEW_PAD)
-            * self.scale
-            + PREVIEW_GAP * self.scale;
-        let zone_top = pill_top - (m.max_icon - m.base_icon) - panel_extra;
-        DOCK_ZONE_TOP.store(zone_top.round() as i32, Ordering::Relaxed);
         DOCK_PILL_TOP.store(pill_top.round() as i32, Ordering::Relaxed);
         DOCK_PILL_BOTTOM.store(pill_bottom.round() as i32, Ordering::Relaxed);
 
