@@ -232,19 +232,19 @@ where
     dirs
 }
 
-fn find_in_dirs<E>(name: &str, dirs: &[String], exists: &E) -> Option<String>
+fn find_in_dirs<E>(name: &str, dirs: &[String], is_file: &E) -> Option<String>
 where
     E: Fn(&Path) -> bool,
 {
     let has_extension = Path::new(name).extension().is_some();
     for dir in dirs {
         let candidate = format!("{dir}\\{name}");
-        if exists(Path::new(&candidate)) {
+        if is_file(Path::new(&candidate)) {
             return Some(candidate);
         }
         if !has_extension {
             let with_exe = format!("{candidate}.exe");
-            if exists(Path::new(&with_exe)) {
+            if is_file(Path::new(&with_exe)) {
                 return Some(with_exe);
             }
         }
@@ -340,7 +340,7 @@ fn normalize_msi_args(
 
 fn msi_plan<F, E>(
     env: &F,
-    exists: &E,
+    is_file: &E,
     product_code: Option<&str>,
     note: Option<String>,
 ) -> Option<UninstallLaunch>
@@ -351,7 +351,7 @@ where
     let code = product_code?;
     let root = system_root(env);
     let candidate = format!("{root}\\System32\\msiexec.exe");
-    let program = if exists(Path::new(&candidate)) {
+    let program = if is_file(Path::new(&candidate)) {
         candidate
     } else {
         "msiexec.exe".to_string()
@@ -364,15 +364,16 @@ where
     })
 }
 
-/// Núcleo puro (com `env`, `exists` e `list` injetáveis) — é o que os testes
-/// exercitam sem depender da máquina.
+/// Núcleo puro (com `env`, `is_file` e `list` injetáveis) — é o que os testes
+/// exercitam sem depender da máquina. `is_file` responde se o caminho é um
+/// **arquivo** existente: diretório não serve como programa.
 pub fn plan_with<F, E, L>(
     uninstall_string: Option<&str>,
     install_location: Option<&str>,
     is_msi: bool,
     product_code: Option<&str>,
     env: &F,
-    exists: &E,
+    is_file: &E,
     list: &L,
 ) -> Result<UninstallLaunch, LaunchError>
 where
@@ -385,7 +386,7 @@ where
 
     if raw.is_empty() {
         if is_msi {
-            if let Some(launch) = msi_plan(env, exists, product_code, None) {
+            if let Some(launch) = msi_plan(env, is_file, product_code, None) {
                 return Ok(launch);
             }
         }
@@ -407,7 +408,7 @@ where
 
     // Algumas chaves gravam só o código do produto.
     if is_guid(raw.trim()) {
-        return msi_plan(env, exists, Some(raw.trim()), None)
+        return msi_plan(env, is_file, Some(raw.trim()), None)
             .ok_or_else(|| LaunchError::Invalid("Código de produto MSI inválido.".to_string()));
     }
 
@@ -435,7 +436,7 @@ where
         }
         let root = system_root(env);
         let candidate = format!("{root}\\System32\\msiexec.exe");
-        let program = if exists(Path::new(&candidate)) {
+        let program = if is_file(Path::new(&candidate)) {
             candidate
         } else {
             "msiexec.exe".to_string()
@@ -451,7 +452,7 @@ where
     if base == "rundll32" || base == "rundll32.exe" {
         let root = system_root(env);
         let candidate = format!("{root}\\System32\\rundll32.exe");
-        let program = if exists(Path::new(&candidate)) {
+        let program = if is_file(Path::new(&candidate)) {
             candidate
         } else {
             "rundll32.exe".to_string()
@@ -487,7 +488,7 @@ where
         });
     }
 
-    if exists(Path::new(&program)) {
+    if is_file(Path::new(&program)) {
         return Ok(UninstallLaunch {
             program,
             args,
@@ -497,11 +498,13 @@ where
     }
 
     // Caminho sem aspas com espaços: `C:\Program Files\App\unins.exe /q`.
+    // Só arquivo serve: `C:\Program Files` existe como diretório e, aceito por
+    // `exists()`, virava o "programa" (Steam/Uplay, sem aspas no registro).
     let mut tokens = vec![program.clone()];
     tokens.extend(args.iter().cloned());
     for take in 2..=tokens.len().min(10) {
         let candidate = tokens[..take].join(" ");
-        if exists(Path::new(&candidate)) {
+        if is_file(Path::new(&candidate)) {
             return Ok(UninstallLaunch {
                 program: candidate,
                 args: tokens[take..].to_vec(),
@@ -518,7 +521,7 @@ where
     // Nome sem diretório: `unins000.exe`, `Update.exe --uninstall`.
     if !program.contains('\\') && !program.contains('/') {
         let dirs = search_dirs(env, install_location);
-        if let Some(found) = find_in_dirs(&program, &dirs, exists) {
+        if let Some(found) = find_in_dirs(&program, &dirs, is_file) {
             return Ok(UninstallLaunch {
                 program: found,
                 args,
@@ -531,7 +534,7 @@ where
     if is_msi {
         if let Some(launch) = msi_plan(
             env,
-            exists,
+            is_file,
             product_code,
             Some(
                 "O comando registrado estava quebrado; o Pulse desinstalou pelo Windows Installer."
@@ -574,7 +577,7 @@ pub fn plan(
         is_msi,
         product_code,
         &|name| std::env::var(name).ok(),
-        &|path| path.exists(),
+        &|path| path.is_file(),
         &default_list,
     )
 }
@@ -740,6 +743,29 @@ mod tests {
         )
         .expect("fallback da pasta");
         assert_eq!(launch.program, r"C:\Program Files\Foto\Uninstall.exe");
+    }
+
+    #[test]
+    fn caminho_sem_aspas_com_espacos_nao_para_no_diretorio() {
+        // Regressão do QA: `…\Program Files (x86)\Steam\uninstall.exe` sem aspas.
+        // `…\Program Files` é diretório irmão real e era devolvido como programa
+        // (tokens[..2] existe). Usa o filesystem real via `plan`.
+        let base = Path::new("target").join("fu-qa-91-caminho-com-espacos");
+        let irmao = base.join("Program Files");
+        let dir = base.join("Program Files (x86)").join("Steam");
+        std::fs::create_dir_all(&irmao).expect("criar pasta irmã");
+        std::fs::create_dir_all(&dir).expect("criar pasta");
+        let exe = dir.join("uninstall.exe");
+        std::fs::write(&exe, b"").expect("criar executavel");
+
+        let command = format!("{} /S", exe.display());
+        let launch = plan(Some(&command), None, false, None).expect("resolver o caminho sem aspas");
+
+        assert_eq!(Path::new(&launch.program), exe.as_path());
+        assert_eq!(launch.args, vec!["/S".to_string()]);
+        assert_eq!(launch.method, LaunchMethod::Native);
+
+        std::fs::remove_dir_all(&base).ok();
     }
 
     #[test]
