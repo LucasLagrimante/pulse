@@ -96,6 +96,41 @@ export type DictationEntry = {
   audioMs: number;
   sttMs: number;
   pasted: boolean;
+  /** Modelo de voz que transcreveu o ditado (ausente em ditados antigos). */
+  sttModel?: string | null;
+  /** Já lido pelo aprendizado de palavras. */
+  vocabReviewed?: boolean;
+};
+
+export const VOCABULARY_PROGRESS_EVENT = "pulse://vocabulary-progress";
+export const VOCABULARY_FINISHED_EVENT = "pulse://vocabulary-finished";
+
+export type LearnedWord = { word: string; count: number; heardAs: string[]; lastSeen: number };
+export type VocabularySuspect = {
+  heardAs: string;
+  count: number;
+  context: string;
+  lastSeen: number;
+  dismissed: boolean;
+};
+export type ModelVocabulary = { words: LearnedWord[]; suspects: VocabularySuspect[] };
+export type LearnedVocabulary = { models: Record<string, ModelVocabulary>; referenceModel: string | null };
+export type LearnProgress = { phase: "transcribing" | "comparing"; done: number; total: number };
+export type LearnReport = {
+  analyzed: number;
+  learned: Record<string, string[]>;
+  reinforced: Record<string, string[]>;
+  suspects: Record<string, string[]>;
+  withoutReference: string[];
+  cancelled: boolean;
+};
+export type LearnOutcome = { report: LearnReport | null; error: string | null };
+export type LearnStatus = {
+  running: boolean;
+  progress: LearnProgress | null;
+  last: LearnOutcome | null;
+  /** Ditados ainda não lidos pelo aprendizado. */
+  pending: number;
 };
 
 export type MeetingStopAction = "transcribe" | "summarize" | "nothing";
@@ -674,6 +709,22 @@ export const assistantApi = {
   dictationDeleteEntry: (id: number) => invoke<void>("dictation_delete_entry", { id }),
   dictationClearHistory: () => invoke<void>("dictation_clear_history"),
   dictationReprocessEntry: (id: number) => invoke<DictationEntry>("dictation_reprocess_entry", { id }),
+  // Palavras aprendidas do ditado
+  vocabularyLearn: () => invoke<LearnReport>("vocabulary_learn"),
+  vocabularyStatus: () => invoke<LearnStatus>("vocabulary_status"),
+  vocabularyCancel: () => invoke<void>("vocabulary_cancel"),
+  vocabularyGet: () => invoke<LearnedVocabulary>("vocabulary_get"),
+  vocabularyRemoveWord: (modelId: string, word: string) =>
+    invoke<LearnedVocabulary>("vocabulary_remove_word", { modelId, word }),
+  vocabularyRenameWord: (modelId: string, word: string, newWord: string) =>
+    invoke<LearnedVocabulary>("vocabulary_rename_word", { modelId, word, newWord }),
+  vocabularyResolveSuspect: (modelId: string, heardAs: string, word: string) =>
+    invoke<LearnedVocabulary>("vocabulary_resolve_suspect", { modelId, heardAs, word }),
+  vocabularyDismissSuspect: (modelId: string, heardAs: string) =>
+    invoke<LearnedVocabulary>("vocabulary_dismiss_suspect", { modelId, heardAs }),
+  vocabularyClear: (modelId: string) => invoke<LearnedVocabulary>("vocabulary_clear", { modelId }),
+  vocabularySetReference: (modelId: string | null) =>
+    invoke<LearnedVocabulary>("vocabulary_set_reference", { modelId }),
   // Reuniões
   meetingStatus: () => invoke<MeetingStatus>("meeting_get_status"),
   meetingStart: () => invoke<MeetingStatus>("meeting_start"),

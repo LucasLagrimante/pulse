@@ -306,6 +306,42 @@ pub fn embed(texts: Vec<String>) -> Result<Vec<Vec<f32>>, String> {
     }
 }
 
+/// Transcreve um arquivo PCM `f32` (16 kHz) já gravado, com o modelo da pasta
+/// `asr_dir` carregado à parte (`None` = modelo configurado). Bloqueante, até
+/// 180 s: a primeira chamada pode carregar o modelo de referência.
+pub fn transcribe_pcm_file(
+    path: &std::path::Path,
+    asr_dir: Option<String>,
+) -> Result<String, String> {
+    let id = next_id();
+    let (tx, rx) = mpsc::channel();
+    pending_transcriptions()
+        .lock()
+        .map_err(|_| "fila de transcrição indisponível")?
+        .insert(id, tx);
+    if let Err(e) = send(&Command::TranscribePcm {
+        id,
+        sample_rate: 16_000,
+        path: path.to_string_lossy().into_owned(),
+        asr_dir,
+    }) {
+        let _ = pending_transcriptions().lock().map(|mut p| p.remove(&id));
+        return Err(e);
+    }
+    match rx.recv_timeout(Duration::from_secs(180)) {
+        Ok(r) => r.map(|(text, _)| text),
+        Err(_) => {
+            let _ = pending_transcriptions().lock().map(|mut p| p.remove(&id));
+            Err("A retranscrição demorou demais.".into())
+        }
+    }
+}
+
+/// Libera o modelo de referência do processo de voz, se ele estiver vivo.
+pub fn release_reference_asr() {
+    send_if_running(&Command::ReleaseReferenceAsr);
+}
+
 /// Transcreve um buffer PCM `f32` via processo de voz (bloqueante, até 90 s).
 pub fn transcribe_pcm(sample_rate: u32, samples: &[f32]) -> Result<(String, u64), String> {
     if samples.is_empty() {
@@ -339,6 +375,7 @@ pub fn transcribe_pcm(sample_rate: u32, samples: &[f32]) -> Result<(String, u64)
         id,
         sample_rate,
         path: path.to_string_lossy().into_owned(),
+        asr_dir: None,
     }) {
         let _ = pending_transcriptions().lock().map(|mut p| p.remove(&id));
         return Err(e);

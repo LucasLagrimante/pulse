@@ -65,6 +65,11 @@ pub enum Command {
         /// grava continuamente até receber `ListenFlush` ou `ListenCancel`.
         #[serde(default)]
         manual_stop: bool,
+        /// Ditado manual: grava o áudio transcrito em `ListenFlush` neste
+        /// arquivo (PCM f32 little-endian, 16 kHz), para o aprendizado de
+        /// palavras retranscrevê-lo depois com um modelo mais preciso.
+        #[serde(default)]
+        save_audio: Option<String>,
     },
     /// Cancela a escuta em andamento sem transcrever.
     ListenCancel,
@@ -75,7 +80,14 @@ pub enum Command {
         id: u64,
         sample_rate: u32,
         path: String,
+        /// Transcreve com outro modelo (pasta do modelo de referência do
+        /// aprendizado de palavras), carregado à parte, sem trocar o modelo
+        /// do ditado. `None` usa o modelo configurado.
+        #[serde(default)]
+        asr_dir: Option<String>,
     },
+    /// Libera da memória o modelo de referência carregado por `TranscribePcm`.
+    ReleaseReferenceAsr,
     /// Escuta contínua da palavra de ativação (cada fala vira `Heard`).
     SetWakeListening { enabled: bool },
     /// Arquivo com as impressões acústicas do treino (`None` = sem treino).
@@ -207,8 +219,28 @@ mod tests {
                 continue_seconds: 0.0,
                 collect_voice: false,
                 manual_stop: false,
+                save_audio: None,
             }
         );
+    }
+
+    #[test]
+    fn transcribe_pcm_accepts_old_payload_without_reference() {
+        let cmd: Command = serde_json::from_str(
+            r#"{"cmd":"transcribePcm","id":3,"sample_rate":16000,"path":"/tmp/a.pcm"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            cmd,
+            Command::TranscribePcm {
+                id: 3,
+                sample_rate: 16000,
+                path: "/tmp/a.pcm".into(),
+                asr_dir: None,
+            }
+        );
+        let release = to_line(&Command::ReleaseReferenceAsr);
+        assert!(release.contains("\"cmd\":\"releaseReferenceAsr\""));
     }
 
     #[test]

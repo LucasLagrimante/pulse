@@ -18,6 +18,9 @@ pub const DICTATION_CHANGED_EVENT: &str = "pulse://dictation-changed";
 pub const DICTATION_STATE_EVENT: &str = "pulse://dictation-state";
 
 const MAX_HISTORY_ENTRIES: usize = 200;
+/// Áudios guardados para o aprendizado de palavras: só os dos ditados mais
+/// recentes ainda não lidos. Um ditado lido perde o áudio na hora.
+const MAX_AUDIO_FILES: usize = 40;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +35,22 @@ pub struct DictationEntry {
     pub audio_ms: u64,
     pub stt_ms: u64,
     pub pasted: bool,
+    /// Modelo de voz que transcreveu o ditado (`None` em ditados antigos).
+    pub stt_model: Option<String>,
+    /// Já lido pelo aprendizado de palavras.
+    pub vocab_reviewed: bool,
+}
+
+/// Ditado ainda não lido pelo aprendizado de palavras.
+#[derive(Debug, Clone)]
+pub struct VocabularySample {
+    pub id: i64,
+    pub stt_model: Option<String>,
+    pub raw_text: String,
+    /// Texto final quando passou pelo pós-processamento.
+    pub post_processed: Option<String>,
+    /// Áudio do ditado (PCM f32 16 kHz), quando guardado.
+    pub audio_path: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -59,6 +78,10 @@ struct Runtime {
     active: bool,
     state: DictationState,
     app: Option<AppHandle>,
+    /// Arquivo pedido ao processo de voz para guardar o áudio deste ditado.
+    audio_file: Option<String>,
+    /// Modelo de voz em uso quando o ditado começou.
+    stt_model: Option<String>,
 }
 
 static RT: OnceLock<Mutex<Runtime>> = OnceLock::new();
@@ -70,6 +93,8 @@ fn rt() -> &'static Mutex<Runtime> {
             active: false,
             state: DictationState::idle(),
             app: None,
+            audio_file: None,
+            stt_model: None,
         })
     })
 }
@@ -132,9 +157,8 @@ pub fn toggle(app: &AppHandle) -> Result<DictationState, String> {
 pub fn start(app: &AppHandle) -> Result<(), String> {
     init(app);
     let cfg = config::load();
-    let has_stt =
-        super::models::installed_of(super::models::ModelKind::Stt, Some(&cfg.stt_model)).is_some();
-    if !has_stt {
+    let stt = super::models::installed_of(super::models::ModelKind::Stt, Some(&cfg.stt_model));
+    if stt.is_none() {
         return Err(
             "Nenhum modelo de reconhecimento de voz instalado. Baixe um modelo na aba Assistente."
                 .into(),
@@ -145,8 +169,12 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     }
     // Cancela qualquer escuta anterior do assistente antes de assumir o microfone.
     super::session::cancel_for_external();
+    let audio_file = format!("dictation-{}.pcm", chrono::Utc::now().timestamp_millis());
+    let audio_path = audio_dir().join(&audio_file);
     if let Ok(mut guard) = rt().lock() {
         guard.active = true;
+        guard.audio_file = Some(audio_file);
+        guard.stt_model = stt.map(|m| m.id.to_owned());
     }
     let next = DictationState {
         phase: "listening".into(),
@@ -166,6 +194,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         continue_seconds: 0.0,
         collect_voice: false,
         manual_stop: true,
+        save_audio: Some(audio_path.to_string_lossy().into_owned()),
     }) {
         if let Ok(mut guard) = rt().lock() {
             guard.active = false;
@@ -209,6 +238,7 @@ fn cancel_inner(hide_overlay: bool) {
     if let Ok(mut guard) = rt().lock() {
         guard.active = false;
     }
+    discard_audio();
     host::send_if_running(&Command::ListenCancel);
     set_state(DictationState::idle());
     if hide_overlay {
@@ -274,6 +304,7 @@ pub fn on_host_event(event: &host::protocol::Event) -> bool {
             if let Ok(mut guard) = rt().lock() {
                 guard.active = false;
             }
+            discard_audio();
             set_state(DictationState::idle());
             if let Some(app) = rt().lock().ok().and_then(|g| g.app.clone()) {
                 overlay::hide(&app);
@@ -284,6 +315,7 @@ pub fn on_host_event(event: &host::protocol::Event) -> bool {
             if let Ok(mut guard) = rt().lock() {
                 guard.active = false;
             }
+            discard_audio();
             set_state(DictationState {
                 phase: "error".into(),
                 last_error: Some(message.clone()),
@@ -293,6 +325,17 @@ pub fn on_host_event(event: &host::protocol::Event) -> bool {
             true
         }
         _ => false,
+    }
+}
+
+/// Apaga o áudio de um ditado que não vai para o histórico.
+fn discard_audio() {
+    let file = rt().lock().ok().and_then(|mut g| {
+        g.stt_model = None;
+        g.audio_file.take()
+    });
+    if let Some(f) = file {
+        let _ = std::fs::remove_file(audio_dir().join(f));
     }
 }
 
@@ -310,12 +353,20 @@ fn schedule_overlay_hide(delay: Duration) {
 
 fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
     let cfg = config::load();
-    let cleaned = clean_local_text(
-        &raw_text,
-        cfg.dictation.remove_filler_words,
-        &cfg.dictation.custom_words,
-    );
+    let (audio_file, stt_model) = rt()
+        .lock()
+        .map(|mut g| (g.audio_file.take(), g.stt_model.take()))
+        .unwrap_or_default();
+    // Palavras manuais + aprendidas do modelo que transcreveu (só no ditado).
+    let words =
+        super::vocabulary::custom_words_for(stt_model.as_deref(), &cfg.dictation.custom_words);
+    let cleaned = clean_local_text(&raw_text, cfg.dictation.remove_filler_words, &words);
+    // O áudio só fica se o ditado entrar no histórico.
+    let audio_file = audio_file.filter(|f| audio_dir().join(f).is_file());
     if cleaned.is_empty() {
+        if let Some(f) = &audio_file {
+            let _ = std::fs::remove_file(audio_dir().join(f));
+        }
         if let Ok(mut guard) = rt().lock() {
             guard.active = false;
         }
@@ -338,7 +389,7 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
         st.partial = cleaned.clone();
         set_state(st);
 
-        match post_process_with_openrouter(&cfg, &cleaned) {
+        match post_process_with_openrouter(&cfg, &cleaned, &words) {
             Ok((polished, pname, model)) => {
                 if !polished.trim().is_empty() {
                     final_text = polished;
@@ -367,7 +418,7 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
         Err(e) => (false, Some(e)),
     };
 
-    let _ = insert_history(&DictationEntry {
+    let entry = DictationEntry {
         id: 0,
         created_at_ms: chrono::Utc::now().timestamp_millis(),
         raw_text: cleaned,
@@ -378,7 +429,14 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
         audio_ms,
         stt_ms,
         pasted,
-    });
+        stt_model,
+        vocab_reviewed: false,
+    };
+    if insert_history_with_audio(&entry, audio_file.as_deref()).is_err() {
+        if let Some(f) = &audio_file {
+            let _ = std::fs::remove_file(audio_dir().join(f));
+        }
+    }
     emit_changed();
 
     if let Ok(mut guard) = rt().lock() {
@@ -409,6 +467,7 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
 pub fn post_process_with_openrouter(
     cfg: &config::AssistantConfig,
     text: &str,
+    custom_words: &[String],
 ) -> Result<(String, String, String), String> {
     let key = crate::subscription_usage::openrouter_key()
         .ok_or("Chave do OpenRouter não configurada.")?;
@@ -423,9 +482,9 @@ pub fn post_process_with_openrouter(
         .unwrap_or_default();
 
     let mut system = prompt_obj.prompt.clone();
-    if !cfg.dictation.custom_words.is_empty() {
+    if !custom_words.is_empty() {
         system.push_str("\n\nVocabulário de referência (use a grafia exata quando aplicável): ");
-        system.push_str(&cfg.dictation.custom_words.join(", "));
+        system.push_str(&custom_words.join(", "));
     }
 
     let messages = vec![
@@ -1197,7 +1256,32 @@ fn open_db_at(path: Option<&std::path::Path>) -> Result<Connection, String> {
          CREATE INDEX IF NOT EXISTS idx_dictation_created ON dictation_history(created_at_ms DESC);",
     )
     .map_err(|e| format!("Falha ao preparar banco de ditado: {e}"))?;
+    // Colunas do aprendizado de palavras (nulas nos ditados antigos).
+    for (column, kind) in [
+        ("stt_model", "TEXT"),
+        ("audio_file", "TEXT"),
+        ("vocab_reviewed", "INTEGER"),
+    ] {
+        if !has_column(&conn, column) {
+            conn.execute_batch(&format!(
+                "ALTER TABLE dictation_history ADD COLUMN {column} {kind}"
+            ))
+            .map_err(|e| format!("Falha ao atualizar banco de ditado: {e}"))?;
+        }
+    }
     Ok(conn)
+}
+
+fn has_column(conn: &Connection, column: &str) -> bool {
+    conn.prepare("SELECT name FROM pragma_table_info('dictation_history')")
+        .and_then(|mut stmt| {
+            let names = stmt
+                .query_map([], |r| r.get::<_, String>(0))?
+                .flatten()
+                .collect::<Vec<_>>();
+            Ok(names.iter().any(|n| n == column))
+        })
+        .unwrap_or(false)
 }
 
 fn with_db<T>(f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, String> {
@@ -1209,11 +1293,55 @@ fn with_db<T>(f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, Str
     f(guard.as_ref().expect("conexão aberta"))
 }
 
-fn insert_history_in(conn: &Connection, e: &DictationEntry) -> Result<i64, String> {
+/// Pasta dos áudios guardados para o aprendizado de palavras.
+pub fn audio_dir() -> PathBuf {
+    crate::storage::paths::pulse_local_dir()
+        .join("assistant")
+        .join("dictation-audio")
+}
+
+fn remove_audio_files(files: &[String]) {
+    let dir = audio_dir();
+    for f in files {
+        // Só nomes simples gerados pelo Pulse; nunca um caminho.
+        if !f.contains(['/', '\\']) && !f.is_empty() {
+            let _ = std::fs::remove_file(dir.join(f));
+        }
+    }
+}
+
+const ENTRY_COLUMNS: &str = "id, created_at_ms, raw_text, final_text, post_processed,
+    prompt_name, model, audio_ms, stt_ms, pasted, stt_model, vocab_reviewed";
+
+fn entry_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DictationEntry> {
+    Ok(DictationEntry {
+        id: r.get(0)?,
+        created_at_ms: r.get(1)?,
+        raw_text: r.get(2)?,
+        final_text: r.get(3)?,
+        post_processed: r.get::<_, i64>(4)? != 0,
+        prompt_name: r.get(5)?,
+        model: r.get(6)?,
+        audio_ms: r.get::<_, i64>(7)?.max(0) as u64,
+        stt_ms: r.get::<_, i64>(8)?.max(0) as u64,
+        pasted: r.get::<_, i64>(9)? != 0,
+        stt_model: r.get(10)?,
+        vocab_reviewed: r.get::<_, Option<i64>>(11)?.is_some_and(|v| v != 0),
+    })
+}
+
+/// Grava a entrada e devolve o id junto com os áudios que deixaram de ser
+/// guardados (entradas podadas e além do limite de áudios).
+fn insert_history_in(
+    conn: &Connection,
+    e: &DictationEntry,
+    audio_file: Option<&str>,
+) -> Result<(i64, Vec<String>), String> {
     conn.execute(
         "INSERT INTO dictation_history
-            (created_at_ms, raw_text, final_text, post_processed, prompt_name, model, audio_ms, stt_ms, pasted)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            (created_at_ms, raw_text, final_text, post_processed, prompt_name, model, audio_ms, stt_ms, pasted,
+             stt_model, audio_file)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             e.created_at_ms,
             e.raw_text,
@@ -1224,48 +1352,60 @@ fn insert_history_in(conn: &Connection, e: &DictationEntry) -> Result<i64, Strin
             e.audio_ms as i64,
             e.stt_ms as i64,
             if e.pasted { 1 } else { 0 },
+            e.stt_model,
+            audio_file,
         ],
     )
     .map_err(|err| err.to_string())?;
     let id = conn.last_insert_rowid();
+    // Áudios além dos mais recentes e das entradas que vão ser podadas.
+    let mut dropped: Vec<String> = Vec::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT audio_file FROM dictation_history
+         WHERE audio_file IS NOT NULL AND id NOT IN (
+            SELECT id FROM dictation_history WHERE audio_file IS NOT NULL
+            ORDER BY created_at_ms DESC LIMIT ?1
+         )",
+    ) {
+        if let Ok(rows) = stmt.query_map(params![MAX_AUDIO_FILES as i64], |r| r.get::<_, String>(0))
+        {
+            dropped.extend(rows.flatten());
+        }
+    }
+    let _ = conn.execute(
+        "UPDATE dictation_history SET audio_file = NULL
+         WHERE audio_file IS NOT NULL AND id NOT IN (
+            SELECT id FROM dictation_history WHERE audio_file IS NOT NULL
+            ORDER BY created_at_ms DESC LIMIT ?1
+         )",
+        params![MAX_AUDIO_FILES as i64],
+    );
     let _ = conn.execute(
         "DELETE FROM dictation_history WHERE id NOT IN (
             SELECT id FROM dictation_history ORDER BY created_at_ms DESC LIMIT ?1
         )",
         params![MAX_HISTORY_ENTRIES as i64],
     );
-    Ok(id)
+    Ok((id, dropped))
 }
 
-pub fn insert_history(e: &DictationEntry) -> Result<i64, String> {
-    with_db(|conn| insert_history_in(conn, e))
+fn insert_history_with_audio(e: &DictationEntry, audio_file: Option<&str>) -> Result<i64, String> {
+    let (id, dropped) = with_db(|conn| insert_history_in(conn, e, audio_file))?;
+    remove_audio_files(&dropped);
+    Ok(id)
 }
 
 fn list_history_in(conn: &Connection, limit: usize) -> Result<Vec<DictationEntry>, String> {
     let mut stmt = conn
-        .prepare(
-            "SELECT id, created_at_ms, raw_text, final_text, post_processed,
-                    prompt_name, model, audio_ms, stt_ms, pasted
-             FROM dictation_history
-             ORDER BY created_at_ms DESC
-             LIMIT ?1",
-        )
+        .prepare(&format!(
+            "SELECT {ENTRY_COLUMNS} FROM dictation_history ORDER BY created_at_ms DESC LIMIT ?1"
+        ))
         .map_err(|e| e.to_string())?;
     let rows = stmt
-        .query_map(params![limit.clamp(1, MAX_HISTORY_ENTRIES) as i64], |r| {
-            Ok(DictationEntry {
-                id: r.get(0)?,
-                created_at_ms: r.get(1)?,
-                raw_text: r.get(2)?,
-                final_text: r.get(3)?,
-                post_processed: r.get::<_, i64>(4)? != 0,
-                prompt_name: r.get(5)?,
-                model: r.get(6)?,
-                audio_ms: r.get::<_, i64>(7)?.max(0) as u64,
-                stt_ms: r.get::<_, i64>(8)?.max(0) as u64,
-                pasted: r.get::<_, i64>(9)? != 0,
-            })
-        })
+        .query_map(
+            params![limit.clamp(1, MAX_HISTORY_ENTRIES) as i64],
+            entry_from_row,
+        )
         .map_err(|e| e.to_string())?;
     let out: Vec<DictationEntry> = rows.flatten().collect();
     Ok(out)
@@ -1275,12 +1415,28 @@ pub fn list_history(limit: usize) -> Result<Vec<DictationEntry>, String> {
     with_db(|conn| list_history_in(conn, limit))
 }
 
+fn audio_files_where(conn: &Connection, filter: &str, id: Option<i64>) -> Vec<String> {
+    let sql =
+        format!("SELECT audio_file FROM dictation_history WHERE audio_file IS NOT NULL {filter}");
+    let Ok(mut stmt) = conn.prepare(&sql) else {
+        return Vec::new();
+    };
+    let values: Vec<i64> = id.into_iter().collect();
+    stmt.query_map(rusqlite::params_from_iter(values), |r| {
+        r.get::<_, String>(0)
+    })
+    .map(|r| r.flatten().collect())
+    .unwrap_or_default()
+}
+
 pub fn delete_entry(id: i64) -> Result<(), String> {
-    with_db(|conn| {
+    let files = with_db(|conn| {
+        let files = audio_files_where(conn, "AND id = ?1", Some(id));
         conn.execute("DELETE FROM dictation_history WHERE id = ?1", params![id])
             .map_err(|e| e.to_string())?;
-        Ok(())
+        Ok(files)
     })?;
+    remove_audio_files(&files);
     emit_changed();
     Ok(())
 }
@@ -1291,6 +1447,83 @@ pub fn clear_history() -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         Ok(())
     })?;
+    // Apaga também áudios órfãos (ditado interrompido no meio).
+    if let Ok(dir) = std::fs::read_dir(audio_dir()) {
+        for entry in dir.flatten() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    emit_changed();
+    Ok(())
+}
+
+fn pending_vocabulary_in(conn: &Connection, limit: usize) -> Result<Vec<VocabularySample>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, stt_model, raw_text, final_text, post_processed, audio_file
+             FROM dictation_history
+             WHERE vocab_reviewed IS NULL AND trim(raw_text) <> ''
+             ORDER BY created_at_ms DESC
+             LIMIT ?1",
+        )
+        .map_err(|e| e.to_string())?;
+    let dir = audio_dir();
+    let rows = stmt
+        .query_map(params![limit as i64], |r| {
+            let post_processed = r.get::<_, i64>(4)? != 0;
+            let final_text: String = r.get(3)?;
+            let audio_file: Option<String> = r.get(5)?;
+            Ok(VocabularySample {
+                id: r.get(0)?,
+                stt_model: r.get(1)?,
+                raw_text: r.get(2)?,
+                post_processed: post_processed.then_some(final_text),
+                audio_path: audio_file
+                    .filter(|f| !f.contains(['/', '\\']))
+                    .map(|f| dir.join(f)),
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(rows.flatten().collect())
+}
+
+/// Ditados ainda não lidos pelo aprendizado, dos mais novos para os mais antigos.
+pub fn entries_pending_vocabulary(limit: usize) -> Result<Vec<VocabularySample>, String> {
+    with_db(|conn| pending_vocabulary_in(conn, limit))
+}
+
+pub fn count_pending_vocabulary() -> Result<u32, String> {
+    with_db(|conn| {
+        conn.query_row(
+            "SELECT COUNT(*) FROM dictation_history WHERE vocab_reviewed IS NULL AND trim(raw_text) <> ''",
+            [],
+            |r| r.get::<_, i64>(0),
+        )
+        .map(|n| n.max(0) as u32)
+        .map_err(|e| e.to_string())
+    })
+}
+
+fn mark_reviewed_in(conn: &Connection, ids: &[i64]) -> Result<Vec<String>, String> {
+    let mut files = Vec::new();
+    for id in ids {
+        files.extend(audio_files_where(conn, "AND id = ?1", Some(*id)));
+        conn.execute(
+            "UPDATE dictation_history SET vocab_reviewed = 1, audio_file = NULL WHERE id = ?1",
+            params![id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(files)
+}
+
+/// Marca os ditados como lidos e apaga o áudio deles: não serve mais.
+pub fn mark_vocabulary_reviewed(ids: &[i64]) -> Result<(), String> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let files = with_db(|conn| mark_reviewed_in(conn, ids))?;
+    remove_audio_files(&files);
     emit_changed();
     Ok(())
 }
@@ -1299,30 +1532,20 @@ pub fn clear_history() -> Result<(), String> {
 pub fn reprocess_entry(id: i64) -> Result<DictationEntry, String> {
     let entry = with_db(|conn| {
         conn.query_row(
-            "SELECT id, created_at_ms, raw_text, final_text, post_processed,
-                    prompt_name, model, audio_ms, stt_ms, pasted
-             FROM dictation_history WHERE id = ?1",
+            &format!("SELECT {ENTRY_COLUMNS} FROM dictation_history WHERE id = ?1"),
             params![id],
-            |r| {
-                Ok(DictationEntry {
-                    id: r.get(0)?,
-                    created_at_ms: r.get(1)?,
-                    raw_text: r.get(2)?,
-                    final_text: r.get(3)?,
-                    post_processed: r.get::<_, i64>(4)? != 0,
-                    prompt_name: r.get(5)?,
-                    model: r.get(6)?,
-                    audio_ms: r.get::<_, i64>(7)?.max(0) as u64,
-                    stt_ms: r.get::<_, i64>(8)?.max(0) as u64,
-                    pasted: r.get::<_, i64>(9)? != 0,
-                })
-            },
+            entry_from_row,
         )
         .map_err(|_| "Entrada de ditado não encontrada.".to_owned())
     })?;
 
     let cfg = config::load();
-    let (polished, prompt_name, model) = post_process_with_openrouter(&cfg, &entry.raw_text)?;
+    let words = super::vocabulary::custom_words_for(
+        entry.stt_model.as_deref(),
+        &cfg.dictation.custom_words,
+    );
+    let (polished, prompt_name, model) =
+        post_process_with_openrouter(&cfg, &entry.raw_text, &words)?;
     with_db(|conn| {
         conn.execute(
             "UPDATE dictation_history
@@ -1382,7 +1605,7 @@ mod tests {
     #[test]
     fn history_roundtrip_and_limit() {
         let conn = open_db_at(None).unwrap();
-        let id = insert_history_in(
+        let (id, _) = insert_history_in(
             &conn,
             &DictationEntry {
                 id: 0,
@@ -1395,7 +1618,10 @@ mod tests {
                 audio_ms: 1500,
                 stt_ms: 210,
                 pasted: true,
+                stt_model: Some("parakeet-ultra-int8".into()),
+                vocab_reviewed: false,
             },
+            Some("dictation-1.pcm"),
         )
         .unwrap();
         assert!(id > 0);
@@ -1403,5 +1629,87 @@ mod tests {
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].final_text, "Teste bruto.");
         assert!(items[0].post_processed);
+        assert_eq!(items[0].stt_model.as_deref(), Some("parakeet-ultra-int8"));
+        assert!(!items[0].vocab_reviewed);
+    }
+
+    fn entry(ms: i64, raw: &str) -> DictationEntry {
+        DictationEntry {
+            id: 0,
+            created_at_ms: ms,
+            raw_text: raw.into(),
+            final_text: raw.into(),
+            post_processed: false,
+            prompt_name: None,
+            model: None,
+            audio_ms: 1000,
+            stt_ms: 100,
+            pasted: false,
+            stt_model: Some("parakeet-ultra-int8".into()),
+            vocab_reviewed: false,
+        }
+    }
+
+    #[test]
+    fn aprendizado_le_pendentes_e_marca_lidos_soltando_o_audio() {
+        let conn = open_db_at(None).unwrap();
+        let (a, _) =
+            insert_history_in(&conn, &entry(1, "abre o jay que grid"), Some("a.pcm")).unwrap();
+        let (b, _) = insert_history_in(&conn, &entry(2, "   "), None).unwrap();
+        let (c, _) = insert_history_in(&conn, &entry(3, "o sisplan caiu"), None).unwrap();
+        let pending = pending_vocabulary_in(&conn, 10).unwrap();
+        // Vazio fica de fora; mais novo primeiro.
+        assert_eq!(pending.iter().map(|p| p.id).collect::<Vec<_>>(), vec![c, a]);
+        assert!(pending[1].audio_path.as_ref().unwrap().ends_with("a.pcm"));
+        assert!(pending[0].audio_path.is_none());
+        assert!(pending[0].post_processed.is_none());
+
+        let files = mark_reviewed_in(&conn, &[a]).unwrap();
+        assert_eq!(files, vec!["a.pcm".to_owned()]);
+        let pending = pending_vocabulary_in(&conn, 10).unwrap();
+        assert_eq!(pending.iter().map(|p| p.id).collect::<Vec<_>>(), vec![c]);
+        let _ = b;
+    }
+
+    #[test]
+    fn guarda_so_os_audios_mais_recentes() {
+        let conn = open_db_at(None).unwrap();
+        let mut dropped = Vec::new();
+        for i in 0..(MAX_AUDIO_FILES as i64 + 2) {
+            let (_, d) =
+                insert_history_in(&conn, &entry(i, "texto"), Some(&format!("{i}.pcm"))).unwrap();
+            dropped.extend(d);
+        }
+        assert_eq!(dropped, vec!["0.pcm".to_owned(), "1.pcm".to_owned()]);
+    }
+
+    #[test]
+    fn banco_antigo_ganha_as_colunas_novas() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE dictation_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, created_at_ms INTEGER NOT NULL,
+                raw_text TEXT NOT NULL, final_text TEXT NOT NULL,
+                post_processed INTEGER NOT NULL DEFAULT 0, prompt_name TEXT, model TEXT,
+                audio_ms INTEGER NOT NULL DEFAULT 0, stt_ms INTEGER NOT NULL DEFAULT 0,
+                pasted INTEGER NOT NULL DEFAULT 0);
+             INSERT INTO dictation_history (created_at_ms, raw_text, final_text) VALUES (1, 'a', 'a');",
+        )
+        .unwrap();
+        assert!(!has_column(&conn, "stt_model"));
+        // Mesma migração do open_db_at, aplicada a um banco existente.
+        for (column, kind) in [
+            ("stt_model", "TEXT"),
+            ("audio_file", "TEXT"),
+            ("vocab_reviewed", "INTEGER"),
+        ] {
+            conn.execute_batch(&format!(
+                "ALTER TABLE dictation_history ADD COLUMN {column} {kind}"
+            ))
+            .unwrap();
+        }
+        let items = list_history_in(&conn, 10).unwrap();
+        assert_eq!(items.len(), 1);
+        assert!(items[0].stt_model.is_none() && !items[0].vocab_reviewed);
     }
 }
