@@ -85,8 +85,9 @@ jobs:
         run: npm ci
 
       # `sync-landing.mjs` espelha em `../pulse-lp` a partir da raiz do repo do
-      # app. No runner, isso é `$GITHUB_WORKSPACE/pulse-lp` — o mesmo caminho
-      # criado por este checkout.
+      # app, mas no runner `../` é o PAI do workspace: o checkout abaixo fica em
+      # `$GITHUB_WORKSPACE/pulse-lp` e o passo de sincronização aponta esse
+      # caminho por `PULSE_LP_DIR`.
       - name: Checkout do repositório da landing
         if: env.LP_TOKEN != ''
         uses: actions/checkout@v4
@@ -98,6 +99,15 @@ jobs:
 
       - name: Sincronizar landing a partir da Release
         if: env.LP_TOKEN != ''
+        env:
+          # `sync-landing.mjs` espelha em `../pulse-lp` (irmão da raiz do repo)
+          # por padrão, mas no runner `../` é o diretório PAI do workspace
+          # enquanto o checkout acima (com `path: pulse-lp`) cria
+          # `$GITHUB_WORKSPACE/pulse-lp`, um nível ABAIXO. Sem esta env o script
+          # escrevia numa pasta inexistente, o `git add -A` do checkout real não
+          # via diff e o passo de commit terminava verde dizendo "já estava
+          # sincronizada" — a landing parou em 1.11.3 com as Releases a 1.11.9.
+          PULSE_LP_DIR: ${{ github.workspace }}/pulse-lp
         run: npm run lp:sync:release
 
       - name: Commit e push no repositório da landing

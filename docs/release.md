@@ -45,6 +45,11 @@ Commit fora do padrão convencional conta como mudança (conservador); merge de 
    **só** no `pulse-lp` — o `GITHUB_TOKEN` não escreve em outro repositório). Sem o secret o job
    **falha**: antes ele saía verde em ~8 s e a landing ficava na versão anterior sem nenhum sinal —
    foi assim que o site parou em 1.11.3 com a Release já em 1.11.5.
+   O espelho usa `PULSE_LP_DIR`: o padrão do script (`../pulse-lp`) é o irmão da raiz do repo, mas no
+   runner o checkout do `pulse-lp` fica em `$GITHUB_WORKSPACE/pulse-lp` (um nível abaixo) — sem a
+   env o script escrevia numa pasta inexistente, o commit não via diff e o job anunciava "Landing já
+   estava sincronizada" (1.11.4 → 1.11.9 verdes com o site em 1.11.3). No CI, espelho ausente agora
+   derruba o job.
 
 Tag e commit criados com o `GITHUB_TOKEN` **não disparam** outros workflows — é isso que evita
 loop entre `ci`, `release` e a release do próprio release.

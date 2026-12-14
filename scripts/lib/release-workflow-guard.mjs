@@ -221,6 +221,32 @@ export function landingSyncTokenProblems(text) {
   return problems;
 }
 
+// O espelho da landing é onde "verde" não prova entrega: o default do script é
+// `../pulse-lp` (irmão da raiz do repo), mas no runner `../` é o PAI do
+// workspace e o checkout do `pulse-lp` cai em `$GITHUB_WORKSPACE/pulse-lp`. Sem
+// `PULSE_LP_DIR`, o passo de sincronização escreve numa pasta inexistente, o
+// `git add -A` do checkout real não vê diff e o commit anuncia "Landing já
+// estava sincronizada" — foi assim que 1.11.4 → 1.11.9 saíram verdes com o site
+// parado em 1.11.3. A regra olha o passo que roda `lp:sync`, não o arquivo todo.
+const LANDING_SYNC_STEP = /lp:sync/;
+const MIRROR_DIR_ENV = /PULSE_LP_DIR\s*:/;
+
+/** Problemas no espelho da landing; vazio = o passo aponta o caminho certo. */
+export function landingSyncMirrorProblems(text) {
+  const problems = [];
+  for (const { name, body } of jobBlocks(text)) {
+    for (const step of stepBlocks(body)) {
+      if (!LANDING_SYNC_STEP.test(step.text)) continue;
+      if (!MIRROR_DIR_ENV.test(step.text)) {
+        problems.push(
+          `${name}/${step.id || "sync"}: passo de sincronização sem PULSE_LP_DIR (espelho escreve fora do checkout do CI)`
+        );
+      }
+    }
+  }
+  return problems;
+}
+
 // Job que carrega token (`secrets.*`/`token:`) ou faz checkout de
 // `workflow_run.head_branch` corre o mesmo risco de "pwn request" que um
 // checkout de `head_sha`: executa código do ref do run com credencial de
@@ -258,5 +284,6 @@ export function guardProblems(text) {
   }
   problems.push(...raceGateProblems(text));
   problems.push(...landingSyncTokenProblems(text));
+  problems.push(...landingSyncMirrorProblems(text));
   return problems;
 }
