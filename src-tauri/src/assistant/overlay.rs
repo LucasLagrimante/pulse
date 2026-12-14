@@ -80,6 +80,8 @@ static LAST_RECT: std::sync::Mutex<Option<(i32, i32, i32, i32)>> = std::sync::Mu
 /// Distância da borda direita e da base (px lógicos): longe da quina.
 const MARGIN_X: f64 = 32.0;
 const MARGIN_Y: f64 = 40.0;
+/// Folga acima da pílula da Dock para o overlay flutuante (ícones ampliados).
+const DOCK_PILL_GAP: f64 = 64.0;
 
 /// Tamanho lógico do estado curto (ouvindo/pensando): a pílula no Windows; o
 /// cartão compacto nas outras plataformas (sem recorte de janela).
@@ -619,13 +621,16 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
             Anchor::BottomRight => area.right - pw - margin,
         };
         let mut y = area.bottom - ph - (MARGIN_Y * scale).round() as i32;
-        // A Dock do Pulse também é topmost e ocupa a base da tela: o overlay
-        // fica acima dela, senão as duas disputam a Z-order e piscam juntas.
-        if let Some((left, top, right, bottom)) = crate::custom_dock::dock_window::visible_rect() {
+        // A Dock do Pulse também é topmost e ocupa a base da tela: o overlay fica
+        // sempre acima da PÍLULA (rect ocupado, mesmo com a Dock auto-oculta) para
+        // não pular quando ela aparece. O rect visível da janela inclui a altura
+        // reservada do painel de janelas e jogaria o overlay longe demais.
+        if let Some((left, top, right, _bottom)) = crate::custom_dock::dock_window::occupied_rect()
+        {
             let overlaps_x = x < right && x + pw > left;
-            let overlaps_y = y < bottom && y + ph > top;
-            if overlaps_x && overlaps_y {
-                y = top - ph - margin;
+            if overlaps_x {
+                // Logo acima da pílula, com folga para os ícones ampliados.
+                y = (top - ph - (DOCK_PILL_GAP * scale).round() as i32).max(area.top);
             }
         }
         let rect = (x, y, pw, ph);

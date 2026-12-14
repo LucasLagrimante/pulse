@@ -190,6 +190,14 @@ pub(super) struct DockState {
     pub(super) preview_key: Option<String>,
     /// Chave aguardando o tempo de espera para abrir o painel.
     pub(super) preview_pending: Option<String>,
+    /// Coordenada (cliente) do hover que agendou a prévia. Evita depender do
+    /// cálculo de origem da janela no disparo do timer — se `win_x/win_y`
+    /// estiverem defasados o painel nunca abria (Dock "travada").
+    pub(super) preview_at: Option<(f32, f32)>,
+    /// Captura do mouse enquanto o painel está aberto: a área pintada acima da
+    /// pílula não entra no hit-test da janela layered, então sem captura o clique
+    /// vai para a janela de baixo e a Dock parece travada.
+    pub(super) preview_captured: bool,
     /// Linha do painel sob o cursor.
     pub(super) preview_hover: Option<usize>,
     /// Caixa do painel e retângulos das linhas (hit-test), calculados no layout.
@@ -482,6 +490,7 @@ impl DockState {
 
     /// Fecha o painel sem mexer na janela (quem chama decide se reposiciona).
     pub(super) fn close_preview(&mut self) {
+        self.release_preview_capture();
         self.preview_key = None;
         self.preview_hover = None;
         self.preview_rows.clear();
@@ -506,8 +515,16 @@ impl DockState {
             .filter(|item| item.windows.len() > 1 && !item.split)
             .map(|item| item.key.clone());
         if key == self.preview_pending {
+            // Mesma intenção: rearma o timer (um KillTimer perdido deixava a
+            // prévia sem abrir para sempre).
+            if key.is_some() {
+                unsafe {
+                    let _ = SetTimer(Some(self.hwnd), TIMER_PREVIEW_ID, TIMER_PREVIEW_MS, None);
+                }
+            }
             return;
         }
+        self.preview_at = key.as_ref().map(|_| (x, y));
         self.preview_pending = key;
         // A Dock que acabou de reaparecer não é superfície livre: o cursor chegou
         // pela borda e pode estar só "atravessando". A primeira prévia espera mais.
@@ -554,7 +571,7 @@ impl DockState {
             }
             self.revealed_at = None;
         }
-        let Some((x, y)) = self.cursor_window_point() else {
+        let Some((x, y)) = self.preview_at.or_else(|| self.cursor_window_point()) else {
             return;
         };
         let still_there = self
@@ -566,8 +583,18 @@ impl DockState {
         }
         self.preview_key = Some(key);
         self.preview_hover = None;
+        // O overlay do assistente NÃO é escondido aqui: `occupied_rect()` já devolve
+        // o topo da zona do painel, então `overlay::show` o ancora acima das linhas.
+        // Esconder deixava a janela sem caminho de volta (o laço de manutenção só
+        // ticka o overlay visível) e apagava a pílula mesmo sem sobreposição.
         self.reposition_window();
         self.render();
+        // Redimensionar/posicionar a layered window cancela o TME_LEAVE; reassina
+        // para não perder o aviso de saída por causa do primeiro frame do painel.
+        self.rearm_mouse_tracking();
+        // Captura já na abertura: sem ela o mouse "some" ao subir para o painel
+        // (a área acima da pílula não entra no hit-test da layered window).
+        self.preview_capture(true);
     }
 
     /// Mantém o painel enquanto o cursor estiver nele ou no próprio ícone.
@@ -576,6 +603,10 @@ impl DockState {
         if self.preview_key.is_none() {
             return false;
         }
+        // Com a captura do mouse, as coordenadas da mensagem podem chegar de outro
+        // espaço: usa a posição física para decidir o que está sob o cursor.
+        let (x, y) = self.cursor_window_point().unwrap_or((x, y));
+        self.preview_capture(true);
         let r = self.preview_rect;
         let inside_panel = r.right > r.left
             && x >= r.left - 4.0 * self.scale
@@ -617,6 +648,33 @@ impl DockState {
         false
     }
 
+    /// Liga/desliga a captura do mouse do painel de janelas.
+    fn preview_capture(&mut self, on: bool) {
+        if on == self.preview_captured {
+            return;
+        }
+        self.preview_captured = on;
+        unsafe {
+            if on {
+                let _ = SetCapture(self.hwnd);
+            } else if GetCapture() == self.hwnd {
+                let _ = ReleaseCapture();
+            }
+        }
+    }
+
+    /// Solta a captura (fechamento da prévia ou perda de captura).
+    pub(super) fn release_preview_capture(&mut self) {
+        if self.preview_captured {
+            self.preview_captured = false;
+            unsafe {
+                if GetCapture() == self.hwnd {
+                    let _ = ReleaseCapture();
+                }
+            }
+        }
+    }
+
     /// Clique no painel: foca a janela escolhida. `true` consome o clique.
     pub(super) fn click_preview(&mut self, x: f32, y: f32) -> bool {
         if self.preview_key.is_none() {
@@ -628,15 +686,96 @@ impl DockState {
         if !inside_panel {
             return false;
         }
-        if let Some((_, hwnd)) = self.preview_rows.iter().find(|(rect, _)| {
-            x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
-        }) {
-            focus_window_reliable(*hwnd);
-        }
+        let target = self
+            .preview_rows
+            .iter()
+            .find(|(rect, _)| {
+                x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom
+            })
+            .map(|(_, hwnd)| *hwnd)
+            // Clique no respiro entre as linhas: usa a linha mais próxima em vez de
+            // fechar o painel sem fazer nada.
+            .or_else(|| {
+                self.preview_rows
+                    .iter()
+                    .min_by(|a, b| {
+                        let da = (a.0.top + a.0.bottom) / 2.0 - y;
+                        let db = (b.0.top + b.0.bottom) / 2.0 - y;
+                        da.abs().total_cmp(&db.abs())
+                    })
+                    .map(|(_, hwnd)| *hwnd)
+            });
+        // Fecha o painel antes de focar: o foco troca o foreground e dispara
+        // WM_MOUSELEAVE/WM_ACTIVATE; mexer no layout depois disso re-entrava e
+        // travava a thread da Dock.
         self.close_preview();
         self.reposition_window();
         self.render();
+        if let Some(hwnd) = target {
+            shell_log::info(
+                "dock_preview",
+                format!("clique na janela alvo 0x{:x}", hwnd.0 as isize),
+            );
+            focus_window_async(hwnd);
+        }
         true
+    }
+
+    /// Decisão do `WM_MOUSELEAVE` a partir da posição real do cursor.
+    pub(super) fn leave_action(&self) -> LeaveAction {
+        let Some((x, y)) = self.cursor_window_point() else {
+            return LeaveAction::Close;
+        };
+        leave_action(
+            self.preview_key.is_some(),
+            point_over_painted_part(x, y, self.pill_rect, self.preview_rect),
+            point_in_visible_part(x, y, self.pill_rect, self.preview_rect),
+        )
+    }
+
+    /// Fecha a prévia quando o cursor já não está na parte visível da Dock.
+    ///
+    /// Saída pelo vão transparente **não** gera outro `WM_MOUSELEAVE` (o tracking
+    /// é deixado desligado de propósito, ver `LeaveAction::SwallowGap`), então o
+    /// tick é quem percebe que o cursor foi embora. Sem isso a prévia ficaria
+    /// aberta para sempre — e o auto-hide, que não roda com prévia aberta, junto.
+    fn close_preview_left_by_cursor(&mut self, cursor: POINT) {
+        if self.preview_key.is_none()
+            || self.menu_open
+            || self.drag_source.is_some()
+            || self.preview_rect.right <= self.preview_rect.left
+        {
+            return;
+        }
+        let inside = point_in_visible_part(
+            (cursor.x - self.win_x) as f32,
+            (cursor.y - self.win_y) as f32,
+            self.pill_rect,
+            self.preview_rect,
+        );
+        if inside {
+            return;
+        }
+        self.cancel_preview_timer();
+        self.close_preview();
+        self.reposition_window();
+        self.mouse_x_target = None;
+        self.hovered_index = None;
+        self.hover_target = 0.0;
+        self.start_animation();
+    }
+
+    /// Reassina o aviso de saída (mover/redimensionar a layered window cancela o TME_LEAVE).
+    pub(super) fn rearm_mouse_tracking(&mut self) {
+        let mut tme = TRACKMOUSEEVENT {
+            cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+            dwFlags: TME_LEAVE,
+            hwndTrack: self.hwnd,
+            dwHoverTime: 0,
+        };
+        if unsafe { TrackMouseEvent(&mut tme) }.is_ok() {
+            self.tracking_mouse = true;
+        }
     }
 
     fn cursor_window_point(&self) -> Option<(f32, f32)> {
@@ -671,14 +810,15 @@ impl DockState {
         };
         let total_w = rest_icons_w + zoom_extra_w + m.shadow_pad * 2.0;
         let preview_rows = self.preview_row_count();
-        let preview_extra = if preview_rows > 0 {
-            preview_rows as f32 * PREVIEW_ROW_H * self.scale
-                + 2.0 * PREVIEW_PAD * self.scale
-                + PREVIEW_GAP * self.scale
-        } else {
-            0.0
-        };
-        let top_headroom = (m.max_icon - m.base_icon) + m.tooltip_space + preview_extra;
+        // A altura do painel fica SEMPRE reservada (linhas máximas). Redimensionar
+        // a janela layered no meio do hover faz o Windows disparar WM_MOUSELEAVE
+        // sintético antes do UpdateLayeredWindow com o bitmap novo (alpha 0), o que
+        // fechava a prévia e piscava a Dock. Com altura fixa não existe resize
+        // durante a interação; a área extra é transparente e recebe clique através.
+        let reserved_preview_extra = PREVIEW_MAX_ROWS as f32 * PREVIEW_ROW_H * self.scale
+            + 2.0 * PREVIEW_PAD * self.scale
+            + PREVIEW_GAP * self.scale;
+        let top_headroom = (m.max_icon - m.base_icon) + m.tooltip_space + reserved_preview_extra;
         let total_h = top_headroom + m.pill_height() + m.shadow_pad;
 
         let base_left = (total_w - rest_icons_w) * 0.5 + m.pad_x;
@@ -725,6 +865,17 @@ impl DockState {
             right: pill_right,
             bottom: pill_bottom,
         };
+        // Referência estável para o overlay do assistente (fica acima da pílula,
+        // não da janela inteira que reserva altura do painel de janelas).
+        // Topo da zona do painel: o overlay do assistente é ancorado aqui para não
+        // ficar por cima das linhas de janelas (ele é TOPMOST e engolia o clique).
+        let panel_extra = (PREVIEW_MAX_ROWS as f32 * PREVIEW_ROW_H + 2.0 * PREVIEW_PAD)
+            * self.scale
+            + PREVIEW_GAP * self.scale;
+        let zone_top = pill_top - (m.max_icon - m.base_icon) - panel_extra;
+        DOCK_ZONE_TOP.store(zone_top.round() as i32, Ordering::Relaxed);
+        DOCK_PILL_TOP.store(pill_top.round() as i32, Ordering::Relaxed);
+        DOCK_PILL_BOTTOM.store(pill_bottom.round() as i32, Ordering::Relaxed);
 
         let icon_bottom = pill_bottom - m.pad_bottom;
         let mut x = pill_left + m.pad_x;
@@ -1451,7 +1602,7 @@ impl DockState {
                 }
                 Some(i) => {
                     let next = item.windows[(i + 1) % item.windows.len()];
-                    focus_window_reliable(next);
+                    focus_window_async(next);
                 }
                 None => {
                     let target = item
@@ -1460,7 +1611,7 @@ impl DockState {
                         .copied()
                         .find(|&h| IsWindow(Some(h)).as_bool() && !IsIconic(h).as_bool())
                         .unwrap_or(item.windows[0]);
-                    focus_window_reliable(target);
+                    focus_window_async(target);
                 }
             }
         }
@@ -1616,7 +1767,7 @@ impl DockState {
             } else {
                 (cur + item.windows.len() - 1) % item.windows.len()
             };
-            focus_window_reliable(item.windows[next]);
+            focus_window_async(item.windows[next]);
         }
     }
 
@@ -1734,7 +1885,32 @@ impl DockState {
                 GWL_EXSTYLE,
                 prev_ex & !(WS_EX_NOACTIVATE.0 as isize),
             );
+            // Reaplica o estilo na hora: sem SWP_FRAMECHANGED o Windows continua
+            // tratando a janela como não-ativável e o popup fecha ao mover o mouse.
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(self.z_anchor()),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            // `SetForegroundWindow` de um processo em segundo plano é recusado e o
+            // popup ficava "inativo" — fechava ao levar o cursor para as opções.
+            // O AttachThreadInput destrava a troca de foco (mesma técnica do foco
+            // de janelas) e deixa o menu realmente modal.
+            let foreground = GetForegroundWindow();
+            let mut fg_pid = 0u32;
+            let fg_thread = GetWindowThreadProcessId(foreground, Some(&mut fg_pid));
+            let own_thread = GetCurrentThreadId();
+            let attached = fg_thread != 0
+                && fg_thread != own_thread
+                && AttachThreadInput(own_thread, fg_thread, true).as_bool();
             let _ = SetForegroundWindow(self.hwnd);
+            if attached {
+                let _ = AttachThreadInput(own_thread, fg_thread, false);
+            }
             let selected = TrackPopupMenu(
                 menu,
                 TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
@@ -1760,7 +1936,7 @@ impl DockState {
             if cmd >= MENU_FOCUS_WINDOW_BASE {
                 let wi = (cmd - MENU_FOCUS_WINDOW_BASE) as usize;
                 if let Some(&target_hwnd) = open_hwnds.get(wi) {
-                    focus_window_reliable(target_hwnd);
+                    focus_window_async(target_hwnd);
                 }
                 return;
             }
@@ -1936,6 +2112,9 @@ impl DockState {
 
         let mut cursor = POINT::default();
         let has_cursor = unsafe { GetCursorPos(&mut cursor) }.is_ok();
+        if has_cursor {
+            self.close_preview_left_by_cursor(cursor);
+        }
         if self.start_menu_open && has_cursor {
             // Com o Iniciar aberto a Dock pode não receber WM_MOUSEMOVE; a lupa
             // segue a posição do cursor lida a cada tick.
@@ -2044,20 +2223,96 @@ impl DockState {
         !(near_bottom || self.cursor_over_dock_band(cursor))
     }
 
-    /// Cursor dentro da faixa ocupada pela Dock: a janela inteira (ela cresce
-    /// para cima quando a ampliação ou a prévia de janelas abre) mais uma folga
-    /// para o caminho entre o ícone e o painel.
+    /// Cursor dentro da faixa ocupada pela Dock: da parte VISÍVEL (pílula ou topo
+    /// do painel) até a borda inferior, com folga lateral. Não usa o topo do rect
+    /// da janela porque a altura do painel fica reservada (transparente) o tempo
+    /// todo — o rect sozinho manteria a Dock aberta no meio da tela.
     fn cursor_over_dock_band(&self, cursor: POINT) -> bool {
         let mut rect = RECT::default();
         if unsafe { GetWindowRect(self.hwnd, &mut rect) }.is_err() {
             return false;
         }
+        let visible_top =
+            if self.preview_key.is_some() && self.preview_rect.right > self.preview_rect.left {
+                self.preview_rect.top
+            } else {
+                self.pill_rect.top
+            };
         let pad = HOT_CORNER_EXIT_PX;
+        let top = rect.top + visible_top as i32 - pad;
         cursor.x >= rect.left - pad
             && cursor.x < rect.right + pad
-            && cursor.y >= rect.top - pad
+            && cursor.y >= top
             && cursor.y < self.monitor.bottom + pad
     }
+}
+
+/// Rect contém o ponto (rect vazio — `right <= left` — nunca contém).
+fn rect_contains(rect: D2D_RECT_F, x: f32, y: f32) -> bool {
+    rect.right > rect.left
+        && rect.bottom > rect.top
+        && x >= rect.left
+        && x <= rect.right
+        && y >= rect.top
+        && y <= rect.bottom
+}
+
+/// Ponto sobre a parte **pintada** da Dock (pílula ou painel de prévia). Só ali
+/// a layered window recebe hit-test; o resto — área reservada, folga lateral e o
+/// vão entre painel e pílula — é alpha 0 e não recebe mouse.
+fn point_over_painted_part(x: f32, y: f32, pill: D2D_RECT_F, preview: D2D_RECT_F) -> bool {
+    rect_contains(pill, x, y) || rect_contains(preview, x, y)
+}
+
+/// O que fazer com um `WM_MOUSELEAVE`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LeaveAction {
+    /// Leave sintético (layered window movida/redimensionada) com o cursor ainda
+    /// sobre a parte pintada: reassina o `TME_LEAVE` uma vez.
+    Rearm,
+    /// Cursor no vão transparente entre painel e pílula: engole o leave **sem**
+    /// reassinar. Reassinar sobre alpha 0 devolve `WM_MOUSELEAVE` na hora (laço);
+    /// a prévia fica aberta no trajeto e o tracking volta no primeiro
+    /// `WM_MOUSEMOVE` sobre a parte pintada. Se o cursor sair de vez, quem fecha
+    /// a prévia é o tick de visibilidade.
+    SwallowGap,
+    /// Cursor fora da parte visível: leave de verdade (fecha a prévia).
+    Close,
+}
+
+/// Decide o `WM_MOUSELEAVE` só pela geometria. `over_painted` é o que autoriza
+/// reassinar; `in_band` inclui o vão e serve para não fechar a prévia no trajeto.
+fn leave_action(has_preview: bool, over_painted: bool, in_band: bool) -> LeaveAction {
+    if !has_preview {
+        return LeaveAction::Close;
+    }
+    if over_painted {
+        LeaveAction::Rearm
+    } else if in_band {
+        LeaveAction::SwallowGap
+    } else {
+        LeaveAction::Close
+    }
+}
+
+/// Ponto sobre a parte VISÍVEL da Dock, em coordenadas de janela: pílula, painel
+/// de prévia (`vazio` = painel fechado) e o vão entre os dois.
+///
+/// A área reservada para o painel é alpha 0 e transparente ao hit-test: contá-la
+/// como "dentro" transforma a guarda de `WM_MOUSELEAVE` em laço, porque o Windows
+/// posta o leave imediatamente a cada `TrackMouseEvent` feito com o cursor ali.
+fn point_in_visible_part(x: f32, y: f32, pill: D2D_RECT_F, preview: D2D_RECT_F) -> bool {
+    if point_over_painted_part(x, y, pill, preview) {
+        return true;
+    }
+    // Vão entre o painel e a pílula: o cursor atravessa essa faixa indo do painel
+    // para o ícone, e o painel continua aberto durante o trajeto.
+    preview.right > preview.left
+        && preview.bottom > preview.top
+        && x >= preview.left
+        && x <= preview.right
+        && y > preview.bottom
+        && y < pill.top
 }
 
 /// Decide se a Dock deve ficar oculta pelo auto-hide neste tick.
@@ -2192,6 +2447,8 @@ pub(super) fn run_dock_loop(
         hovered_index: None,
         preview_key: None,
         preview_pending: None,
+        preview_at: None,
+        preview_captured: false,
         preview_hover: None,
         preview_rect: D2D_RECT_F::default(),
         preview_rows: Vec::new(),
@@ -2321,6 +2578,77 @@ mod tests {
         assert!(!auto_hide_after_tick(false, false, true, true));
         // Aberta com o cursor fora da faixa → esconde.
         assert!(auto_hide_after_tick(false, false, false, false));
+    }
+
+    #[test]
+    fn area_reservada_do_painel_nao_conta_como_dentro_da_dock() {
+        // Janela de 300x420 com a pílula embaixo, o painel de prévia acima dela e
+        // a altura reservada (alpha 0) no topo — chão do laço de WM_MOUSELEAVE.
+        let pill = D2D_RECT_F {
+            left: 20.0,
+            top: 300.0,
+            right: 280.0,
+            bottom: 348.0,
+        };
+        let preview = D2D_RECT_F {
+            left: 40.0,
+            top: 180.0,
+            right: 240.0,
+            bottom: 294.0,
+        };
+        // Pílula, painel e o vão entre os dois contam como "dentro".
+        assert!(point_in_visible_part(150.0, 320.0, pill, preview));
+        assert!(point_in_visible_part(150.0, 200.0, pill, preview));
+        assert!(point_in_visible_part(150.0, 296.0, pill, preview));
+        // Área reservada acima do painel: transparente, não recebe hit, não conta.
+        assert!(!point_in_visible_part(150.0, 60.0, pill, preview));
+        // Fora da largura visível (folga lateral) também não conta.
+        assert!(!point_in_visible_part(5.0, 320.0, pill, preview));
+        // Painel fechado: o rect vazio não conta, a pílula continua contando.
+        assert!(!point_in_visible_part(
+            150.0,
+            200.0,
+            pill,
+            D2D_RECT_F::default()
+        ));
+        assert!(point_in_visible_part(
+            150.0,
+            320.0,
+            pill,
+            D2D_RECT_F::default()
+        ));
+    }
+
+    #[test]
+    fn vao_entre_painel_e_pilula_nao_reassina_tracking() {
+        // Geometria do bloqueio do QA #89 (com ampliação `preview.bottom` fica
+        // ACIMA de `pill.top`): a faixa entre painel e pílula é alpha 0 — o
+        // painel só é pintado em `preview_rect`. Reassinar o tracking ali
+        // devolve WM_MOUSELEAVE na hora, então o leave tem que ser engolido.
+        let pill = D2D_RECT_F {
+            left: 20.0,
+            top: 300.0,
+            right: 280.0,
+            bottom: 348.0,
+        };
+        let preview = D2D_RECT_F {
+            left: 40.0,
+            top: 180.0,
+            right: 240.0,
+            bottom: 294.0,
+        };
+        // Vão: dentro da faixa visível, mas em pixel transparente.
+        assert!(point_in_visible_part(150.0, 297.0, pill, preview));
+        assert!(!point_over_painted_part(150.0, 297.0, pill, preview));
+        assert_eq!(leave_action(true, false, true), LeaveAction::SwallowGap);
+        // Pílula e painel são pintados: leave sintético pode reassinar.
+        assert!(point_over_painted_part(150.0, 320.0, pill, preview));
+        assert!(point_over_painted_part(150.0, 200.0, pill, preview));
+        assert_eq!(leave_action(true, true, true), LeaveAction::Rearm);
+        // Área reservada / folga lateral: leave de verdade.
+        assert_eq!(leave_action(true, false, false), LeaveAction::Close);
+        // Sem prévia aberta não há o que reassinar.
+        assert_eq!(leave_action(false, true, true), LeaveAction::Close);
     }
 
     #[test]
