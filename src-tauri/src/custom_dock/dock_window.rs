@@ -85,7 +85,7 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, BringWindowToTop, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-                DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows, FindWindowW,
+                DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows,
                 GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow,
                 GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
                 GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, KillTimer,
@@ -803,18 +803,6 @@ fn create_dock_fonts(
             DWRITE_TEXT_ALIGNMENT_LEADING,
         )?,
     ))
-}
-
-/// Esconde a pílula flutuante do assistente ("Pulse Assistente"): ela é outra
-/// janela TOPMOST e cobre a área do painel de janelas, engolindo o clique.
-pub(super) fn hide_assistant_overlay() {
-    unsafe {
-        if let Ok(hwnd) = FindWindowW(None, windows::core::w!("Pulse Assistente")) {
-            if !hwnd.is_invalid() {
-                let _ = ShowWindow(hwnd, SW_HIDE);
-            }
-        }
-    }
 }
 
 /// Foca sem bloquear a thread da Dock: `SetForegroundWindow`/`SwitchToThisWindow`

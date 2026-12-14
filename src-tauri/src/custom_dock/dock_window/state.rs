@@ -583,8 +583,10 @@ impl DockState {
         }
         self.preview_key = Some(key);
         self.preview_hover = None;
-        // A pílula do assistente cobre o painel: esconde antes de desenhar as linhas.
-        super::hide_assistant_overlay();
+        // O overlay do assistente NÃO é escondido aqui: `occupied_rect()` já devolve
+        // o topo da zona do painel, então `overlay::show` o ancora acima das linhas.
+        // Esconder deixava a janela sem caminho de volta (o laço de manutenção só
+        // ticka o overlay visível) e apagava a pílula mesmo sem sobreposição.
         self.reposition_window();
         self.render();
         // Redimensionar/posicionar a layered window cancela o TME_LEAVE; reassina
