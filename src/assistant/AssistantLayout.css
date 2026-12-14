@@ -1,0 +1,697 @@
+/*
+ * Layout do Pulse Assistente (cabeçalho, abas, "usar | configurar") e das
+ * palavras aprendidas do ditado. Só tokens --neu-* (AGENTS.md 4.4), sem altura
+ * fixa (4.1) e com folga para a sombra raised não ser cortada (4.5).
+ */
+
+/* ---------------------------------------------------------- cabeçalho */
+
+.ah-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-sm);
+}
+
+.ah-header-text h3 {
+  margin: 0;
+  color: var(--neu-text-title);
+}
+
+.ah-header-text p {
+  margin: 4px 0 0;
+  max-width: 96ch;
+  color: var(--neu-text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+/* ---------------------------------------------------------- interruptor */
+
+.ah-toggle {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.ah-toggle input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.ah-toggle-track {
+  position: relative;
+  width: 38px;
+  min-width: 38px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--neu-track-bg);
+  box-shadow: var(--neu-shadow-inset-xs);
+  transition: background 160ms ease;
+}
+
+.ah-toggle-thumb {
+  display: block;
+  width: 16px;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--neu-text-muted);
+  transition: transform 160ms ease, background 160ms ease;
+}
+
+.ah-toggle.is-on .ah-toggle-track {
+  background: var(--neu-accent-soft);
+}
+
+.ah-toggle.is-on .ah-toggle-thumb {
+  transform: translateX(16px);
+  background: var(--neu-accent);
+}
+
+.ah-toggle-text {
+  min-width: 7ch;
+  color: var(--neu-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ah-toggle.is-on .ah-toggle-text {
+  color: var(--neu-accent-text);
+}
+
+.ah-toggle.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ah-toggle input:focus-visible + .ah-toggle-track {
+  box-shadow: var(--neu-shadow-focus);
+}
+
+/* ---------------------------------------------------------------- abas */
+
+.ah-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-xs);
+}
+
+.ah-tab {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--neu-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+
+.ah-tab:hover {
+  background: var(--neu-surface-hover);
+  color: var(--neu-text-primary);
+}
+
+.ah-tab.is-active {
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  color: var(--neu-text-title);
+}
+
+.ah-tab:focus-visible {
+  outline: none;
+  box-shadow: var(--neu-shadow-focus);
+}
+
+.ah-tab-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-text-muted);
+}
+
+.ah-tab.is-active .ah-tab-icon {
+  background: var(--neu-accent-soft);
+  color: var(--neu-accent);
+}
+
+.ah-tab-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ah-tab-text strong {
+  font-size: 14px;
+}
+
+.ah-tab-text small {
+  overflow: hidden;
+  color: var(--neu-text-muted);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ah-panel {
+  min-width: 0;
+}
+
+/* ------------------------------------------------- usar | configurar */
+
+.ah-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(340px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.ah-split-main,
+.ah-split-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  /* Folga da sombra raised-sm dos cartões. */
+  padding: 2px 2px 14px;
+}
+
+.ah-aside-title,
+.ah-setup-head h4 {
+  margin: 0;
+  color: var(--neu-text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ah-split .assistant-steps,
+.ah-split .assistant-settings {
+  max-width: none;
+  padding: 0;
+}
+
+@media (max-width: 1280px) {
+  .ah-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ah-tab-text small {
+    white-space: normal;
+  }
+}
+
+/* ------------------------------------------------- cartão de ajuste */
+
+.ah-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-sm);
+}
+
+.ah-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ah-card-icon,
+.ah-summary-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-accent);
+}
+
+.ah-card-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.ah-card-title h4 {
+  margin: 0;
+  color: var(--neu-text-title);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ah-card-title p {
+  margin: 3px 0 0;
+  color: var(--neu-text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ah-card-action {
+  flex: none;
+  padding-top: 4px;
+}
+
+.ah-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--neu-border-subtle);
+}
+
+/* ------------------------------------------ ajustes recolhíveis */
+
+.assistant-settings-item > .ah-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  list-style: none;
+  cursor: pointer;
+}
+
+.assistant-settings-item > .ah-summary::-webkit-details-marker {
+  display: none;
+}
+
+.assistant-settings-item > .ah-summary::after {
+  content: "›";
+  margin-left: auto;
+  color: var(--neu-text-muted);
+  font-size: 18px;
+  transition: transform 140ms ease;
+}
+
+.assistant-settings-item[open] > .ah-summary::after {
+  transform: rotate(90deg);
+}
+
+.ah-summary-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ah-summary-text strong {
+  color: var(--neu-text-title);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.ah-summary-text small {
+  overflow: hidden;
+  color: var(--neu-text-muted);
+  font-size: 11.5px;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------ teclas e atalho */
+
+.ah-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  vertical-align: middle;
+}
+
+.ah-keys-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.ah-keys kbd {
+  padding: 2px 7px;
+  border: 1px solid var(--neu-border-subtle);
+  border-radius: 6px;
+  background: var(--neu-surface-raised);
+  box-shadow: var(--neu-shadow-raised-xs);
+  color: var(--neu-text-title);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.ah-keys.is-muted kbd {
+  color: var(--neu-text-muted);
+}
+
+.ah-keys-plus {
+  padding: 0 2px;
+  color: var(--neu-text-muted);
+  font-size: 12px;
+}
+
+.ah-shortcut-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--neu-text-secondary);
+  font-size: 12.5px;
+}
+
+.ah-hotkey-editor {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.ah-mod {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 11px;
+  border: 1px solid var(--neu-border-subtle);
+  border-radius: 8px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ah-mod input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.ah-mod.is-on {
+  border-color: var(--neu-accent);
+  background: var(--neu-accent-soft);
+  color: var(--neu-accent-text);
+}
+
+.ah-mod:has(input:focus-visible) {
+  box-shadow: var(--neu-shadow-focus);
+}
+
+.ah-select {
+  min-width: 96px;
+  padding: 6px 10px;
+  border: 1px solid var(--neu-border-subtle);
+  border-radius: 8px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-text-primary);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+/* ------------------------------------------------ configuração inicial */
+
+.ah-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ah-setup-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ah-setup-head small {
+  color: var(--neu-text-muted);
+  font-size: 12px;
+}
+
+.dm-subtitle {
+  margin: 6px 0 0;
+  color: var(--neu-text-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* ------------------------------------------------ palavras aprendidas */
+
+.lw {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.lw-run {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-xs);
+}
+
+.lw-run-text {
+  display: flex;
+  flex: 1 1 320px;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.lw-run-text strong {
+  color: var(--neu-text-title);
+  font-size: 13px;
+}
+
+.lw-run-text span {
+  color: var(--neu-text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.lw-run-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.lw-ref {
+  min-width: 220px;
+}
+
+.lw-hint,
+.lw-summary,
+.lw-progress {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.lw-summary {
+  color: var(--neu-text-secondary);
+}
+
+.lw-progress {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--neu-text-primary);
+}
+
+.lw-spinner {
+  width: 12px;
+  aspect-ratio: 1;
+  border: 2px solid var(--neu-border-subtle);
+  border-top-color: var(--neu-accent);
+  border-radius: 50%;
+  animation: lw-spin 800ms linear infinite;
+}
+
+@keyframes lw-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.lw-model {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--neu-border-subtle);
+  border-radius: 12px;
+}
+
+.lw-model-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.lw-model-head > span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--neu-text-title);
+  font-size: 13px;
+}
+
+.lw-model-head small {
+  color: var(--neu-text-muted);
+  font-size: 12px;
+}
+
+.lw-words {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.lw-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--neu-border-subtle);
+  border-radius: 8px;
+  background: var(--neu-surface-raised);
+  font-size: 12.5px;
+}
+
+.lw-word-text {
+  color: var(--neu-text-title);
+  font-weight: 600;
+}
+
+.lw-count {
+  color: var(--neu-accent-text);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.lw-heard {
+  max-width: 18ch;
+  overflow: hidden;
+  color: var(--neu-text-muted);
+  font-size: 11.5px;
+  font-style: italic;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lw-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--neu-text-muted);
+  cursor: pointer;
+}
+
+.lw-icon-btn:hover:not(:disabled) {
+  background: var(--neu-surface-hover);
+  color: var(--neu-text-primary);
+}
+
+.lw-icon-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.lw-edit {
+  flex: 0 1 200px;
+  min-width: 140px;
+}
+
+.lw-suspects {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.lw-suspects-title {
+  color: var(--neu-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.lw-suspects ul {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lw-suspect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.lw-suspect-text {
+  display: flex;
+  flex: 1 1 220px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  color: var(--neu-text-title);
+  font-size: 12.5px;
+}
+
+.lw-suspect-text small {
+  flex-basis: 100%;
+  overflow: hidden;
+  color: var(--neu-text-muted);
+  font-style: italic;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lw-suspect .dm-inline-form {
+  flex: 1 1 300px;
+}

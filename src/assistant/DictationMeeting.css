@@ -1,48 +1,6 @@
 /* Estilos dos módulos Ditado e Reuniões dentro do Pulse Assistente.
    100% tokens semânticos (--neu-*) — compatível com Porcelain (claro) e Obsidian (escuro). */
 
-.assistant-subtabs {
-  display: flex;
-  gap: 8px;
-  padding: 4px;
-  border-radius: 14px;
-  background: var(--neu-surface-sunken);
-  box-shadow: var(--neu-shadow-inset-sm);
-  width: fit-content;
-}
-
-.assistant-subtab {
-  border: 0;
-  background: transparent;
-  color: var(--neu-text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  padding: 8px 16px;
-  border-radius: 10px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
-}
-
-.assistant-subtab:hover {
-  color: var(--neu-text-primary);
-}
-
-.assistant-subtab.is-active {
-  background: var(--neu-surface);
-  color: var(--neu-text-title);
-  box-shadow: var(--neu-shadow-raised-xs);
-}
-
-.assistant-subtab-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--neu-accent);
-}
-
 .dm-stack {
   display: flex;
   flex-direction: column;
@@ -268,33 +226,6 @@
   color: var(--neu-text-primary);
   font-size: 13px;
   font-style: italic;
-}
-
-.dm-hotkey-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.dm-chip-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  background: var(--neu-surface-sunken);
-  color: var(--neu-text-primary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.dm-grid-2 {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 14px;
-  align-items: start;
 }
 
 .dm-toggles-col {

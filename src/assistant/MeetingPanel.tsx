@@ -16,7 +16,9 @@ import {
   type MeetingStatus,
   type MeetingStopAction,
 } from "./assistantApi";
-import { HOTKEY_KEYS, hotkeyIsUsable } from "./AssistantHub";
+import { Keyboard, PhoneCall, Sparkles } from "lucide-react";
+import { usePlatform } from "../platform";
+import { HotkeyEditor, Keycaps, SettingsCard, SplitLayout, Toggle, hotkeyIsUsable, hotkeyParts } from "./AssistantUi";
 import { MiniMarkdown } from "./MiniMarkdown";
 import "./DictationMeeting.css";
 
@@ -62,6 +64,7 @@ function formatDate(ms: number): string {
 }
 
 export function MeetingPanel({ status, onSaveConfig }: Props) {
+  const { os } = usePlatform();
   const meetCfg: MeetingConfig = {
     ...DEFAULT_MEETING_CONFIG,
     ...(status.config.meeting ?? {}),
@@ -251,7 +254,9 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
     }
   };
 
-  return (
+  const superKey = os === "linux";
+
+  const main = (
     <div className="dm-stack">
       {live.phase === "idle" && live.detectedCall && !live.inviteDismissed && (
         <section className="dm-card dm-invite-banner" role="status">
@@ -284,9 +289,10 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
       <section className="dm-card dm-live-card" aria-label="Controle de reunião">
         <div className="dm-card-head">
           <div>
-            <h4>Gerenciamento de reuniões</h4>
+            <h4>Gravar reunião</h4>
             <p className="dm-muted">
-              Captura dual (Microfone + áudio do sistema) em chunks WAV crash-safe, transcrição local contínua e geração de transcrição revisada, resumo executivo e ata via OpenRouter.
+              Grava o microfone e o áudio do sistema, transcreve neste computador e, se quiser, gera transcrição
+              revisada, resumo e ata pelo OpenRouter.
             </p>
           </div>
           <div className="dm-actions">
@@ -309,6 +315,19 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
             </button>
           </div>
         </div>
+
+        {!isLiveBusy && (
+          <p className="ah-shortcut-line">
+            {meetCfg.hotkeyEnabled ? (
+              <>
+                Atalho: <Keycaps keys={hotkeyParts(meetingHotkey, superKey)} /> inicia a gravação ou abre o menu de
+                encerrar.
+              </>
+            ) : (
+              "Atalho global desligado — ligue em Configuração para gravar sem abrir o Pulse."
+            )}
+          </p>
+        )}
 
         {!status.listeningReady && (
           <p className="dm-warn" role="status">
@@ -399,110 +418,6 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
             {error ?? live.lastError}
           </p>
         )}
-      </section>
-
-      <section className="dm-card" aria-label="Preferências de reuniões">
-        <div className="dm-row-between">
-          <div>
-            <h4>Atalho global de reunião</h4>
-            <p className="dm-muted">
-              Inicia a transcrição da reunião ou abre o menu flutuante de encerramento com preenchimento de participantes.
-            </p>
-          </div>
-          <label className="beta-switch">
-            <input
-              type="checkbox"
-              checked={Boolean(meetCfg.hotkeyEnabled)}
-              onChange={e => patchMeeting({ hotkeyEnabled: e.target.checked })}
-            />
-            <span className="beta-switch-track" aria-hidden="true" />
-          </label>
-        </div>
-
-        <div className="dm-hotkey-row">
-          {(["ctrl", "alt", "shift", "win"] as const).map(mod => (
-            <label key={mod} className="dm-chip-check">
-              <input
-                type="checkbox"
-                checked={meetingHotkey[mod]}
-                onChange={e => patchMeetingHotkey({ [mod]: e.target.checked })}
-              />
-              <span>{mod === "win" ? "Win/Super" : mod.toUpperCase()}</span>
-            </label>
-          ))}
-          <select
-            className="dm-select"
-            aria-label="Tecla do atalho de reunião"
-            value={meetingHotkey.key}
-            onChange={e => patchMeetingHotkey({ key: Number(e.target.value) })}
-          >
-            {HOTKEY_KEYS.map(k => (
-              <option key={k.code} value={k.code}>
-                {k.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {status.meetingHotkeyError && (
-          <p className="dm-error" role="alert">
-            {status.meetingHotkeyError}
-          </p>
-        )}
-
-        <div className="dm-row-between">
-          <div>
-            <h4>Detecção automática de chamadas</h4>
-            <p className="dm-muted">
-              Identifica chamadas ativas no Google Meet, Teams, Zoom, Webex, Discord e Slack e oferece iniciar a gravação.
-            </p>
-          </div>
-          <label className="beta-switch">
-            <input
-              type="checkbox"
-              checked={meetCfg.autoDetectCalls}
-              onChange={e => patchMeeting({ autoDetectCalls: e.target.checked })}
-            />
-            <span className="beta-switch-track" aria-hidden="true" />
-          </label>
-        </div>
-
-        <div className="dm-field">
-          <span>Modelo OpenRouter para resumo, ata e revisão ({meetCfg.summaryModel || `Padrão: ${status.config.model}`})</span>
-          <div className="dm-inline-form">
-            <input
-              type="text"
-              list="meeting-openrouter-models"
-              className="dm-input"
-              placeholder={`Usar padrão do Assistente (${status.config.model})`}
-              value={modelDraft}
-              onChange={e => setModelDraft(e.target.value)}
-              onBlur={() => {
-                const trimmed = modelDraft.trim();
-                if (trimmed !== meetCfg.summaryModel) {
-                  patchMeeting({ summaryModel: trimmed });
-                }
-              }}
-            />
-            <datalist id="meeting-openrouter-models">
-              {catalogIds.map(id => (
-                <option key={id} value={id} />
-              ))}
-            </datalist>
-            {meetCfg.summaryModel && (
-              <button
-                type="button"
-                className="dm-btn dm-btn-sm"
-                onClick={() => {
-                  setModelDraft("");
-                  patchMeeting({ summaryModel: "" });
-                }}
-              >
-                Usar padrão
-              </button>
-            )}
-          </div>
-        </div>
       </section>
 
       {viewer && (
@@ -659,4 +574,92 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
       </section>
     </div>
   );
+
+  const aside = (
+    <>
+      <SettingsCard
+        icon={<Keyboard size={16} />}
+        title="Atalho de reunião"
+        description="Inicia a gravação de qualquer lugar; durante a reunião, abre o menu de encerrar."
+        action={
+          <Toggle
+            label="Atalho global de reunião"
+            checked={Boolean(meetCfg.hotkeyEnabled)}
+            onChange={v => patchMeeting({ hotkeyEnabled: v })}
+          />
+        }
+      >
+        <HotkeyEditor
+          value={meetingHotkey}
+          superKey={superKey}
+          keyLabel="Tecla do atalho de reunião"
+          onChange={patchMeetingHotkey}
+        />
+        {status.meetingHotkeyError && (
+          <p className="dm-error" role="alert">
+            {status.meetingHotkeyError}
+          </p>
+        )}
+      </SettingsCard>
+
+      <SettingsCard
+        icon={<PhoneCall size={16} />}
+        title="Detecção de chamadas"
+        description="Percebe chamadas no Meet, Teams, Zoom, Webex, Discord e Slack e oferece gravar."
+        action={
+          <Toggle
+            label="Detecção automática de chamadas"
+            checked={meetCfg.autoDetectCalls}
+            onChange={v => patchMeeting({ autoDetectCalls: v })}
+          />
+        }
+      />
+
+      <SettingsCard
+        icon={<Sparkles size={16} />}
+        title="IA do resumo e da ata"
+        description="Modelo do OpenRouter que revisa a transcrição e escreve resumo e ata."
+      >
+        <div className="dm-field">
+          <span>Modelo</span>
+          <div className="dm-inline-form">
+            <input
+              type="text"
+              list="meeting-openrouter-models"
+              className="dm-input"
+              aria-label="Modelo OpenRouter do resumo e da ata"
+              placeholder={`Padrão do Assistente (${status.config.model})`}
+              value={modelDraft}
+              onChange={e => setModelDraft(e.target.value)}
+              onBlur={() => {
+                const trimmed = modelDraft.trim();
+                if (trimmed !== meetCfg.summaryModel) {
+                  patchMeeting({ summaryModel: trimmed });
+                }
+              }}
+            />
+            <datalist id="meeting-openrouter-models">
+              {catalogIds.map(id => (
+                <option key={id} value={id} />
+              ))}
+            </datalist>
+            {meetCfg.summaryModel && (
+              <button
+                type="button"
+                className="dm-btn dm-btn-sm"
+                onClick={() => {
+                  setModelDraft("");
+                  patchMeeting({ summaryModel: "" });
+                }}
+              >
+                Usar padrão
+              </button>
+            )}
+          </div>
+        </div>
+      </SettingsCard>
+    </>
+  );
+
+  return <SplitLayout main={main} aside={aside} asideLabel="Configuração de reuniões" />;
 }

@@ -1,4 +1,5 @@
-import { Check, Pencil, Sparkles, Trash2, X } from "lucide-react";
+import { SettingsSummary } from "./AssistantUi";
+import { Brain, Check, Pencil, Sparkles, Trash2, X } from "lucide-react";
 import { useCallback, useState } from "react";
 import {
   assistantApi,
@@ -301,7 +302,7 @@ export function MemoryPanel({
         if ((e.currentTarget as HTMLDetailsElement).open) void load();
       }}
     >
-      <summary>Memória e alma</summary>
+      <SettingsSummary icon={<Brain size={16} />} title="Memória e alma" hint="O que o assistente sabe de você" />
       <div className="assistant-memory">
         <p className="assistant-muted">
           Dois arquivos curtos que o assistente lê em toda conversa: a <strong>alma</strong> (quem você é) e a{" "}

@@ -8,29 +8,6 @@
   min-height: 0;
 }
 
-.assistant-hero {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 16px 18px;
-  border-radius: 14px;
-  background: var(--neu-surface);
-  box-shadow: var(--neu-shadow-raised-sm);
-}
-
-.assistant-hero h3 {
-  margin: 0;
-  color: var(--neu-text-title);
-}
-
-.assistant-hero p {
-  margin: 6px 0 0;
-  max-width: 78ch;
-  color: var(--neu-text-secondary);
-  line-height: 1.5;
-}
-
 /* ------------------------------------------------ fluxo guiado (passos) */
 
 .assistant-steps {
@@ -425,8 +402,7 @@
 .assistant-field input[type="text"],
 .assistant-field input[type="search"],
 .assistant-field select,
-.assistant-inline-form input,
-.assistant-hotkey select {
+.assistant-inline-form input {
   min-width: 0;
   padding: 7px 10px;
   border: 1px solid var(--neu-border-subtle);
@@ -439,8 +415,7 @@
 
 .assistant-field input:focus-visible,
 .assistant-field select:focus-visible,
-.assistant-inline-form input:focus-visible,
-.assistant-hotkey select:focus-visible {
+.assistant-inline-form input:focus-visible {
   outline: none;
   box-shadow: var(--neu-shadow-focus);
 }
@@ -467,29 +442,6 @@
 
 .assistant-inline-form input {
   flex: 1;
-}
-
-.assistant-hotkey {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  color: var(--neu-text-secondary);
-}
-
-.assistant-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: var(--neu-surface-sunken);
-  color: var(--neu-text-primary);
-  font-size: 0.8rem;
-}
-
-.assistant-check input {
-  accent-color: var(--neu-accent);
 }
 
 /* Modelos locais */
@@ -733,10 +685,6 @@
 @media (max-width: 720px) {
   .assistant-step-body {
     padding-left: 18px;
-  }
-
-  .assistant-hero {
-    flex-direction: column;
   }
 }
 
