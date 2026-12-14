@@ -17,7 +17,7 @@ import {
   type DictationState,
   type HotkeyConfig,
 } from "./assistantApi";
-import { ClipboardPaste, Keyboard, Sparkles } from "lucide-react";
+import { BookOpenCheck, ClipboardPaste, Keyboard, Sparkles } from "lucide-react";
 import { usePlatform } from "../platform";
 import { HotkeyEditor, Keycaps, SettingsCard, SplitLayout, Toggle, hotkeyIsUsable, hotkeyParts } from "./AssistantUi";
 import { LearnedWords } from "./LearnedWords";
@@ -389,7 +389,23 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
           </div>
         )}
         <h5 className="dm-subtitle">Palavras aprendidas</h5>
-        <LearnedWords status={status} />
+        {dictCfg.learnedWordsEnabled ? (
+          <LearnedWords status={status} />
+        ) : (
+          <div className="dm-row-between">
+            <p className="dm-muted">
+              Desligadas. Ligue para o Pulse descobrir, com um modelo de voz mais preciso, as palavras que o seu
+              modelo erra e corrigi-las sozinho, com ou sem polimento com IA.
+            </p>
+            <button
+              type="button"
+              className="dm-btn dm-btn-sm"
+              onClick={() => patchDictation({ learnedWordsEnabled: true })}
+            >
+              Ativar
+            </button>
+          </div>
+        )}
       </section>
       <section className="dm-card" aria-label="Histórico de ditados">
         <div className="dm-row-between">
@@ -545,6 +561,19 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
           </label>
         </div>
       </SettingsCard>
+
+      <SettingsCard
+        icon={<BookOpenCheck size={16} />}
+        title="Palavras aprendidas"
+        description="Guarda neste computador o áudio dos últimos 40 ditados para um modelo de voz mais preciso reler e corrige sozinho o que o seu modelo costuma errar. Não precisa do polimento: só o aprendizado usa a IA, e manda apenas texto."
+        action={
+          <Toggle
+            label="Palavras aprendidas"
+            checked={!!dictCfg.learnedWordsEnabled}
+            onChange={v => patchDictation({ learnedWordsEnabled: v })}
+          />
+        }
+      />
 
       <SettingsCard
         icon={<Sparkles size={16} />}

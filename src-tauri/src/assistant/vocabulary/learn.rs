@@ -260,6 +260,9 @@ pub fn learn(app: AppHandle) -> Result<LearnReport, String> {
 
 fn run(app: &AppHandle) -> Result<LearnReport, String> {
     let cfg = config::load();
+    if !cfg.dictation.learned_words_enabled {
+        return Err("Ative as palavras aprendidas na configuração do ditado.".into());
+    }
     let key = crate::subscription_usage::openrouter_key()
         .ok_or("Configure a chave do OpenRouter para aprender palavras.")?;
     let budget = usage_db::current_budget(cfg.daily_budget_usd, cfg.monthly_budget_usd)?;

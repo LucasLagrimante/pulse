@@ -169,11 +169,17 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     }
     // Cancela qualquer escuta anterior do assistente antes de assumir o microfone.
     super::session::cancel_for_external();
-    let audio_file = format!("dictation-{}.pcm", chrono::Utc::now().timestamp_millis());
-    let audio_path = audio_dir().join(&audio_file);
+    // O áudio só é guardado para as palavras aprendidas reler depois.
+    let audio_file = cfg
+        .dictation
+        .learned_words_enabled
+        .then(|| format!("dictation-{}.pcm", chrono::Utc::now().timestamp_millis()));
+    let save_audio = audio_file
+        .as_ref()
+        .map(|f| audio_dir().join(f).to_string_lossy().into_owned());
     if let Ok(mut guard) = rt().lock() {
         guard.active = true;
-        guard.audio_file = Some(audio_file);
+        guard.audio_file = audio_file;
         guard.stt_model = stt.map(|m| m.id.to_owned());
     }
     let next = DictationState {
@@ -194,7 +200,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         continue_seconds: 0.0,
         collect_voice: false,
         manual_stop: true,
-        save_audio: Some(audio_path.to_string_lossy().into_owned()),
+        save_audio,
     }) {
         if let Ok(mut guard) = rt().lock() {
             guard.active = false;
@@ -358,9 +364,11 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
         .map(|mut g| (g.audio_file.take(), g.stt_model.take()))
         .unwrap_or_default();
     // Palavras manuais + aprendidas do modelo que transcreveu (só no ditado).
-    let words =
-        super::vocabulary::custom_words_for(stt_model.as_deref(), &cfg.dictation.custom_words);
-    let cleaned = clean_local_text(&raw_text, cfg.dictation.remove_filler_words, &words);
+    let (words, spellings) = super::vocabulary::for_dictation(&cfg.dictation, stt_model.as_deref());
+    let cleaned = super::vocabulary::apply_learned_spellings(
+        &clean_local_text(&raw_text, cfg.dictation.remove_filler_words, &words),
+        &spellings,
+    );
     // O áudio só fica se o ditado entrar no histórico.
     let audio_file = audio_file.filter(|f| audio_dir().join(f).is_file());
     if cleaned.is_empty() {
@@ -1540,10 +1548,7 @@ pub fn reprocess_entry(id: i64) -> Result<DictationEntry, String> {
     })?;
 
     let cfg = config::load();
-    let words = super::vocabulary::custom_words_for(
-        entry.stt_model.as_deref(),
-        &cfg.dictation.custom_words,
-    );
+    let (words, _) = super::vocabulary::for_dictation(&cfg.dictation, entry.stt_model.as_deref());
     let (polished, prompt_name, model) =
         post_process_with_openrouter(&cfg, &entry.raw_text, &words)?;
     with_db(|conn| {

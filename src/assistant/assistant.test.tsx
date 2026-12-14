@@ -803,7 +803,22 @@ describe("AssistantHub · abas", () => {
     expect(window.localStorage.getItem("pulse.assistant.tab")).toBe("dictation");
     const aside = await screen.findByRole("complementary", { name: "Configuração do ditado" });
     expect(within(aside).getByRole("checkbox", { name: "Atalho global de ditado" })).toBeInTheDocument();
-    expect(await screen.findByText("Nenhuma palavra aprendida ainda.")).toBeInTheDocument();
+    // Palavras aprendidas começam desligadas e não dependem do polimento com IA.
+    const learned = within(aside).getByRole("checkbox", { name: "Palavras aprendidas" });
+    expect(learned).not.toBeChecked();
+    expect(within(aside).getByRole("checkbox", { name: "Polimento com IA" })).not.toBeChecked();
+    expect(screen.queryByText("Nenhuma palavra aprendida ainda.")).not.toBeInTheDocument();
+    fireEvent.click(learned);
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        "assistant_save_config",
+        expect.objectContaining({
+          config: expect.objectContaining({
+            dictation: expect.objectContaining({ learnedWordsEnabled: true, postProcessEnabled: false }),
+          }),
+        }),
+      ),
+    );
     window.localStorage.removeItem("pulse.assistant.tab");
   });
 });

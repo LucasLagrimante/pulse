@@ -151,6 +151,9 @@ pub struct DictationConfig {
     pub auto_submit: bool,
     /// Remove vícios de linguagem comuns ("é...", "hã...", "uh", "um") localmente.
     pub remove_filler_words: bool,
+    /// Palavras aprendidas: guarda o áudio dos últimos ditados para um modelo
+    /// mais preciso reler e aplica o que foi aprendido, com ou sem polimento.
+    pub learned_words_enabled: bool,
 }
 
 impl Default for DictationConfig {
@@ -173,6 +176,7 @@ impl Default for DictationConfig {
             clipboard_handling: "dont_modify".to_owned(),
             auto_submit: false,
             remove_filler_words: true,
+            learned_words_enabled: false,
         }
     }
 }

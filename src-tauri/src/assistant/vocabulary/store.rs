@@ -63,6 +63,27 @@ impl ModelVocabulary {
         self.words.is_empty() && self.suspects.is_empty()
     }
 
+    /// Pares (grafia ouvida, palavra certa), das grafias mais longas para as
+    /// mais curtas. Ver [`learned_spellings`].
+    pub fn spellings(&self) -> Vec<(String, String)> {
+        let mut pairs: Vec<(String, String)> = Vec::new();
+        for word in &self.words {
+            for heard in &word.heard_as {
+                let heard = heard.trim();
+                let lower = heard.to_lowercase();
+                if heard.chars().filter(|c| c.is_alphanumeric()).count() < 4
+                    || lower == word.word.to_lowercase()
+                    || pairs.iter().any(|(h, _)| h.to_lowercase() == lower)
+                {
+                    continue;
+                }
+                pairs.push((heard.to_owned(), word.word.clone()));
+            }
+        }
+        pairs.sort_by_key(|(heard, _)| std::cmp::Reverse(heard.chars().count()));
+        pairs
+    }
+
     /// As palavras, das mais fortes para as mais fracas: mais erradas, depois
     /// mais recentes.
     pub fn words_by_strength(&self) -> Vec<String> {
@@ -159,6 +180,48 @@ pub fn update(change: impl FnOnce(&mut LearnedVocabulary)) -> Result<LearnedVoca
 
     *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some(vocabulary.clone());
     Ok(vocabulary)
+}
+
+/// Grafias que o modelo `model_id` usou para cada palavra aprendida, como
+/// pares (ouvido, certo), das mais longas para as mais curtas. São o que
+/// corrige o ditado sem IA: "jay que grid" não está a uma letra de "jqGrid".
+/// Grafias de menos de 4 letras ficam de fora, para não trocar palavra comum.
+pub fn learned_spellings(model_id: Option<&str>) -> Vec<(String, String)> {
+    model_id
+        .and_then(|id| load().models.get(id).map(ModelVocabulary::spellings))
+        .unwrap_or_default()
+}
+
+/// Troca em `text` cada grafia ouvida pela palavra certa, só como palavras
+/// inteiras e sem diferenciar maiúsculas.
+pub fn apply_learned_spellings(text: &str, pairs: &[(String, String)]) -> String {
+    let mut out = text.to_owned();
+    for (heard, word) in pairs {
+        let pattern = format!(
+            r"(?i)(^|[^\p{{L}}\p{{N}}]){}($|[^\p{{L}}\p{{N}}])",
+            regex::escape(heard).replace(' ', r"\s+")
+        );
+        let Ok(re) = regex::Regex::new(&pattern) else {
+            continue;
+        };
+        if re.is_match(word) {
+            continue;
+        }
+        // Uma segunda passada pega a ocorrência colada na anterior (o
+        // separador é consumido na primeira).
+        for _ in 0..2 {
+            let next = re
+                .replace_all(&out, |c: &regex::Captures| {
+                    format!("{}{}{}", &c[1], word, &c[2])
+                })
+                .into_owned();
+            if next == out {
+                break;
+            }
+            out = next;
+        }
+    }
+    out
 }
 
 /// O vocabulário de um ditado no modelo `model_id`: o do usuário, depois o
@@ -371,6 +434,42 @@ mod tests {
             context: format!("... {heard_as} ..."),
             dictations,
         }
+    }
+
+    #[test]
+    fn grafia_ouvida_vira_a_palavra_certa_sem_ia() {
+        let model = ModelVocabulary {
+            words: vec![
+                LearnedWord {
+                    word: "jqGrid".into(),
+                    count: 3,
+                    heard_as: words(&["jay que grid", "JQ grid"]),
+                    last_seen: 1,
+                },
+                LearnedWord {
+                    word: "Siplan".into(),
+                    count: 1,
+                    heard_as: words(&["sisplan", "sip", "siplan"]),
+                    last_seen: 1,
+                },
+            ],
+            suspects: Vec::new(),
+        };
+        let pairs = model.spellings();
+        // "sip" é curta demais; "siplan" só muda a caixa e o ditado já resolve.
+        assert_eq!(pairs.len(), 3);
+        assert_eq!(pairs[0].0, "jay que grid");
+        let text = "Abre o Jay que  grid no sisplan, sisplan. Sisplanejar não, sip não.";
+        assert_eq!(
+            apply_learned_spellings(text, &pairs),
+            "Abre o jqGrid no Siplan, Siplan. Sisplanejar não, sip não."
+        );
+    }
+
+    #[test]
+    fn palavra_certa_que_contem_a_grafia_nao_e_trocada() {
+        let pairs = vec![("code".to_owned(), "Claude code".to_owned())];
+        assert_eq!(apply_learned_spellings("o code", &pairs), "o code");
     }
 
     #[test]

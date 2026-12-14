@@ -58,6 +58,7 @@ export type DictationConfig = {
   clipboardHandling?: DictationClipboardHandling;
   autoSubmit: boolean;
   removeFillerWords: boolean;
+  learnedWordsEnabled?: boolean;
 };
 
 export type MeetingConfig = {
@@ -199,6 +200,7 @@ export const DEFAULT_DICTATION_CONFIG: DictationConfig = {
   clipboardHandling: "dont_modify",
   autoSubmit: false,
   removeFillerWords: true,
+  learnedWordsEnabled: false,
 };
 
 export const DEFAULT_MEETING_CONFIG: MeetingConfig = {
