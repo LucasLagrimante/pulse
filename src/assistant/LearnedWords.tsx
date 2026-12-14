@@ -39,16 +39,17 @@ function plural(n: number, one: string, many: string): string {
 }
 
 /**
- * Palavras que o modelo de voz errou, aprendidas do histórico de ditados: um
- * modelo mais preciso retranscreve o áudio, a IA compara e o Pulse guarda os
- * termos conferidos. Valem só no ditado e só para o modelo que errou.
+ * Palavras que o modelo de voz errou, aprendidas dos ditados e das reuniões
+ * gravadas: um modelo mais preciso retranscreve o áudio, a IA compara e o
+ * Pulse guarda os termos conferidos. Uma lista só, que vale no ditado e na
+ * reunião, para o modelo que errou.
  */
 export function LearnedWords({ status }: { status: AssistantStatus }) {
   const [vocabulary, setVocabulary] = useState<LearnedVocabulary | null>(null);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<LearnProgress | null>(null);
   const [outcome, setOutcome] = useState<LearnOutcome | null>(null);
-  const [pending, setPending] = useState<number | null>(null);
+  const [pending, setPending] = useState<{ dictations: number; meetings: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ modelId: string; word: string } | null>(null);
   const [draft, setDraft] = useState("");
@@ -64,7 +65,7 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
       const s = await assistantApi.vocabularyStatus();
       setRunning(s.running);
       setProgress(s.progress);
-      setPending(s.pending);
+      setPending({ dictations: s.pending, meetings: s.pendingMeetings ?? 0 });
       if (!s.running) setOutcome(s.last);
     } catch {
       // sem estado: o botão continua disponível
@@ -116,15 +117,21 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
   const summary = useMemo(() => {
     const report = outcome?.report;
     if (!report) return null;
-    if (report.analyzed === 0) {
-      return report.withoutReference.length > 0 ? null : "Nenhum ditado novo para ler.";
+    const meetingLines = report.meetingLines ?? 0;
+    if (report.analyzed === 0 && meetingLines === 0) {
+      return report.withoutReference.length > 0 ? null : "Nada novo para ler nos ditados e reuniões.";
     }
     const all = (perModel: Record<string, string[]>) => Object.values(perModel).flat();
     const learned = all(report.learned);
     const reinforced = all(report.reinforced);
     const suspected = all(report.suspects);
     return [
-      `${plural(report.analyzed, "ditado lido", "ditados lidos")}.`,
+      `${[
+        report.analyzed > 0 ? plural(report.analyzed, "ditado lido", "ditados lidos") : "",
+        meetingLines > 0 ? plural(meetingLines, "fala de reunião lida", "falas de reunião lidas") : "",
+      ]
+        .filter(Boolean)
+        .join(" e ")}.`,
       learned.length > 0 ? `Aprendidas: ${learned.join(", ")}.` : "Nenhuma palavra nova.",
       reinforced.length > 0 ? `Erradas de novo: ${reinforced.join(", ")}.` : "",
       suspected.length > 0 ? `A revisar: ${suspected.join(", ")}.` : "",
@@ -203,7 +210,7 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
         key={w.word}
         className="lw-word"
         title={[
-          `Errada em ${plural(w.count, "ditado", "ditados")}`,
+          `Errada ${plural(w.count, "vez", "vezes")} (ditados e reuniões)`,
           w.heardAs.length > 0 ? `O modelo escreveu: ${w.heardAs.join(", ")}` : "",
         ]
           .filter(Boolean)
@@ -294,8 +301,9 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
         <div className="lw-run-text">
           <strong>Aprender com o histórico</strong>
           <span>
-            Um modelo de voz mais preciso relê os ditados ainda não lidos; a IA do ditado compara e aponta os termos que
-            o seu modelo errou. Só texto vai à IA, nunca áudio.
+            Um modelo de voz mais preciso relê os ditados e as reuniões gravadas ainda não lidos; a IA do ditado compara
+            e aponta os termos que o seu modelo errou. Reuniões longas são lidas aos poucos, 15 minutos de fala por vez.
+            Só texto vai à IA, nunca áudio.
           </span>
         </div>
         <div className="lw-run-controls">
@@ -336,12 +344,24 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
               disabled={!status.keyConfigured}
               onClick={() => void learn()}
             >
-              Aprender agora{pending ? ` · ${pending}` : ""}
+              Aprender agora
             </button>
           )}
         </div>
       </div>
 
+      {!running && pending && pending.dictations + pending.meetings > 0 && (
+        <p className="dm-muted lw-hint">
+          Ainda não lidos:{" "}
+          {[
+            pending.dictations > 0 ? plural(pending.dictations, "ditado", "ditados") : "",
+            pending.meetings > 0 ? plural(pending.meetings, "reunião", "reuniões") : "",
+          ]
+            .filter(Boolean)
+            .join(" e ")}
+          .
+        </p>
+      )}
       {!status.keyConfigured && (
         <p className="dm-warn" role="status">
           Configure a chave do OpenRouter na aba Assistente: é a IA que compara os textos.
@@ -367,8 +387,8 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
       )}
       {!running && missingReference.length > 0 && (
         <p className="dm-warn" role="status">
-          Ditados de {missingReference.map(modelName).join(", ")} ficaram para depois: falta um modelo mais preciso para
-          comparar o áudio.
+          Ditados e reuniões de {missingReference.map(modelName).join(", ")} ficaram para depois: falta um modelo mais
+          preciso para comparar o áudio.
         </p>
       )}
       {(error || outcome?.error) && (

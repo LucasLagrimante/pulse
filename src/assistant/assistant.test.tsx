@@ -819,6 +819,22 @@ describe("AssistantHub · abas", () => {
         }),
       ),
     );
+
+    // A reunião usa a mesma lista e o mesmo interruptor.
+    fireEvent.click(screen.getByRole("tab", { name: /Reuniões/ }));
+    const meetingAside = await screen.findByRole("complementary", { name: "Configuração de reuniões" });
+    const meetingLearned = within(meetingAside).getByRole("checkbox", { name: "Palavras aprendidas nas reuniões" });
+    expect(meetingLearned).not.toBeChecked();
+    vi.mocked(invoke).mockClear();
+    fireEvent.click(meetingLearned);
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith(
+        "assistant_save_config",
+        expect.objectContaining({
+          config: expect.objectContaining({ dictation: expect.objectContaining({ learnedWordsEnabled: true }) }),
+        }),
+      ),
+    );
     window.localStorage.removeItem("pulse.assistant.tab");
   });
 });

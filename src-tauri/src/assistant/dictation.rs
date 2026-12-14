@@ -364,7 +364,7 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
         .map(|mut g| (g.audio_file.take(), g.stt_model.take()))
         .unwrap_or_default();
     // Palavras manuais + aprendidas do modelo que transcreveu (só no ditado).
-    let (words, spellings) = super::vocabulary::for_dictation(&cfg.dictation, stt_model.as_deref());
+    let (words, spellings) = super::vocabulary::for_model(&cfg.dictation, stt_model.as_deref());
     let cleaned = super::vocabulary::apply_learned_spellings(
         &clean_local_text(&raw_text, cfg.dictation.remove_filler_words, &words),
         &spellings,
@@ -1548,7 +1548,7 @@ pub fn reprocess_entry(id: i64) -> Result<DictationEntry, String> {
     })?;
 
     let cfg = config::load();
-    let (words, _) = super::vocabulary::for_dictation(&cfg.dictation, entry.stt_model.as_deref());
+    let (words, _) = super::vocabulary::for_model(&cfg.dictation, entry.stt_model.as_deref());
     let (polished, prompt_name, model) =
         post_process_with_openrouter(&cfg, &entry.raw_text, &words)?;
     with_db(|conn| {

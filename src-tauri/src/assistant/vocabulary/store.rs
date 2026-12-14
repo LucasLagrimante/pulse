@@ -1,9 +1,10 @@
 //! Palavras aprendidas por modelo de reconhecimento de voz, guardadas em
-//! `assistant/learned-vocabulary.json`. Somam-se ao vocabulário manual do
-//! ditado, mas só quando aquele modelo é o do ditado: cada modelo erra
-//! palavras diferentes.
+//! `assistant/learned-vocabulary.json`, venham de ditados ou de reuniões.
+//! Somam-se ao vocabulário manual no ditado e na reunião, mas só quando
+//! aquele modelo é o que transcreve: cada modelo erra palavras diferentes.
 //!
-//! Cada palavra conta em quantos ditados o modelo a errou, para as mais fortes
+//! Cada palavra conta em quantos trechos (ditados ou falas de reunião) o
+//! modelo a errou, para as mais fortes
 //! (as mais erradas) virem primeiro e sobreviverem ao limite. Termos que a IA
 //! viu errados mas não soube corrigir (um produto interno que nenhum modelo
 //! conhece) esperam como suspeitos, para o usuário nomear ou dispensar.
@@ -21,7 +22,7 @@ const MAX_HEARD_AS: usize = 6;
 #[serde(rename_all = "camelCase")]
 pub struct LearnedWord {
     pub word: String,
-    /// Ditados em que o modelo a errou.
+    /// Trechos (ditados ou falas de reunião) em que o modelo a errou.
     pub count: u32,
     /// Como o modelo escreveu, da mais recente para a mais antiga.
     #[serde(default)]

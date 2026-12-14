@@ -1,28 +1,32 @@
-//! Aprende palavras a partir do histórico de ditados. Cada ditado ainda não
-//! lido é retranscrito com um modelo de voz local mais preciso (a referência);
-//! a IA do OpenRouter compara os dois textos, e o pós-processado quando
-//! existe, e aponta os termos que o modelo do ditado errou. Só texto vai à
-//! IA, nunca áudio.
+//! Aprende palavras a partir do histórico de ditados e das reuniões gravadas.
+//! Cada ditado ou fala de reunião ainda não lido é retranscrito com um modelo
+//! de voz local mais preciso (a referência); a IA do OpenRouter compara os
+//! dois textos, e o revisado quando existe (o pós-processado do ditado, a
+//! transcrição revisada da reunião), e aponta os termos que o modelo errou.
+//! Só texto vai à IA, nunca áudio.
 //!
 //! O que a IA propõe é conferido contra os textos antes de ser guardado: a
 //! palavra precisa estar na referência (ou no texto pós-processado) e faltar
-//! no que o modelo do ditado escreveu. Cada palavra conta os ditados em que
-//! foi errada, também depois de aprendida, para as mais fortes se destacarem.
+//! no que o modelo escreveu. Cada palavra conta os trechos em que foi errada,
+//! também depois de aprendida, para as mais fortes se destacarem.
 //!
 //! A IA também aponta termos que parecem errados no que o modelo escreveu mas
 //! que nenhum texto corrige (um produto interno que nenhum modelo conhece).
 //! Esses esperam como suspeitos, com contador, para o usuário nomear ou
 //! dispensar.
 //!
-//! Nunca reunião, nos dois sentidos: só lê `dictation_history` (a reunião
-//! grava em outra pasta), e as palavras aprendidas só entram no ditado
-//! (`dictation::finish_dictation`); a reunião usa só o vocabulário manual.
+//! O aprendizado é um só: o que veio de ditados e de reuniões fica na mesma
+//! lista por modelo de voz e vale nos dois (`dictation::finish_dictation`, a
+//! transcrição ao vivo e a revisão da reunião).
 
+use super::meetings::{self, MeetingSample};
 use super::store::{self, contains_ignoring_case, Hit, SuspectHit};
+use crate::assistant::meeting::writer::Channel;
 use crate::assistant::{config, dictation, host, llm, models, usage_db};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Instant;
@@ -31,6 +35,9 @@ use tauri::{AppHandle, Emitter};
 /// Ditados lidos por execução: a referência é lenta, então uma execução fica
 /// curta e a próxima continua de onde parou.
 const MAX_ENTRIES_PER_RUN: usize = 40;
+/// Fala de reunião relida por execução (15 min), pelo mesmo motivo: uma
+/// reunião longa é lida em várias execuções.
+const MAX_MEETING_MS_PER_RUN: u64 = 15 * 60_000;
 /// Palavras aprendidas guardadas por modelo. Vocabulário demais piora a
 /// correção (mais falsos positivos), então as mais fracas abrem espaço.
 pub const MAX_WORDS_PER_MODEL: usize = 40;
@@ -58,7 +65,7 @@ static LAST_OUTCOME: Mutex<Option<LearnOutcome>> = Mutex::new(None);
 #[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum LearnPhase {
-    /// Retranscrevendo ditados com o modelo de referência.
+    /// Retranscrevendo ditados e falas de reunião com o modelo de referência.
     Transcribing,
     /// Perguntando à IA o que foi errado.
     Comparing,
@@ -77,14 +84,16 @@ pub struct LearnProgress {
 pub struct LearnReport {
     /// Ditados lidos nesta execução.
     pub analyzed: u32,
+    /// Falas de reunião lidas nesta execução.
+    pub meeting_lines: u32,
     /// Palavras novas por id de modelo.
     pub learned: BTreeMap<String, Vec<String>>,
     /// Palavras já aprendidas que o modelo errou de novo, por id de modelo.
     pub reinforced: BTreeMap<String, Vec<String>>,
     /// Termos que a IA não soube corrigir, novos ou vistos de novo, por modelo.
     pub suspects: BTreeMap<String, Vec<String>>,
-    /// Modelos com ditados deixados sem ler: não há modelo mais preciso
-    /// instalado para comparar e o ditado não tem texto pós-processado.
+    /// Modelos com ditados ou reuniões deixados sem ler: não há modelo mais
+    /// preciso instalado para comparar e não há texto revisado.
     pub without_reference: Vec<String>,
     pub cancelled: bool,
 }
@@ -107,12 +116,55 @@ pub struct LearnStatus {
     pub last: Option<LearnOutcome>,
     /// Ditados ainda não lidos pelo aprendizado.
     pub pending: u32,
+    /// Reuniões com falas ainda não lidas.
+    pub pending_meetings: u32,
 }
 
-/// Um ditado com a transcrição de referência e/ou o texto pós-processado.
+/// De onde vem um trecho: um ditado ou uma fala de reunião.
+#[derive(Clone, Debug, PartialEq)]
+enum Source {
+    Dictation(i64),
+    Meeting { dir: PathBuf, index: usize },
+}
+
+/// O áudio de um trecho, para a referência reler.
+#[derive(Clone, Debug)]
+enum Audio {
+    /// Ditado guardado (PCM `f32` 16 kHz).
+    File(PathBuf),
+    /// Recorte de um canal da reunião.
+    Meeting {
+        dir: PathBuf,
+        channel: Channel,
+        start_ms: u64,
+        end_ms: u64,
+    },
+}
+
+impl Audio {
+    fn exists(&self) -> bool {
+        match self {
+            Audio::File(path) => path.is_file(),
+            Audio::Meeting { dir, channel, .. } => dir
+                .join(format!("{}-001.wav", channel.file_prefix()))
+                .is_file(),
+        }
+    }
+}
+
+/// Um trecho ainda não lido: o texto do modelo, o revisado e o áudio.
+#[derive(Clone, Debug)]
+struct Sample {
+    source: Source,
+    original: String,
+    revised: Option<String>,
+    audio: Option<Audio>,
+}
+
+/// Um trecho com a transcrição de referência e/ou o texto revisado.
 #[derive(Clone, Debug)]
 struct Pair {
-    id: i64,
+    source: Source,
     original: String,
     reference: Option<String>,
     post_processed: Option<String>,
@@ -176,6 +228,7 @@ pub fn status() -> LearnStatus {
             .unwrap_or_else(|e| e.into_inner())
             .clone(),
         pending: dictation::count_pending_vocabulary().unwrap_or(0),
+        pending_meetings: meetings::count_pending(),
     }
 }
 
@@ -272,26 +325,50 @@ fn run(app: &AppHandle) -> Result<LearnReport, String> {
             .unwrap_or_else(|| "Orçamento do assistente atingido.".into()));
     }
 
-    let samples = dictation::entries_pending_vocabulary(MAX_ENTRIES_PER_RUN)?;
+    let dictations = dictation::entries_pending_vocabulary(MAX_ENTRIES_PER_RUN)?;
+    let meeting_samples = meetings::pending(MAX_MEETING_MS_PER_RUN);
     let mut report = LearnReport::default();
-    if samples.is_empty() {
+    if dictations.is_empty() && meeting_samples.is_empty() {
         return Ok(report);
     }
 
     let current_stt = models::installed_of(models::ModelKind::Stt, Some(&cfg.stt_model))
         .map(|m| m.id.to_owned())
         .unwrap_or_default();
-    let mut groups: BTreeMap<String, Vec<dictation::VocabularySample>> = BTreeMap::new();
-    for sample in samples {
-        let model = sample
-            .stt_model
-            .clone()
+    let model_or_current = |model: Option<String>| {
+        model
             .filter(|m| !m.is_empty())
-            .unwrap_or_else(|| current_stt.clone());
+            .unwrap_or_else(|| current_stt.clone())
+    };
+    let mut groups: BTreeMap<String, Vec<Sample>> = BTreeMap::new();
+    for sample in dictations {
+        let model = model_or_current(sample.stt_model.clone());
         if model.is_empty() {
             continue;
         }
-        groups.entry(model).or_default().push(sample);
+        groups.entry(model).or_default().push(Sample {
+            source: Source::Dictation(sample.id),
+            revised: sample
+                .post_processed
+                .filter(|text| text.trim() != sample.raw_text.trim()),
+            original: sample.raw_text,
+            audio: sample.audio_path.map(Audio::File),
+        });
+    }
+    // Até onde cada reunião fica lida se tudo der certo; `held` guarda a
+    // primeira fala que precisa ficar para a próxima execução.
+    let mut meeting_upto: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    let mut held: BTreeMap<PathBuf, usize> = BTreeMap::new();
+    for sample in meeting_samples {
+        let model = model_or_current(sample.stt_model.clone());
+        if model.is_empty() {
+            continue;
+        }
+        meeting_upto.insert(sample.dir.clone(), sample.upto);
+        groups
+            .entry(model)
+            .or_default()
+            .extend(meeting_lines(sample));
     }
 
     // Retranscreve tudo primeiro: a referência carrega uma vez por grupo e
@@ -302,10 +379,13 @@ fn run(app: &AppHandle) -> Result<LearnReport, String> {
     let mut done = 0;
     let mut pairs: BTreeMap<String, Vec<Pair>> = BTreeMap::new();
     let mut unreadable: Vec<i64> = Vec::new();
-    for (model_id, samples) in groups {
-        if cancelled() {
-            break;
+    let hold = |held: &mut BTreeMap<PathBuf, usize>, source: &Source| {
+        if let Source::Meeting { dir, index } = source {
+            let first = held.entry(dir.clone()).or_insert(*index);
+            *first = (*first).min(*index);
         }
+    };
+    for (model_id, samples) in groups {
         let reference = pick_reference(&installed, preferred.as_deref(), &model_id)
             .and_then(|id| models::find(&id))
             .and_then(models::host_path);
@@ -313,43 +393,44 @@ fn run(app: &AppHandle) -> Result<LearnReport, String> {
         let mut left_unread = false;
         for sample in samples {
             if cancelled() {
-                break;
+                hold(&mut held, &sample.source);
+                continue;
             }
             emit_progress(app, LearnPhase::Transcribing, done, total);
             done += 1;
-            let post_processed = sample
-                .post_processed
-                .clone()
-                .filter(|text| text.trim() != sample.raw_text.trim());
-            let reference_text = match (&reference, &sample.audio_path) {
-                (Some(dir), Some(path)) if path.is_file() => {
-                    match host::transcribe_pcm_file(path, Some(dir.clone())) {
-                        Ok(text) if !text.trim().is_empty() => Some(text),
-                        Ok(_) => None,
+            let reference_text = match (&reference, &sample.audio) {
+                (Some(dir), Some(audio)) if audio.exists() => {
+                    match transcribe_reference(audio, dir) {
+                        Ok(text) => text,
                         // Fica sem ler: a próxima execução tenta de novo.
                         Err(_) => {
                             left_unread = true;
+                            hold(&mut held, &sample.source);
                             continue;
                         }
                     }
                 }
                 _ => None,
             };
-            if reference_text.is_none() && post_processed.is_none() {
-                if reference.is_none() && sample.audio_path.as_ref().is_some_and(|p| p.is_file()) {
+            if reference_text.is_none() && sample.revised.is_none() {
+                if reference.is_none() && sample.audio.as_ref().is_some_and(Audio::exists) {
                     // Sem modelo para comparar: o áudio espera um modelo mais
                     // preciso ser instalado.
                     left_unread = true;
+                    hold(&mut held, &sample.source);
                 } else {
-                    unreadable.push(sample.id);
+                    match &sample.source {
+                        Source::Dictation(id) => unreadable.push(*id),
+                        Source::Meeting { .. } => report.meeting_lines += 1,
+                    }
                 }
                 continue;
             }
             group_pairs.push(Pair {
-                id: sample.id,
-                original: sample.raw_text,
+                source: sample.source,
+                original: sample.original,
                 reference: reference_text,
-                post_processed,
+                post_processed: sample.revised,
             });
         }
         if reference.is_none() && left_unread {
@@ -371,51 +452,161 @@ fn run(app: &AppHandle) -> Result<LearnReport, String> {
                 .map(move |batch| (model_id.clone(), batch))
         })
         .collect();
+    // Falas de reunião ainda não comparadas: seguram a reunião onde está.
+    let mut uncompared: BTreeSet<(PathBuf, usize)> = batches
+        .iter()
+        .flat_map(|(_, batch)| batch.iter())
+        .filter_map(|pair| match &pair.source {
+            Source::Meeting { dir, index } => Some((dir.clone(), *index)),
+            Source::Dictation(_) => None,
+        })
+        .collect();
     let llm_model = cfg.dictation_model_or_default().to_owned();
     let manual = cfg.dictation.custom_words.clone();
+    let mut failure = None;
     for (index, (model_id, batch)) in batches.iter().enumerate() {
         if cancelled() {
             report.cancelled = true;
             break;
         }
         emit_progress(app, LearnPhase::Comparing, index, batches.len());
-        let known = store::custom_words_for(Some(model_id), &manual);
-        let answer = ask_llm(&key, &llm_model, &cfg.privacy, &render_batch(batch, &known))?;
-        let findings = parse_findings(&answer)?;
-        let hits = filter_candidates(&findings.words, batch, &manual);
-        let suspects = filter_suspects(&findings.unknown, batch, &known, &hits);
-        if !hits.is_empty() || !suspects.is_empty() {
-            let now = store::now();
-            let mut learned_before = Vec::new();
-            store::update(|vocabulary| {
-                let model = vocabulary.models.entry(model_id.clone()).or_default();
-                learned_before = model.words.iter().map(|w| w.word.clone()).collect();
-                store::record_hits(model, &hits, now, MAX_WORDS_PER_MODEL);
-                store::record_suspects(model, &suspects, now, MAX_SUSPECTS_PER_MODEL);
-            })?;
-            for hit in hits {
-                let list = if contains_ignoring_case(&learned_before, &hit.word) {
-                    &mut report.reinforced
-                } else {
-                    &mut report.learned
-                };
-                list.entry(model_id.clone()).or_default().push(hit.word);
-            }
-            if !suspects.is_empty() {
-                report
-                    .suspects
-                    .entry(model_id.clone())
-                    .or_default()
-                    .extend(suspects.into_iter().map(|s| s.heard_as));
+        if let Err(e) = compare_batch(
+            &key,
+            &llm_model,
+            &cfg,
+            &manual,
+            model_id,
+            batch,
+            &mut report,
+        ) {
+            failure = Some(e);
+            break;
+        }
+        for pair in batch {
+            match &pair.source {
+                Source::Dictation(_) => report.analyzed += 1,
+                Source::Meeting { dir, index } => {
+                    uncompared.remove(&(dir.clone(), *index));
+                    report.meeting_lines += 1;
+                }
             }
         }
-        let ids: Vec<i64> = batch.iter().map(|pair| pair.id).collect();
-        dictation::mark_vocabulary_reviewed(&ids)?;
-        report.analyzed += ids.len() as u32;
+    }
+    for (dir, index) in uncompared {
+        hold(&mut held, &Source::Meeting { dir, index });
+    }
+    for (dir, upto) in &meeting_upto {
+        let upto = held.get(dir).map_or(*upto, |first| (*first).min(*upto));
+        meetings::mark_reviewed(dir, upto)?;
+    }
+    if let Some(e) = failure {
+        return Err(e);
     }
     report.cancelled |= cancelled();
     emit_progress(app, LearnPhase::Comparing, batches.len(), batches.len());
     Ok(report)
+}
+
+/// As falas de uma reunião como trechos a ler.
+fn meeting_lines(sample: MeetingSample) -> Vec<Sample> {
+    let dir = sample.dir;
+    sample
+        .lines
+        .into_iter()
+        .map(|line| Sample {
+            source: Source::Meeting {
+                dir: dir.clone(),
+                index: line.index,
+            },
+            revised: line
+                .revised
+                .filter(|text| text.trim() != line.entry.text.trim()),
+            audio: Some(Audio::Meeting {
+                dir: dir.clone(),
+                channel: line.entry.channel,
+                start_ms: line.entry.start_ms,
+                end_ms: line.entry.end_ms,
+            }),
+            original: line.entry.text,
+        })
+        .collect()
+}
+
+/// Relê `audio` com o modelo da pasta `asr_dir`. `Ok(None)` quando não há o
+/// que reler (áudio vazio, referência sem texto).
+fn transcribe_reference(audio: &Audio, asr_dir: &str) -> Result<Option<String>, String> {
+    let text = match audio {
+        Audio::File(path) => host::transcribe_pcm_file(path, Some(asr_dir.to_owned()))?,
+        Audio::Meeting {
+            dir,
+            channel,
+            start_ms,
+            end_ms,
+        } => {
+            let samples = meetings::read_samples(dir, *channel, *start_ms, *end_ms);
+            if samples.is_empty() {
+                return Ok(None);
+            }
+            let tmp_dir = crate::storage::paths::pulse_local_dir();
+            let _ = std::fs::create_dir_all(&tmp_dir);
+            let path = tmp_dir.join(format!("vocab-meeting-{}.pcm", std::process::id()));
+            meetings::write_pcm(&path, &samples)?;
+            let result = host::transcribe_pcm_file(&path, Some(asr_dir.to_owned()));
+            let _ = std::fs::remove_file(&path);
+            result?
+        }
+    };
+    Ok(Some(text).filter(|t| !t.trim().is_empty()))
+}
+
+/// Pergunta à IA o que o modelo errou num lote e guarda o que passar no filtro.
+fn compare_batch(
+    key: &str,
+    llm_model: &str,
+    cfg: &config::AssistantConfig,
+    manual: &[String],
+    model_id: &str,
+    batch: &[Pair],
+    report: &mut LearnReport,
+) -> Result<(), String> {
+    let known = store::custom_words_for(Some(model_id), manual);
+    let answer = ask_llm(key, llm_model, &cfg.privacy, &render_batch(batch, &known))?;
+    let findings = parse_findings(&answer)?;
+    let hits = filter_candidates(&findings.words, batch, manual);
+    let suspects = filter_suspects(&findings.unknown, batch, &known, &hits);
+    if !hits.is_empty() || !suspects.is_empty() {
+        let now = store::now();
+        let mut learned_before = Vec::new();
+        store::update(|vocabulary| {
+            let model = vocabulary.models.entry(model_id.to_owned()).or_default();
+            learned_before = model.words.iter().map(|w| w.word.clone()).collect();
+            store::record_hits(model, &hits, now, MAX_WORDS_PER_MODEL);
+            store::record_suspects(model, &suspects, now, MAX_SUSPECTS_PER_MODEL);
+        })?;
+        for hit in hits {
+            let list = if contains_ignoring_case(&learned_before, &hit.word) {
+                &mut report.reinforced
+            } else {
+                &mut report.learned
+            };
+            list.entry(model_id.to_owned()).or_default().push(hit.word);
+        }
+        if !suspects.is_empty() {
+            report
+                .suspects
+                .entry(model_id.to_owned())
+                .or_default()
+                .extend(suspects.into_iter().map(|s| s.heard_as));
+        }
+    }
+    let ids: Vec<i64> = batch
+        .iter()
+        .filter_map(|pair| match pair.source {
+            Source::Dictation(id) => Some(id),
+            Source::Meeting { .. } => None,
+        })
+        .collect();
+    dictation::mark_vocabulary_reviewed(&ids)
 }
 
 fn ask_llm(
@@ -486,12 +677,12 @@ fn build_batches(pairs: Vec<Pair>, max_chars: usize) -> Vec<Vec<Pair>> {
     batches
 }
 
-const SYSTEM_PROMPT: &str = "Você ajuda a calibrar um modelo de reconhecimento de fala (o modelo de ditado). \
-Para cada ditado você recebe:\n\
-A: o que o modelo de ditado transcreveu (pode ter erros);\n\
+const SYSTEM_PROMPT: &str = "Você ajuda a calibrar um modelo de reconhecimento de fala (o modelo de voz). \
+Cada trecho é um ditado ou uma fala de reunião, e para cada um você recebe:\n\
+A: o que o modelo de voz transcreveu (pode ter erros);\n\
 B (às vezes): a transcrição do mesmo áudio por um modelo mais preciso (referência);\n\
 C (às vezes): o texto final revisado.\n\
-1. Em \"words\", liste os termos que o modelo de ditado escreveu errado e que valeria ensinar a ele como vocabulário: \
+1. Em \"words\", liste os termos que o modelo de voz escreveu errado e que valeria ensinar a ele como vocabulário: \
 nomes próprios, nomes de produtos e empresas, siglas, termos técnicos, jargões, palavras estrangeiras ou incomuns. \
 Dê a grafia correta como aparece em B ou C, e em heard_as como A escreveu. \
 Inclua também os termos da lista de já conhecidos que A escreveu errado de novo: isso conta quantas vezes o modelo erra cada um.\n\
@@ -511,7 +702,7 @@ fn render_batch(batch: &[Pair], known: &[String]) -> String {
     }
     for (index, pair) in batch.iter().enumerate() {
         out.push_str(&format!(
-            "Ditado {}\nA: {}\n",
+            "Trecho {}\nA: {}\n",
             index + 1,
             pair.original.trim()
         ));
@@ -679,7 +870,7 @@ mod tests {
         post_processed: Option<&str>,
     ) -> Pair {
         Pair {
-            id,
+            source: Source::Dictation(id),
             original: original.into(),
             reference: reference.map(Into::into),
             post_processed: post_processed.map(Into::into),

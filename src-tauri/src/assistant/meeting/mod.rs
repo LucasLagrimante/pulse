@@ -131,6 +131,19 @@ pub fn is_active() -> bool {
     rt().lock().map(|g| g.active.is_some()).unwrap_or(false)
 }
 
+/// A pasta da reunião que está gravando (ou terminando de gravar).
+pub fn recording_name() -> Option<String> {
+    let guard = rt().lock().unwrap_or_else(|e| e.into_inner());
+    guard
+        .active
+        .as_ref()
+        .map(|a| a.name.clone())
+        .or_else(|| match guard.status.phase.as_str() {
+            "finishing" | "summarizing" => guard.status.overlay_card_name.clone(),
+            _ => None,
+        })
+}
+
 pub fn status() -> MeetingStatus {
     let mut guard = rt().lock().unwrap_or_else(|e| e.into_inner());
     if let Some(active) = guard.active.as_ref() {
@@ -257,12 +270,15 @@ pub fn start_meeting(app: &AppHandle) -> Result<MeetingStatus, String> {
         return Ok(status());
     }
     let cfg = config::load();
-    if super::models::installed_of(super::models::ModelKind::Stt, Some(&cfg.stt_model)).is_none() {
+    let Some(stt_model) =
+        super::models::installed_of(super::models::ModelKind::Stt, Some(&cfg.stt_model))
+            .map(|m| m.id.to_owned())
+    else {
         return Err(
             "Nenhum modelo de reconhecimento de voz instalado. Baixe um modelo na aba Assistente."
                 .into(),
         );
-    }
+    };
     if !host::is_available() {
         return Err("Componente de voz do assistente indisponível nesta instalação.".into());
     }
@@ -274,6 +290,12 @@ pub fn start_meeting(app: &AppHandle) -> Result<MeetingStatus, String> {
     let name = chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string();
     let dir = history::meetings_root().join(&name);
     let writer = Arc::new(TranscriptWriter::new(dir.clone())?);
+    super::vocabulary::meetings::record_model(&dir, &stt_model);
+    // Palavras aprendidas (de ditados e reuniões) corrigem as falas ao vivo.
+    let learned = cfg
+        .dictation
+        .learned_words_enabled
+        .then(|| super::vocabulary::for_model(&cfg.dictation, Some(&stt_model)));
 
     let stop = Arc::new(AtomicBool::new(false));
     let (utt_tx, utt_rx) = mpsc::channel::<(Channel, Utterance)>();
@@ -286,7 +308,13 @@ pub fn start_meeting(app: &AppHandle) -> Result<MeetingStatus, String> {
             for (channel, utt) in utt_rx {
                 match host::transcribe_pcm(SAMPLE_RATE, &utt.samples) {
                     Ok((text, _stt_ms)) => {
-                        let cleaned = text.trim().to_owned();
+                        let mut cleaned = text.trim().to_owned();
+                        if let Some((words, spellings)) = &learned {
+                            cleaned = super::vocabulary::apply_learned_spellings(
+                                &dictation::apply_custom_words(&cleaned, words),
+                                spellings,
+                            );
+                        }
                         if cleaned.is_empty() {
                             continue;
                         }

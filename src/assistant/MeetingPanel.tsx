@@ -16,7 +16,7 @@ import {
   type MeetingStatus,
   type MeetingStopAction,
 } from "./assistantApi";
-import { Keyboard, PhoneCall, Sparkles } from "lucide-react";
+import { BookOpenCheck, Keyboard, PhoneCall, Sparkles } from "lucide-react";
 import { usePlatform } from "../platform";
 import { HotkeyEditor, Keycaps, SettingsCard, SplitLayout, Toggle, hotkeyIsUsable, hotkeyParts } from "./AssistantUi";
 import { MiniMarkdown } from "./MiniMarkdown";
@@ -611,6 +611,23 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
             label="Detecção automática de chamadas"
             checked={meetCfg.autoDetectCalls}
             onChange={v => patchMeeting({ autoDetectCalls: v })}
+          />
+        }
+      />
+
+      <SettingsCard
+        icon={<BookOpenCheck size={16} />}
+        title="Palavras aprendidas"
+        description="A mesma lista do ditado: aprende também com as reuniões gravadas e corrige as falas ao vivo e a revisão da IA. A lista e o botão Aprender agora ficam em Ditado → Vocabulário."
+        action={
+          <Toggle
+            label="Palavras aprendidas nas reuniões"
+            checked={Boolean(status.config.dictation?.learnedWordsEnabled)}
+            onChange={v =>
+              void onSaveConfig({
+                dictation: { ...(status.config.dictation ?? DEFAULT_DICTATION_CONFIG), learnedWordsEnabled: v },
+              })
+            }
           />
         }
       />

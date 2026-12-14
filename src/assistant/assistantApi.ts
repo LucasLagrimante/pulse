@@ -118,7 +118,10 @@ export type ModelVocabulary = { words: LearnedWord[]; suspects: VocabularySuspec
 export type LearnedVocabulary = { models: Record<string, ModelVocabulary>; referenceModel: string | null };
 export type LearnProgress = { phase: "transcribing" | "comparing"; done: number; total: number };
 export type LearnReport = {
+  /** Ditados lidos. */
   analyzed: number;
+  /** Falas de reunião lidas. */
+  meetingLines?: number;
   learned: Record<string, string[]>;
   reinforced: Record<string, string[]>;
   suspects: Record<string, string[]>;
@@ -132,6 +135,8 @@ export type LearnStatus = {
   last: LearnOutcome | null;
   /** Ditados ainda não lidos pelo aprendizado. */
   pending: number;
+  /** Reuniões com falas ainda não lidas. */
+  pendingMeetings?: number;
 };
 
 export type MeetingStopAction = "transcribe" | "summarize" | "nothing";

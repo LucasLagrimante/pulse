@@ -37,7 +37,7 @@ const vocabulary: LearnedVocabulary = {
   referenceModel: null,
 };
 
-const idle: LearnStatus = { running: false, progress: null, last: null, pending: 7 };
+const idle: LearnStatus = { running: false, progress: null, last: null, pending: 7, pendingMeetings: 2 };
 
 function mockBackend(overrides: Record<string, unknown> = {}) {
   vi.mocked(invoke).mockImplementation((cmd: string) => {
@@ -63,7 +63,8 @@ describe("LearnedWords", () => {
     // Suspeito dispensado não aparece.
     expect(within(model).getByText("planejá")).toBeInTheDocument();
     expect(within(model).queryByText("velho")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Aprender agora · 7" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Aprender agora" })).toBeEnabled();
+    expect(screen.getByText(/Ainda não lidos: 7 ditados e 2 reuniões/)).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Automático (Parakeet Ultra)" })).toBeInTheDocument();
   });
 
@@ -74,6 +75,7 @@ describe("LearnedWords", () => {
         last: {
           report: {
             analyzed: 3,
+            meetingLines: 120,
             learned: { "parakeet-ultra-int8": ["jqGrid"] },
             reinforced: {},
             suspects: {},
@@ -85,7 +87,7 @@ describe("LearnedWords", () => {
       },
     });
     render(<LearnedWords status={status()} />);
-    expect(await screen.findByText(/3 ditados lidos\. Aprendidas: jqGrid\./)).toBeInTheDocument();
+    expect(await screen.findByText(/3 ditados lidos e 120 falas de reunião lidas\. Aprendidas: jqGrid\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Aprender agora/ }));
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("vocabulary_learn"));
     expect(screen.getByRole("button", { name: "Parar" })).toBeInTheDocument();

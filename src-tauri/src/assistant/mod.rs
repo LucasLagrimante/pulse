@@ -940,6 +940,7 @@ pub async fn vocabulary_status() -> vocabulary::learn::LearnStatus {
             progress: None,
             last: None,
             pending: 0,
+            pending_meetings: 0,
         })
 }
 

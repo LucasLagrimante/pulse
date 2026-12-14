@@ -348,8 +348,8 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
           <div>
             <h4>Vocabulário</h4>
             <p className="dm-muted">
-              Nomes próprios, marcas e termos técnicos que o ditado escreve do seu jeito. Os seus valem sempre; os
-              aprendidos valem só para o modelo de voz que errou.
+              Nomes próprios, marcas e termos técnicos que o ditado e a reunião escrevem do seu jeito. Os seus valem
+              sempre; os aprendidos (de ditados e reuniões) valem nos dois, para o modelo de voz que errou.
             </p>
           </div>
         </div>
@@ -395,7 +395,7 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
           <div className="dm-row-between">
             <p className="dm-muted">
               Desligadas. Ligue para o Pulse descobrir, com um modelo de voz mais preciso, as palavras que o seu
-              modelo erra e corrigi-las sozinho, com ou sem polimento com IA.
+              modelo erra nos ditados e nas reuniões e corrigi-las sozinho nos dois, com ou sem polimento com IA.
             </p>
             <button
               type="button"
@@ -565,7 +565,7 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
       <SettingsCard
         icon={<BookOpenCheck size={16} />}
         title="Palavras aprendidas"
-        description="Guarda neste computador o áudio dos últimos 40 ditados para um modelo de voz mais preciso reler e corrige sozinho o que o seu modelo costuma errar. Não precisa do polimento: só o aprendizado usa a IA, e manda apenas texto."
+        description="Aprende com os ditados e as reuniões gravadas e corrige sozinho, nos dois, o que o seu modelo costuma errar. Guarda neste computador o áudio dos últimos 40 ditados para um modelo de voz mais preciso reler (a reunião já guarda o dela). Não precisa do polimento: só o aprendizado usa a IA, e manda apenas texto."
         action={
           <Toggle
             label="Palavras aprendidas"
