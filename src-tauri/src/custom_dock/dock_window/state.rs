@@ -1885,7 +1885,32 @@ impl DockState {
                 GWL_EXSTYLE,
                 prev_ex & !(WS_EX_NOACTIVATE.0 as isize),
             );
+            // Reaplica o estilo na hora: sem SWP_FRAMECHANGED o Windows continua
+            // tratando a janela como não-ativável e o popup fecha ao mover o mouse.
+            let _ = SetWindowPos(
+                self.hwnd,
+                Some(self.z_anchor()),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+            // `SetForegroundWindow` de um processo em segundo plano é recusado e o
+            // popup ficava "inativo" — fechava ao levar o cursor para as opções.
+            // O AttachThreadInput destrava a troca de foco (mesma técnica do foco
+            // de janelas) e deixa o menu realmente modal.
+            let foreground = GetForegroundWindow();
+            let mut fg_pid = 0u32;
+            let fg_thread = GetWindowThreadProcessId(foreground, Some(&mut fg_pid));
+            let own_thread = GetCurrentThreadId();
+            let attached = fg_thread != 0
+                && fg_thread != own_thread
+                && AttachThreadInput(own_thread, fg_thread, true).as_bool();
             let _ = SetForegroundWindow(self.hwnd);
+            if attached {
+                let _ = AttachThreadInput(own_thread, fg_thread, false);
+            }
             let selected = TrackPopupMenu(
                 menu,
                 TPM_LEFTALIGN | TPM_BOTTOMALIGN | TPM_RETURNCMD | TPM_RIGHTBUTTON,
