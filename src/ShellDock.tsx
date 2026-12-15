@@ -204,7 +204,7 @@ export function ShellDock() {
   // não sobem por cima do menu.
   const sizes = magnifiedSizes(slots, iconSize, menu ? null : pointerX, magnification);
   // A pílula acompanha o maior ícone ampliado, para o zoom nunca vazar da moldura.
-  const pillHeight = dockPillHeight(sizes, iconSize);
+  const pillHeight = dockPillHeight(slots, sizes, iconSize);
   const separators = useMemo(() => (menu ? menuSeparators(menu.entries) : new Set<number>()), [menu]);
 
   // O tamanho da janela acompanha o conteúdo; só reenvia quando muda.

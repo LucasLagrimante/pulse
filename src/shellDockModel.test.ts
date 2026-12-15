@@ -23,6 +23,7 @@ import {
   settleLaunchBounces,
   trashLabel,
   visibleDockWidgets,
+  type DockSlot,
   type ShellDockItem,
 } from "./shellDockModel";
 
@@ -223,8 +224,25 @@ describe("settleLaunchBounces", () => {
 
 describe("dockPillHeight", () => {
   it("acompanha o maior ícone ampliado e nunca fica abaixo do base", () => {
-    expect(dockPillHeight([48, 48], 48)).toBe(64);
-    expect(dockPillHeight([48, 77, 52], 48)).toBe(93);
-    expect(dockPillHeight([], 48)).toBe(64);
+    const slots: DockSlot[] = [
+      { kind: "files" },
+      { kind: "item", index: 0 },
+      { kind: "item", index: 1 },
+    ];
+    expect(dockPillHeight(slots, [48, 48, 48], 48)).toBe(64);
+    expect(dockPillHeight(slots, [48, 77, 52], 48)).toBe(93);
+    expect(dockPillHeight([], [], 48)).toBe(64);
+  });
+
+  it("ignora a largura de widgets e separadores, que nunca ampliam", () => {
+    const soWidgets = buildDockSlots([], ["clock", "trash"]);
+    expect(dockPillHeight(soWidgets, magnifiedSizes(soWidgets, 48, null, true), 48)).toBe(64);
+
+    const comIcone = buildDockSlots([item("clock")], ["clock"]);
+    const semHover = magnifiedSizes(comIcone, 48, null, true);
+    expect(dockPillHeight(comIcone, semHover, 48)).toBe(64);
+
+    const noIcone = magnifiedSizes(comIcone, 48, slotCenters(comIcone, 48)[2], true);
+    expect(dockPillHeight(comIcone, noIcone, 48)).toBe(93);
   });
 });
