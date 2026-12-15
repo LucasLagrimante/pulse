@@ -1,0 +1,163 @@
+/* Popup "Transcrições" da Barra Superior do Shell. Só tokens do tema. */
+
+.shell-transcripts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  padding: 4px 0 10px;
+  flex-shrink: 0;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.shell-transcripts .flyout-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.shell-transcripts-section {
+  margin-top: 6px;
+}
+
+.shell-transcripts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell-transcripts-meeting {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shell-transcripts-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--neu-divider);
+  border-radius: 4px;
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  font: inherit;
+  font-size: .66rem;
+  text-align: left;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease;
+}
+
+.shell-transcripts-row:hover:not(:disabled) {
+  background: var(--neu-surface-hover);
+}
+
+.shell-transcripts-row:disabled {
+  cursor: default;
+  opacity: .7;
+}
+
+.shell-transcripts-row.is-copied {
+  border-color: var(--neu-success);
+}
+
+.shell-transcripts-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* Duas linhas do texto: o bastante para reconhecer o ditado sem abrir. */
+.shell-transcripts-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+
+.shell-transcripts-body small {
+  color: var(--neu-text-muted);
+  font-size: .58rem;
+}
+
+.shell-transcripts-action {
+  display: inline-grid;
+  place-items: center;
+  color: var(--neu-text-secondary);
+}
+
+.shell-transcripts-row.is-copied .shell-transcripts-action {
+  color: var(--neu-success);
+}
+
+.shell-transcripts-summary,
+.shell-transcripts-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  color: var(--neu-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.shell-transcripts-summary {
+  align-self: flex-end;
+  padding: 1px 4px;
+  font-size: .58rem;
+}
+
+.shell-transcripts-summary:hover:not(:disabled),
+.shell-transcripts-icon-btn:hover:not(:disabled) {
+  color: var(--neu-accent);
+}
+
+.shell-transcripts-icon-btn {
+  padding: 2px;
+}
+
+.shell-transcripts-summary:disabled,
+.shell-transcripts-icon-btn:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.shell-transcripts-muted,
+.shell-transcripts-message {
+  margin: 0;
+  color: var(--neu-text-muted);
+  font-size: .62rem;
+}
+
+.shell-transcripts-message {
+  color: var(--neu-danger);
+}
+
+.shell-transcripts-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 7px 10px;
+  border: 1px solid var(--neu-divider);
+  border-radius: 4px;
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  font: inherit;
+  font-size: .64rem;
+  cursor: pointer;
+}
+
+.shell-transcripts-open:hover {
+  background: var(--neu-surface-hover);
+}

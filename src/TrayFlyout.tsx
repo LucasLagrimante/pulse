@@ -51,6 +51,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
 import { type ResourceKind, ResourceProcessPanel } from "./ResourceProcessPanel";
 import { ShellBrightnessPanel, ShellNetworkPanel } from "./ShellSystemPanels";
 import { ShellMediaPanel } from "./ShellMediaPanel";
+import { ShellTranscriptsPanel } from "./ShellTranscriptsPanel";
 import { type NavigationItem } from "./appShared";
 import { useProcessIcons } from "./processIcons";
 import { useDialogA11y, type DialogA11yOptions } from "./ui/dialogA11y";
@@ -152,7 +153,7 @@ export function TrayFlyout({
   }, []);
   const [peripheralBatteryEnabled, setPeripheralBatteryEnabled] = useState(false);
   const [customDockEnabled, setCustomDockEnabled] = useState(false);
-  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "media" | "quotas" | "clock" | "peripherals" | "brightness" | ResourceKind>("full");
+  const [flyoutMode, setFlyoutMode] = useState<"full" | "audio" | "media" | "quotas" | "clock" | "peripherals" | "brightness" | "transcripts" | ResourceKind>("full");
   const [resourceRefreshToken, setResourceRefreshToken] = useState(0);
   const [peripheralSnapshot, setPeripheralSnapshot] = useState<PeripheralBatterySnapshot | null>(null);
   const flyoutContainerRef = useRef<HTMLElement | null>(null);
@@ -247,6 +248,7 @@ export function TrayFlyout({
         mode === "gpu" ||
         mode === "network" ||
         mode === "brightness" ||
+        mode === "transcripts" ||
         mode === "full"
       ) {
         setFlyoutMode(mode);
@@ -800,6 +802,8 @@ export function TrayFlyout({
                       ? "BRILHO DA TELA"
                       : flyoutMode === "media"
                         ? "TOCADOR DE MÍDIA"
+                        : flyoutMode === "transcripts"
+                          ? "TRANSCRIÇÕES RECENTES"
                         : "PAINEL RÁPIDO";
 
   const showMetricsSection = flyoutMode === "full" && !customDockEnabled;
@@ -909,6 +913,8 @@ export function TrayFlyout({
         {flyoutMode === "brightness" && <ShellBrightnessPanel isForeground={isForeground} />}
 
         {flyoutMode === "media" && <ShellMediaPanel isForeground={isForeground} />}
+
+        {flyoutMode === "transcripts" && <ShellTranscriptsPanel isForeground={isForeground} />}
 
         {isResourcePanel && (
           <ResourceProcessPanel

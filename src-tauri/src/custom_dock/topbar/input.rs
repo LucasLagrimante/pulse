@@ -86,6 +86,13 @@ impl TopBarState {
                 // Foca ou traz o aplicativo ativo para a frente se minimizado.
             }
             HitAction::FilesButton => crate::custom_dock::open_standalone_files_window(),
+            HitAction::TranscriptsButton => crate::custom_dock::toggle_shell_popup_at(
+                "transcripts",
+                center_x,
+                bottom_y,
+                self.monitor,
+                self.scale,
+            ),
             HitAction::Widget(id) => match id.as_str() {
                 "cpu" | "ram" | "gpu" | "network" => crate::custom_dock::toggle_shell_popup_at(
                     match id.as_str() {
