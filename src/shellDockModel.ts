@@ -247,6 +247,12 @@ export function magnifiedSizes(
   });
 }
 
+/** Altura da pílula: acompanha o maior ícone ampliado (nunca menor que o tamanho base). */
+export function dockPillHeight(sizes: readonly number[], iconSize: number): number {
+  const tallest = sizes.reduce((max, size) => (Number.isFinite(size) && size > max ? size : max), iconSize);
+  return tallest + 2 * DOCK_PILL_PAD;
+}
+
 /** Ícones que ainda não estão no cache, sem repetir e sem os já pedidos. */
 export function missingIconIds(
   items: readonly ShellDockItem[],

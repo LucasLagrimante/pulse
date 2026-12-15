@@ -7,6 +7,7 @@ import {
   dockReserveHeight,
   dockWindowHeight,
   fallbackTile,
+  dockPillHeight,
   magnifiedSizes,
   magnifyScale,
   missingIconIds,
@@ -217,5 +218,13 @@ describe("settleLaunchBounces", () => {
     expect(
       settleLaunchBounces({ a: start }, [item("a", { windowCount: 0 })], 1000 + LAUNCH_BOUNCE_TIMEOUT_MS),
     ).toEqual({});
+  });
+});
+
+describe("dockPillHeight", () => {
+  it("acompanha o maior ícone ampliado e nunca fica abaixo do base", () => {
+    expect(dockPillHeight([48, 48], 48)).toBe(64);
+    expect(dockPillHeight([48, 77, 52], 48)).toBe(93);
+    expect(dockPillHeight([], 48)).toBe(64);
   });
 });
