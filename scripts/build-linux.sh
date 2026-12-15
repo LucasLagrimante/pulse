@@ -4,8 +4,8 @@
 # ============================================================================
 #
 #  USO (em Linux nativo ou WSL com toolchain Linux instalado):
-#    npm run build:linux                       # frontend + .deb + .AppImage + sync landing
-#    npm run build:linux -- --no-landing       # sem tocar em landing/
+#    npm run build:linux                       # frontend + .deb + .AppImage (não toca em landing/)
+#    npm run build:linux -- --landing          # também sincroniza landing/ com o bundle local
 #    npm run build:linux -- --rust             # reaproveita dist/ atual
 #    npm run build:linux -- --install          # instala o .deb gerado via apt
 #    npm run build:linux:rpm                   # gera pacote .rpm (requer rpmbuild)
@@ -21,14 +21,15 @@ fi
 
 SKIP_FRONTEND=0
 RUN_INSTALL=0
-SYNC_LANDING=1
+SYNC_LANDING=0
 BUNDLES="deb,appimage"
 
 for arg in "$@"; do
   case "$arg" in
     --rust) SKIP_FRONTEND=1 ;;
     --install) RUN_INSTALL=1 ;;
-    --no-landing) SYNC_LANDING=0 ;;
+    --landing) SYNC_LANDING=1 ;;
+    --no-landing) SYNC_LANDING=0 ;; # padrão; aceito por compatibilidade
     --rpm) BUNDLES="rpm" ;;
     --all) BUNDLES="deb,appimage,rpm" ;;
     *) echo "argumento desconhecido: $arg" >&2; exit 2 ;;
@@ -127,7 +128,7 @@ if [ "$SYNC_LANDING" -eq 1 ]; then
   echo "==> 4/4  sincronizando metadados com a Landing Page"
   node scripts/sync-landing.mjs
 else
-  echo "==> 4/4  sync da Landing Page ignorado (--no-landing)"
+  echo "==> 4/4  landing/ intocada (publicada pelo CI; --landing para sincronizar localmente)"
 fi
 
 echo

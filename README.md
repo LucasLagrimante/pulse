@@ -81,23 +81,23 @@ O primeiro build demora mais porque o Cargo precisa baixar e compilar as depend�
 
 No Windows o formato padrão em `src-tauri/tauri.conf.json` é NSIS (`"targets": "nsis"`). Linux e macOS sobrepõem esse alvo em `src-tauri/tauri.linux.conf.json` e `src-tauri/tauri.macos.conf.json`, mesclados automaticamente pelo Tauri na plataforma correspondente.
 
-`npm run build:native` detecta a máquina atual automaticamente: no **WSL** compila para Windows (MSVC + NSIS); em **Linux nativo** delega para `scripts/build-linux.sh`; no **macOS** delega para `scripts/build-macos.sh`. Todos os scripts aceitam as mesmas flags (`--rust`, `--install`, `--no-landing`).
+`npm run build:native` detecta a máquina atual automaticamente: no **WSL** compila para Windows (MSVC + NSIS); em **Linux nativo** delega para `scripts/build-linux.sh`; no **macOS** delega para `scripts/build-macos.sh`. Todos os scripts aceitam as mesmas flags (`--rust`, `--install`, `--landing`). Por padrão nenhum build local toca em `landing/`: a landing publicada é gerada pelo CI a partir da Release.
 
 ### Windows via WSL (fluxo principal do projeto)
 
-O repositório vive no WSL e o backend é compilado no Windows (MSVC) pelo `scripts/build-native.sh`. Só o instalador local, sem alterar `landing/`:
+O repositório vive no WSL e o backend é compilado no Windows (MSVC) pelo `scripts/build-native.sh`:
 
 ```bash
-npm run build:native -- --no-landing
+npm run build:native
 ```
 
 | Comando | O que faz |
 | :--- | :--- |
-| `npm run build:native -- --no-landing` | Frontend + Rust + instalador NSIS, sem sincronizar a Landing Page |
-| `npm run build:native` | Igual, mas ao final sincroniza versão/SHA-256 em `landing/` e `../pulse-lp` |
-| `npm run build:native -- --rust --no-landing` | Reaproveita o `dist/` atual e recompila só backend + instalador |
-| `npm run build:native -- --install --no-landing` | Gera o instalador e já o abre (pede elevação via UAC se necessário) |
-| `npm run build:native -- --linux --no-landing` | Força build Linux (`.deb` + `.AppImage`) mesmo dentro do WSL |
+| `npm run build:native` | Frontend + Rust + instalador NSIS (não toca em `landing/`) |
+| `npm run build:native -- --landing` | Igual, mas grava versão/SHA-256 do bundle local em `landing/` e `../pulse-lp` (só pré-visualização; não commitar) |
+| `npm run build:native -- --rust` | Reaproveita o `dist/` atual e recompila só backend + instalador |
+| `npm run build:native -- --install` | Gera o instalador e já o abre (pede elevação via UAC se necessário) |
+| `npm run build:native -- --linux` | Força build Linux (`.deb` + `.AppImage`) mesmo dentro do WSL |
 
 `npm run tauri:build` e `npm run tauri:build:install` são apelidos do mesmo script.
 
@@ -123,10 +123,9 @@ src-tauri/target/release/bundle/nsis/Pulse_<versão>_x64-setup.exe
 ### Linux (`.deb`, `.AppImage` e `.rpm`)
 
 ```bash
-npm run build:linux -- --no-landing      # gera .deb + .AppImage e SHA256SUMS-linux.txt
-npm run build:linux                      # igual + sincroniza metadados na Landing Page
+npm run build:linux                      # gera .deb + .AppImage e SHA256SUMS-linux.txt
 npm run build:linux -- --install         # gera e instala o .deb via apt
-npm run build:linux:rpm -- --no-landing  # opcional: gera .rpm (requer rpmbuild)
+npm run build:linux:rpm                  # opcional: gera .rpm (requer rpmbuild)
 ```
 
 Saída Linux:
@@ -144,7 +143,7 @@ O `scripts/build-linux.sh` limpa pacotes de versões antigas, verifica `webkit2g
 O CI e o release do macOS estão **desativados**: não há instalador publicado. Os scripts abaixo seguem como ponto de partida do port.
 
 ```bash
-npm run build:macos -- --no-landing      # gera .app + .dmg e SHA256SUMS-macos.txt
+npm run build:macos                      # gera .app + .dmg e SHA256SUMS-macos.txt
 ```
 
 O pacote `.dmg` gerado (macOS 11+, Apple Silicon no CI) **não é assinado nem notarizado**: o Gatekeeper bloqueia a primeira abertura (clique com o botão direito → **Abrir**, ou `xattr -dr com.apple.quarantine /Applications/Pulse.app`). Vários módulos ainda aparecem como indisponíveis no macOS e não foram validados em hardware.
@@ -157,11 +156,10 @@ O release oficial é disparado por tag anotada `v<versão>` no workflow [`.githu
 2. **Linux x86_64**: `Pulse_<versão>_amd64.deb`, `Pulse_<versão>_amd64.AppImage` e `SHA256SUMS-linux.txt`
 3. **macOS Apple Silicon (experimental)**: `Pulse_<versão>_aarch64.dmg` e `SHA256SUMS-macos.txt`
 
-Depois que o workflow termina:
+Depois que ele termina, o workflow [`.github/workflows/landing-sync.yml`](.github/workflows/landing-sync.yml) roda `npm run lp:sync:release` (SHA-256 dos assets publicados) e publica no repositório `pulse-lp`, que faz o deploy do site. O `landing/` deste repositório é só o modelo: versão e SHA-256 dele não são atualizados aqui.
 
 ```bash
-npm run lp:sync:release                  # lê os assets publicados (Windows + Linux + macOS), grava SHA-256 em release.json/landing e espelha em ../pulse-lp
-node scripts/release.mjs verify <versão> # valida Release, landing local e release.json no ar para todas as plataformas publicadas
+node scripts/release.mjs verify <versão> # valida a Release e o release.json no ar para todas as plataformas publicadas
 ```
 
 Para publicação manual de fallback a partir de builds locais sem assinatura:

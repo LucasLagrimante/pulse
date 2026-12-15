@@ -2,10 +2,13 @@
 // experimental), metadados de versão/tamanho/SHA-256 e artefatos da Landing Page
 // (em `landing/` e, se existir, no repo irmão `../pulse-lp`).
 //
-// Executado automaticamente ao final de `scripts/build-native.sh`,
-// `scripts/build-linux.sh` ou via `npm run lp:sync`. Depois que o CI publica os
-// instaladores na Release, use `npm run lp:sync:release` (lê os SHA-256 reais dos
-// assets publicados na GitHub Release, nunca dos bundles locais).
+// Publicação oficial: `.github/workflows/landing-sync.yml` roda
+// `npm run lp:sync:release` (SHA-256 dos assets da GitHub Release, nunca dos
+// bundles locais) e commita só no `pulse-lp`. As alterações em `landing/` deste
+// repositório ficam no runner: aqui `landing/` é modelo, não fonte da versão.
+//
+// Uso local (`npm run lp:sync` ou build com `--landing`) serve só para pré-visualizar
+// e grava o hash de um bundle não publicado: não commite o resultado.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {

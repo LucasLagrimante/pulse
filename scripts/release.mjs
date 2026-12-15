@@ -12,7 +12,7 @@
 //        tipo diferente do decidido, ou major: exige --confirmado do usuário.
 //        --from <tag>: base explícita (renumeração); a versão nova = base + tipo.
 //   node scripts/release.mjs notes                       imprime as notas desde a última tag
-//   node scripts/release.mjs verify [versão]             confere Release, asset, landing e release.json no ar
+//   node scripts/release.mjs verify [versão]             confere Release, assets e release.json no ar
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -317,11 +317,9 @@ switch (command) {
       rmSync(downloadDir, { recursive: true, force: true });
     }
 
-    const local = JSON.parse(readFileSync(join(root, "landing", "public", "release.json"), "utf8"));
-    for (const issue of verifyManifestHashes(local, version, expectedHashes, "landing/public/release.json")) {
-      problems.push(`${issue}; rode npm run lp:sync:release`);
-    }
-
+    // A fonte da verdade é o release.json no ar (pulse-lp, publicado pelo
+    // landing-sync.yml). O landing/public/release.json deste repositório é só
+    // modelo: o CI não o commita aqui, então compará-lo daria falso alarme.
     let live = null;
     try {
       const response = await fetch(`${LIVE_RELEASE_JSON}?v=${Date.now()}`, { headers: { "cache-control": "no-cache" } });
@@ -331,7 +329,7 @@ switch (command) {
     }
     if (live) {
       for (const issue of verifyManifestHashes(live, version, expectedHashes, LIVE_RELEASE_JSON)) {
-        problems.push(`${issue} (deploy do pulse-lp pendente?)`);
+        problems.push(`${issue} (landing-sync pendente ou falhou? rode o workflow landing-sync)`);
       }
     }
 
@@ -342,7 +340,7 @@ switch (command) {
       console.log(`Aviso: Release ${tag} sem .dmg macOS (build experimental opcional).`);
     }
     if (problems.length) fail(problems.join("\n"));
-    console.log("Verificação OK: Release, landing local e release.json no ar consistentes.");
+    console.log("Verificação OK: Release e release.json no ar consistentes.");
     break;
   }
 
