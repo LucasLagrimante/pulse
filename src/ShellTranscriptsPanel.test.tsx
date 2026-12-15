@@ -99,6 +99,12 @@ describe("ShellTranscriptsPanel", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith("Resumo da reunião"));
   });
 
+  it("abre a pasta da reunião", async () => {
+    render(<ShellTranscriptsPanel isForeground />);
+    fireEvent.click(await screen.findByText("Abrir pasta"));
+    expect(invoke).toHaveBeenCalledWith("meeting_open_folder", { name: "2026-12-15_10-00" });
+  });
+
   it("mostra estado vazio e erro sem derrubar o painel", async () => {
     vi.mocked(invoke).mockImplementation((command: string) => {
       if (command === "dictation_list_history") return Promise.resolve([]) as never;

@@ -1,7 +1,7 @@
 // Popup "Transcrições" da Barra Superior do Shell: últimos ditados e reuniões
 // com cópia em um clique. Os dados vêm dos mesmos comandos do módulo Assistente.
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Copy, ExternalLink, FileText, Mic, RefreshCw, Users } from "lucide-react";
+import { Check, Copy, ExternalLink, FileText, FolderOpen, Mic, RefreshCw, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { assistantApi, type DictationEntry, type MeetingInfo } from "./assistant/assistantApi";
 import "./ShellTranscriptsPanel.css";
@@ -130,6 +130,12 @@ export function ShellTranscriptsPanel({ isForeground }: { isForeground: boolean 
     }
   };
 
+  const openMeetingFolder = (name: string) => {
+    assistantApi.meetingOpenFolder(name).catch(error => {
+      setMessage(typeof error === "string" && error.trim() ? error : "Não foi possível abrir a pasta da reunião.");
+    });
+  };
+
   const openAssistant = () => {
     void invoke("shell_topbar_hide_popup").catch(() => undefined);
     void invoke("show_main_module", { module: "Assistente" }).catch(() => undefined);
@@ -235,18 +241,29 @@ export function ShellTranscriptsPanel({ isForeground }: { isForeground: boolean 
                     {copyIcon(key)}
                   </span>
                 </button>
-                {hasSummary && (
+                <div className="shell-transcripts-meeting-actions">
                   <button
                     type="button"
                     className="shell-transcripts-summary"
-                    title="Copiar resumo da reunião"
-                    disabled={busyKey != null}
-                    onClick={() => void copy(summaryKey, () => assistantApi.meetingReadSummary(meeting.name))}
+                    title="Abrir a pasta desta reunião no gerenciador de arquivos"
+                    onClick={() => openMeetingFolder(meeting.name)}
                   >
-                    {copiedKey === summaryKey ? <Check size={11} aria-hidden="true" /> : <FileText size={11} aria-hidden="true" />}
-                    {copiedKey === summaryKey ? "Resumo copiado" : "Copiar resumo"}
+                    <FolderOpen size={11} aria-hidden="true" />
+                    Abrir pasta
                   </button>
-                )}
+                  {hasSummary && (
+                    <button
+                      type="button"
+                      className="shell-transcripts-summary"
+                      title="Copiar resumo da reunião"
+                      disabled={busyKey != null}
+                      onClick={() => void copy(summaryKey, () => assistantApi.meetingReadSummary(meeting.name))}
+                    >
+                      {copiedKey === summaryKey ? <Check size={11} aria-hidden="true" /> : <FileText size={11} aria-hidden="true" />}
+                      {copiedKey === summaryKey ? "Resumo copiado" : "Copiar resumo"}
+                    </button>
+                  )}
+                </div>
               </li>
             );
           })}

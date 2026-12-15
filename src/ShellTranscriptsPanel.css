@@ -110,8 +110,13 @@
   cursor: pointer;
 }
 
+.shell-transcripts-meeting-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .shell-transcripts-summary {
-  align-self: flex-end;
   padding: 1px 4px;
   font-size: .58rem;
 }
