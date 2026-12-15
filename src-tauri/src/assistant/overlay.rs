@@ -80,8 +80,11 @@ static LAST_RECT: std::sync::Mutex<Option<(i32, i32, i32, i32)>> = std::sync::Mu
 /// Distância da borda direita e da base (px lógicos): longe da quina.
 const MARGIN_X: f64 = 32.0;
 const MARGIN_Y: f64 = 40.0;
-/// Folga acima da pílula da Dock para o overlay flutuante (ícones ampliados).
-const DOCK_PILL_GAP: f64 = 64.0;
+/// Folga entre o overlay flutuante (ditado/reunião) e a Dock, igual no Windows e
+/// no Linux. A âncora já é o topo da área de hover da Dock (ícone ampliado +
+/// rótulo), então a folga só separa visualmente: os dois ficam juntos, sem
+/// um cobrir o outro.
+const DOCK_GAP: f64 = 8.0;
 
 /// Tamanho lógico do estado curto (ouvindo/pensando): a pílula no Windows; o
 /// cartão compacto nas outras plataformas (sem recorte de janela).
@@ -476,14 +479,14 @@ mod linux {
         (x, (bottom - size.1 - margin.1).max(area_pos.1))
     }
 
-    /// Retângulo (esquerda, topo, direita, base) da Dock do Pulse, se visível.
+    /// Retângulo (esquerda, topo, direita, base) da Dock do Pulse enquanto ela
+    /// existe — mesmo auto-oculta (esconder não move a janela; desligar a
+    /// destrói). Assim o overlay não pula quando a Dock aparece/some. O topo da
+    /// janela já é o da área de hover: rótulo + folga de ampliação.
     pub fn dock_rect(w: &WebviewWindow) -> Option<(i32, i32, i32, i32)> {
         let dock = w
             .app_handle()
             .get_webview_window(crate::custom_dock::linux_dock::LABEL)?;
-        if !dock.is_visible().unwrap_or(false) {
-            return None;
-        }
         let pos = dock.outer_position().ok()?;
         let size = dock.outer_size().ok()?;
         (size.width > 0 && size.height > 0).then_some((
@@ -494,48 +497,8 @@ mod linux {
         ))
     }
 
-    /// Sobe o overlay para cima da Dock quando os dois se cruzam (pura, para
-    /// teste): as duas ficam "sempre por cima" e a Dock escondia a pílula.
-    pub fn above_dock(
-        (x, y): (i32, i32),
-        size: (i32, i32),
-        dock: Option<(i32, i32, i32, i32)>,
-        gap: i32,
-        min_y: i32,
-    ) -> (i32, i32) {
-        let Some((left, top, right, bottom)) = dock else {
-            return (x, y);
-        };
-        let overlaps = x < right && x + size.0 > left && y < bottom && y + size.1 > top;
-        if overlaps {
-            (x, (top - size.1 - gap).max(min_y))
-        } else {
-            (x, y)
-        }
-    }
-
     #[cfg(test)]
     mod tests {
-        #[test]
-        fn sobe_acima_da_dock_so_quando_cruza() {
-            // Caso real: 3440x1440, área útil y 32..1430, Dock 627x122 em 1406,1318.
-            let dock = Some((1406, 1318, 2033, 1440));
-            assert_eq!(
-                super::above_dock((1584, 1348), (272, 42), dock, 32, 32),
-                (1584, 1244)
-            );
-            // Fora da faixa horizontal da Dock: não mexe.
-            assert_eq!(
-                super::above_dock((2500, 1348), (400, 66), dock, 32, 32),
-                (2500, 1348)
-            );
-            // Sem Dock: não mexe.
-            assert_eq!(
-                super::above_dock((1584, 1348), (272, 42), None, 32, 32),
-                (1584, 1348)
-            );
-        }
-
         #[test]
         fn places_in_bottom_right_and_center_of_work_area() {
             // Monitor 1920x1080 com painel de 44 px embaixo.
@@ -559,6 +522,25 @@ mod linux {
                 (0, 0)
             );
         }
+    }
+}
+
+/// `y` do overlay ancorado logo acima da Dock (pura, mesma regra no Windows e
+/// no Linux). `dock` = (esquerda, topo da área de hover, direita, base). Sem
+/// cruzamento horizontal mantém `y`; com, encosta a base do overlay a `gap`
+/// do topo da Dock — inclusive descendo, se a margem padrão o deixava longe.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+fn above_dock_anchor(
+    (x, y): (i32, i32),
+    size: (i32, i32),
+    (left, top, right, _bottom): (i32, i32, i32, i32),
+    gap: i32,
+    min_y: i32,
+) -> i32 {
+    if x < right && x + size.0 > left {
+        (top - size.1 - gap).max(min_y)
+    } else {
+        y
     }
 }
 
@@ -622,16 +604,17 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
         };
         let mut y = area.bottom - ph - (MARGIN_Y * scale).round() as i32;
         // A Dock do Pulse também é topmost e ocupa a base da tela: o overlay fica
-        // sempre acima da PÍLULA (rect ocupado, mesmo com a Dock auto-oculta) para
-        // não pular quando ela aparece. O rect visível da janela inclui a altura
-        // reservada do painel de janelas e jogaria o overlay longe demais.
-        if let Some((left, top, right, _bottom)) = crate::custom_dock::dock_window::occupied_rect()
-        {
-            let overlaps_x = x < right && x + pw > left;
-            if overlaps_x {
-                // Logo acima da pílula, com folga para os ícones ampliados.
-                y = (top - ph - (DOCK_PILL_GAP * scale).round() as i32).max(area.top);
-            }
+        // sempre logo acima da área de hover dela (estável, mesmo com a Dock
+        // auto-oculta) para não pular quando ela aparece. O rect da janela inclui
+        // a altura reservada do painel de janelas e jogaria o overlay longe demais.
+        if let Some(dock) = crate::custom_dock::dock_window::occupied_rect() {
+            y = above_dock_anchor(
+                (x, y),
+                (pw, ph),
+                dock,
+                (DOCK_GAP * scale).round() as i32,
+                area.top,
+            );
         }
         let rect = (x, y, pw, ph);
         let visible = w.is_visible().unwrap_or(false);
@@ -689,7 +672,16 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
             margin,
             current_anchor() == Anchor::BottomCenter,
         );
-        let (x, y) = linux::above_dock((x, y), (pw, ph), linux::dock_rect(&w), margin.0, pos.y);
+        let y = match linux::dock_rect(&w) {
+            Some(dock) => above_dock_anchor(
+                (x, y),
+                (pw, ph),
+                dock,
+                (DOCK_GAP * scale).round() as i32,
+                pos.y,
+            ),
+            None => y,
+        };
         let rect = (x, y, pw, ph);
         let visible = w.is_visible().unwrap_or(false);
         let mut last = linux::LAST_RECT.lock().unwrap_or_else(|e| e.into_inner());
@@ -778,4 +770,28 @@ pub fn tick(app: &AppHandle) {
     }
     #[cfg(not(windows))]
     let _ = w;
+}
+
+#[cfg(test)]
+mod anchor_tests {
+    use super::above_dock_anchor;
+
+    #[test]
+    fn overlay_encosta_na_dock_com_folga_fixa() {
+        // 3440x1440: área de hover da Dock começa em y=1318.
+        let dock = (1406, 1318, 2033, 1440);
+        assert_eq!(
+            above_dock_anchor((1584, 1348), (272, 42), dock, 8, 32),
+            1268
+        );
+        // Margem padrão deixava o overlay acima, longe: desce até a Dock.
+        assert_eq!(above_dock_anchor((1584, 900), (272, 42), dock, 8, 32), 1268);
+        // Fora da faixa horizontal da Dock: não mexe.
+        assert_eq!(
+            above_dock_anchor((2500, 1348), (400, 66), dock, 8, 32),
+            1348
+        );
+        // Tela pequena: nunca passa do topo da área útil.
+        assert_eq!(above_dock_anchor((1584, 40), (272, 1400), dock, 8, 32), 32);
+    }
 }

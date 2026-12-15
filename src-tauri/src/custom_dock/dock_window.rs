@@ -85,14 +85,14 @@ use windows::{
             },
             WindowsAndMessaging::{
                 AppendMenuW, BringWindowToTop, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
-                DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows,
-                GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow,
-                GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW,
-                GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, KillTimer,
-                LoadCursorW, MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW,
-                PostQuitMessage, RegisterClassW, ReplyMessage, SetForegroundWindow, SetTimer,
-                SetWindowLongPtrW, SetWindowPos, ShowWindow, SwitchToThisWindow, TrackPopupMenu,
-                TranslateMessage, UnregisterClassW, CS_HREDRAW, CS_VREDRAW, EVENT_OBJECT_CREATE,
+                DestroyMenu, DestroyWindow, DispatchMessageW, EnumWindows, GetClassNameW,
+                GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongPtrW,
+                GetWindowRect, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId,
+                IsIconic, IsWindow, IsWindowVisible, KillTimer, LoadCursorW,
+                MsgWaitForMultipleObjectsEx, PeekMessageW, PostMessageW, PostQuitMessage,
+                RegisterClassW, ReplyMessage, SetForegroundWindow, SetTimer, SetWindowLongPtrW,
+                SetWindowPos, ShowWindow, SwitchToThisWindow, TrackPopupMenu, TranslateMessage,
+                UnregisterClassW, CS_HREDRAW, CS_VREDRAW, EVENT_OBJECT_CREATE,
                 EVENT_OBJECT_DESTROY, EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND,
                 GWLP_USERDATA, GWL_EXSTYLE, GW_OWNER, HWND_TOPMOST, IDC_ARROW, MF_CHECKED,
                 MF_SEPARATOR, MF_STRING, MSG, MWMO_INPUTAVAILABLE, PM_NOREMOVE, QS_SENDMESSAGE,
@@ -141,8 +141,11 @@ const TIMER_PREVIEW_MS: u32 = 400;
 /// cursor já está sobre o ícone (evita abrir sozinho ao só passar pela borda).
 const PREVIEW_AFTER_REVEAL_DELAY_MS: u32 = 650;
 
-/// Folga do hot corner: entrada na borda inferior, saída para fora da faixa da Dock.
-const HOT_CORNER_ENTER_PX: i32 = 5;
+/// Folga do hot corner: entrada só na última linha de pixels da tela (o cursor
+/// "encostado" no fundo); saída para fora da faixa da Dock. A entrada não usa a
+/// faixa da Dock: oculta, a janela continua no lugar e a faixa revelava a Dock
+/// com o cursor dezenas de pixels acima da borda.
+const HOT_CORNER_ENTER_PX: i32 = 1;
 const HOT_CORNER_EXIT_PX: i32 = 26;
 
 /// Medidas do painel de janelas (hover), em pixels lógicos.
@@ -176,8 +179,11 @@ static DOCK_HWND: AtomicIsize = AtomicIsize::new(0);
 /// A janela reserva altura extra para o painel de janelas; usar o rect inteiro
 /// jogava qualquer janela ancorada "acima da Dock" para muito longe.
 static DOCK_PILL_TOP: AtomicI32 = AtomicI32::new(0);
-/// Topo da zona ocupada pela Dock (pílula + área do painel de janelas).
+/// Topo da área que a Dock usa ao passar o mouse: ícones ampliados + rótulo.
+static DOCK_HOVER_TOP: AtomicI32 = AtomicI32::new(0);
+/// Topo da zona do painel de janelas (só conta enquanto ele está aberto).
 static DOCK_ZONE_TOP: AtomicI32 = AtomicI32::new(0);
+static DOCK_PREVIEW_OPEN: AtomicBool = AtomicBool::new(false);
 static DOCK_PILL_BOTTOM: AtomicI32 = AtomicI32::new(0);
 static DOCK_RUNNING: AtomicBool = AtomicBool::new(false);
 static ITEM_COUNT: AtomicUsize = AtomicUsize::new(0);
@@ -239,17 +245,32 @@ pub fn occupied_rect() -> Option<(i32, i32, i32, i32)> {
             return None;
         }
     }
-    let zone = DOCK_ZONE_TOP.load(Ordering::SeqCst);
-    let pill_top = DOCK_PILL_TOP.load(Ordering::SeqCst);
-    // Janelas ancoradas acima da Dock precisam ficar acima do PAINEL também.
-    let rel_top = if zone > 0 && zone < pill_top {
-        zone
-    } else {
-        pill_top
-    };
+    let rel_top = anchor_rel_top(
+        DOCK_PILL_TOP.load(Ordering::SeqCst),
+        DOCK_HOVER_TOP.load(Ordering::SeqCst),
+        DOCK_ZONE_TOP.load(Ordering::SeqCst),
+        DOCK_PREVIEW_OPEN.load(Ordering::SeqCst),
+    );
     let top = rect.top + rel_top;
     let bottom = rect.top + DOCK_PILL_BOTTOM.load(Ordering::SeqCst);
     (bottom > top && rect.right > rect.left).then_some((rect.left, top, rect.right, bottom))
+}
+
+/// Topo (relativo à janela da Dock) acima do qual janelas ancoradas devem
+/// ficar. Em repouso é a área de hover (ícone ampliado + rótulo): o overlay
+/// fica colado na Dock sem disputar espaço com a lupa. A zona reservada do
+/// painel de janelas (8 linhas, transparente) só conta com o painel aberto —
+/// contá-la sempre jogava o toast do ditado ~300 px acima da pílula.
+fn anchor_rel_top(pill_top: i32, hover_top: i32, zone_top: i32, preview_open: bool) -> i32 {
+    let mut top = if hover_top > 0 && hover_top < pill_top {
+        hover_top
+    } else {
+        pill_top
+    };
+    if preview_open && zone_top > 0 && zone_top < top {
+        top = zone_top;
+    }
+    top
 }
 
 /// Re-alinha a AppBar inferior após a barra nativa do Windows ser ocultada
