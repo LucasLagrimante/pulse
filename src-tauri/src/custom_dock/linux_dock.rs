@@ -162,6 +162,18 @@ impl AutoHide {
     }
 }
 
+/// Parte da janela que segura a Dock aberta: tudo menos a faixa do rótulo no
+/// topo (transparente). Nunca fica com altura zero.
+pub fn visible_band(dock: ScreenRect, label_px: u32) -> ScreenRect {
+    let cut = label_px.min(dock.height.saturating_sub(1));
+    ScreenRect {
+        x: dock.x,
+        y: dock.y.saturating_add(i32::try_from(cut).unwrap_or(0)),
+        width: dock.width,
+        height: dock.height - cut,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Itens da Dock (puros)
 // ---------------------------------------------------------------------------
@@ -851,9 +863,12 @@ fn spawn_autohide(app: AppHandle) {
                     },
                     _ => continue,
                 };
+                // A faixa do rótulo no topo da janela é transparente: com o
+                // cursor ali a Dock não deve continuar aberta.
+                let band = visible_band(dock, to_physical(LABEL_HEIGHT, safe_scale(monitor.scale)));
                 // Depois de escondida a posição continua válida (hide não move).
                 let hold = MENU_OPEN.load(Ordering::SeqCst);
-                match machine.step(pointer, monitor.primary, dock, Instant::now(), hold) {
+                match machine.step(pointer, monitor.primary, band, Instant::now(), hold) {
                     Some(true) => {
                         let _ = window.show();
                         let _ = window.set_position(tauri::Position::Physical(
@@ -1599,6 +1614,24 @@ mod tests {
             Some(false)
         );
         assert!(!machine.visible);
+    }
+
+    #[test]
+    fn visible_band_drops_the_transparent_label_strip() {
+        let dock = rect(700, 980, 520, 100);
+        let band = visible_band(dock, 28);
+        assert_eq!((band.y, band.height), (1008, 72));
+        // Com a Dock aberta, o cursor sobre a faixa do rótulo conta como fora.
+        let monitor = rect(0, 0, 1920, 1080);
+        let t0 = Instant::now();
+        let mut machine = AutoHide::new(true);
+        assert_eq!(machine.step((800, 990), monitor, band, t0, false), None);
+        assert_eq!(
+            machine.step((800, 990), monitor, band, t0 + AUTOHIDE_DELAY, false),
+            Some(false)
+        );
+        // Rótulo maior que a janela: sobra ao menos 1px.
+        assert_eq!(visible_band(rect(0, 0, 10, 20), 50).height, 1);
     }
 
     #[test]

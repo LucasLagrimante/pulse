@@ -492,6 +492,7 @@ impl DockState {
     pub(super) fn close_preview(&mut self) {
         self.release_preview_capture();
         self.preview_key = None;
+        DOCK_PREVIEW_OPEN.store(false, Ordering::Relaxed);
         self.preview_hover = None;
         self.preview_rows.clear();
         self.preview_rect = D2D_RECT_F::default();
@@ -582,9 +583,11 @@ impl DockState {
             return;
         }
         self.preview_key = Some(key);
+        DOCK_PREVIEW_OPEN.store(true, Ordering::Relaxed);
         self.preview_hover = None;
-        // O overlay do assistente NÃO é escondido aqui: `occupied_rect()` já devolve
-        // o topo da zona do painel, então `overlay::show` o ancora acima das linhas.
+        // O overlay do assistente NÃO é escondido aqui: com o painel aberto
+        // `occupied_rect()` devolve o topo da zona dele, então `overlay::show`
+        // sobe acima das linhas (e volta para perto da pílula quando fecha).
         // Esconder deixava a janela sem caminho de volta (o laço de manutenção só
         // ticka o overlay visível) e apagava a pílula mesmo sem sobreposição.
         self.reposition_window();
@@ -873,6 +876,8 @@ impl DockState {
             * self.scale
             + PREVIEW_GAP * self.scale;
         let zone_top = pill_top - (m.max_icon - m.base_icon) - panel_extra;
+        let hover_top = pill_top - (m.max_icon - m.base_icon) - m.tooltip_space;
+        DOCK_HOVER_TOP.store(hover_top.round() as i32, Ordering::Relaxed);
         DOCK_ZONE_TOP.store(zone_top.round() as i32, Ordering::Relaxed);
         DOCK_PILL_TOP.store(pill_top.round() as i32, Ordering::Relaxed);
         DOCK_PILL_BOTTOM.store(pill_bottom.round() as i32, Ordering::Relaxed);
@@ -2214,13 +2219,11 @@ impl DockState {
         }
     }
 
-    /// Cursor saiu do hot corner: fora da faixa da Dock e da borda inferior.
-    /// Só importa fora de tela cheia (lá quem decide é `auto_hide_after_tick`).
+    /// Cursor fora do hot corner (a borda inferior do monitor). Só é consultado
+    /// com a Dock oculta: aí a faixa dela NÃO conta — a janela escondida mantém
+    /// o rect e a faixa revelava a Dock bem antes de o cursor chegar ao fundo.
     fn cursor_leaves_hot_corner(&self, cursor: POINT) -> bool {
-        let near_bottom = cursor.y >= self.monitor.bottom - HOT_CORNER_ENTER_PX
-            && cursor.x >= self.monitor.left
-            && cursor.x < self.monitor.right;
-        !(near_bottom || self.cursor_over_dock_band(cursor))
+        !at_bottom_edge(cursor, self.monitor, HOT_CORNER_ENTER_PX)
     }
 
     /// Cursor dentro da faixa ocupada pela Dock: da parte VISÍVEL (pílula ou topo
@@ -2245,6 +2248,13 @@ impl DockState {
             && cursor.y >= top
             && cursor.y < self.monitor.bottom + pad
     }
+}
+
+/// Cursor nas últimas `edge_px` linhas do monitor (e dentro da largura dele).
+fn at_bottom_edge(cursor: POINT, monitor: RECT, edge_px: i32) -> bool {
+    cursor.y >= monitor.bottom - edge_px.max(1)
+        && cursor.x >= monitor.left
+        && cursor.x < monitor.right
 }
 
 /// Rect contém o ponto (rect vazio — `right <= left` — nunca contém).
@@ -2578,6 +2588,34 @@ mod tests {
         assert!(!auto_hide_after_tick(false, false, true, true));
         // Aberta com o cursor fora da faixa → esconde.
         assert!(auto_hide_after_tick(false, false, false, false));
+    }
+
+    #[test]
+    fn ancora_do_overlay_ignora_painel_fechado() {
+        // pílula em 260, hover (lupa + rótulo) em 200, zona do painel em 36.
+        assert_eq!(anchor_rel_top(260, 200, 36, false), 200);
+        // Painel de janelas aberto: sobe acima das linhas.
+        assert_eq!(anchor_rel_top(260, 200, 36, true), 36);
+        // Valores ainda não publicados: cai na pílula.
+        assert_eq!(anchor_rel_top(260, 0, 0, false), 260);
+    }
+
+    #[test]
+    fn dock_oculta_so_revela_na_ultima_linha_da_tela() {
+        let mon = RECT {
+            left: 0,
+            top: 0,
+            right: 3440,
+            bottom: 1440,
+        };
+        let edge = HOT_CORNER_ENTER_PX;
+        // Última linha física (y = bottom - 1): revela.
+        assert!(at_bottom_edge(POINT { x: 1700, y: 1439 }, mon, edge));
+        // Poucos pixels acima, sobre onde a pílula fica: não revela mais.
+        assert!(!at_bottom_edge(POINT { x: 1700, y: 1436 }, mon, edge));
+        assert!(!at_bottom_edge(POINT { x: 1700, y: 1350 }, mon, edge));
+        // Fora da largura do monitor principal: não revela.
+        assert!(!at_bottom_edge(POINT { x: 3500, y: 1439 }, mon, edge));
     }
 
     #[test]
