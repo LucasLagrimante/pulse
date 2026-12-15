@@ -355,7 +355,7 @@ pub fn toggle_shell_popup_at(
 /// Modos aceitos pelo popup do Shell (`TrayFlyout` ouve `pulse://flyout-mode`).
 #[cfg(any(windows, target_os = "linux"))]
 pub fn popup_mode(raw: &str) -> Option<&'static str> {
-    const MODES: [&str; 11] = [
+    const MODES: &[&str] = &[
         "full",
         "audio",
         "media",
