@@ -829,6 +829,27 @@ pub fn list_startup_items() -> Result<Vec<StartupItem>, String> {
     let appx_items = load_appx_startup_items(&durations_map);
     items.extend(appx_items);
 
+    // 7. Tarefa de logon do próprio Pulse: o autostart saiu do `HKCU\Run`, que
+    //    o Explorer percorre em fila (o Pulse era o último a subir no logon).
+    if crate::startup::logon_task_registered() {
+        let command = crate::startup::logon_task_command().unwrap_or_default();
+        let (impact, startup_time_ms) = determine_impact("Pulse", &command, &durations_map);
+        items.push(StartupItem {
+            name: "Pulse".to_string(),
+            command,
+            origin: "Tarefa agendada (logon)".to_string(),
+            enabled: true,
+            can_change: false,
+            unavailable_reason: Some(
+                "Gerenciado pelo Pulse — use «Iniciar com o sistema» nas configurações."
+                    .to_string(),
+            ),
+            impact,
+            startup_time_ms,
+            icon: None,
+        });
+    }
+
     // Deduplicação preservando a primeira ocorrência por (origem, nome)
     let mut seen = std::collections::HashSet::new();
     items.retain(|item| seen.insert((item.origin.to_lowercase(), item.name.to_lowercase())));

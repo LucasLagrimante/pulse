@@ -111,23 +111,292 @@ fn write_startup_approved(enabled: bool) -> Result<(), String> {
     }
 }
 
+#[cfg(windows)]
+fn remove_startup_approved() {
+    // O estado do `StartupApproved` só existe para a entrada do `Run`: ao
+    // migrar para a tarefa, um `03...` órfão desativaria a linha futura.
+    let _ = crate::process::hidden_command("reg.exe")
+        .args(["delete", APPROVED_KEY, "/v", VALUE_NAME, "/f"])
+        .output();
+}
+
+#[cfg(windows)]
+fn legacy_run_value() -> Option<String> {
+    let result = crate::process::hidden_command("reg.exe")
+        .args(["query", RUN_KEY, "/v", VALUE_NAME])
+        .output()
+        .ok()?;
+    if !result.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&result.stdout).trim().to_owned())
+}
+
+#[cfg(windows)]
+fn remove_legacy_run_value() {
+    let _ = crate::process::hidden_command("reg.exe")
+        .args(["delete", RUN_KEY, "/v", VALUE_NAME, "/f"])
+        .output();
+}
+
+#[cfg(windows)]
+fn register_legacy_run(executable: &str) -> Result<(), String> {
+    let result = crate::process::hidden_command("reg.exe")
+        .args([
+            "add",
+            RUN_KEY,
+            "/v",
+            VALUE_NAME,
+            "/t",
+            "REG_SZ",
+            "/d",
+            &command_value(executable),
+            "/f",
+        ])
+        .output()
+        .map_err(|error| format!("Não foi possível registrar a inicialização: {error}"))?;
+    if result.status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "O Windows recusou o registro de inicialização: {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        ))
+    }
+}
+
 pub fn should_start_minimized(args: &[String]) -> bool {
     args.iter().any(|arg| arg == MINIMIZED_ARG)
+}
+
+/* ------------------------------------------------------------------ */
+/* Windows: tarefa de logon (fila de inicialização)                    */
+/* ------------------------------------------------------------------ */
+
+/// Nome da tarefa no Agendador de Tarefas (o mesmo nome do valor antigo).
+#[cfg(any(windows, test))]
+pub const TASK_NAME: &str = "Pulse";
+
+/// Atraso do gatilho de logon.
+///
+/// O `HKCU\...\Run` é percorrido pelo Explorer de forma serial, na ordem em que
+/// os valores entraram na chave; com muitos apps, o último da fila só sobe
+/// dezenas de segundos depois do logon. A tarefa de logon é disparada pelo
+/// serviço do Agendador, antes dessa fila. Os 5 s garantem `explorer.exe` no ar
+/// — a Dock reserva a `WorkArea` e esconde a barra nativa — sem devolver a
+/// espera ao usuário.
+#[cfg(any(windows, test))]
+pub const TASK_LOGON_DELAY: &str = "PT5S";
+
+#[cfg(any(windows, test))]
+fn xml_escape(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// XML da tarefa. Puro (sem tocar no sistema) para poder ser testado.
+#[cfg(any(windows, test))]
+fn task_xml(executable: &str, user: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.3" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo>
+    <Description>Pulse — inicia no logon, antes da fila de inicialização do Windows.</Description>
+    <URI>\{name}</URI>
+  </RegistrationInfo>
+  <Principals>
+    <Principal id="Author">
+      <UserId>{user}</UserId>
+      <LogonType>InteractiveToken</LogonType>
+      <RunLevel>LeastPrivilege</RunLevel>
+    </Principal>
+  </Principals>
+  <Settings>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <UseUnifiedSchedulingEngine>true</UseUnifiedSchedulingEngine>
+  </Settings>
+  <Triggers>
+    <LogonTrigger>
+      <UserId>{user}</UserId>
+      <Delay>{delay}</Delay>
+    </LogonTrigger>
+  </Triggers>
+  <Actions Context="Author">
+    <Exec>
+      <Command>{executable}</Command>
+      <Arguments>{argument}</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+"#,
+        name = xml_escape(TASK_NAME),
+        user = xml_escape(user),
+        delay = TASK_LOGON_DELAY,
+        executable = xml_escape(executable),
+        argument = MINIMIZED_ARG,
+    )
+}
+
+#[cfg(windows)]
+fn task_query() -> Option<String> {
+    let result = crate::process::hidden_command("schtasks.exe")
+        .args(["/Query", "/TN", TASK_NAME, "/XML"])
+        .output()
+        .ok()?;
+    if !result.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&result.stdout).into_owned())
+}
+
+/// `true` quando o Pulse está registrado como tarefa de logon.
+#[cfg(windows)]
+pub fn logon_task_registered() -> bool {
+    task_query().is_some()
+}
+
+/// Linha de comando da tarefa, para exibição no inventário de inicialização.
+#[cfg(windows)]
+pub fn logon_task_command() -> Option<String> {
+    env::current_exe()
+        .ok()
+        .map(|executable| command_value(&executable.to_string_lossy()))
+}
+
+#[cfg(windows)]
+fn current_task_user() -> Result<String, String> {
+    let user = env::var("USERNAME")
+        .map_err(|_| "Não foi possível identificar o usuário do logon.".to_string())?;
+    match env::var("USERDOMAIN") {
+        Ok(domain) if !domain.is_empty() => Ok(format!("{domain}\\{user}")),
+        _ => Ok(user),
+    }
+}
+
+#[cfg(windows)]
+fn task_xml_path() -> std::path::PathBuf {
+    crate::storage::paths::pulse_local_dir().join("startup-task.xml")
+}
+
+#[cfg(windows)]
+fn create_logon_task(executable: &str) -> Result<(), String> {
+    let user = current_task_user()?;
+    let xml = task_xml(executable, &user);
+    let path = task_xml_path();
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("Não foi possível preparar a pasta de dados: {error}"))?;
+    }
+    // `schtasks /XML` exige Unicode: UTF-16LE com BOM.
+    let mut bytes = vec![0xFF, 0xFE];
+    bytes.extend(xml.encode_utf16().flat_map(u16::to_le_bytes));
+    std::fs::write(&path, bytes)
+        .map_err(|error| format!("Não foi possível gravar o XML da tarefa: {error}"))?;
+
+    let result = crate::process::hidden_command("schtasks.exe")
+        .args(["/Create", "/TN", TASK_NAME, "/XML"])
+        .arg(&path)
+        .arg("/F")
+        .output()
+        .map_err(|error| format!("Não foi possível criar a tarefa de logon: {error}"))?;
+
+    if result.status.success() && task_query().is_some() {
+        return Ok(());
+    }
+
+    let stderr = String::from_utf8_lossy(&result.stderr).trim().to_owned();
+    let detail = if stderr.is_empty() {
+        String::from_utf8_lossy(&result.stdout).trim().to_owned()
+    } else {
+        stderr
+    };
+    Err(format!("O Windows recusou a tarefa de logon: {detail}"))
+}
+
+#[cfg(windows)]
+fn delete_logon_task() -> Result<(), String> {
+    if task_query().is_none() {
+        return Ok(());
+    }
+    let result = crate::process::hidden_command("schtasks.exe")
+        .args(["/Delete", "/TN", TASK_NAME, "/F"])
+        .output()
+        .map_err(|error| format!("Não foi possível remover a tarefa de logon: {error}"))?;
+    if result.status.success() || task_query().is_none() {
+        Ok(())
+    } else {
+        Err(format!(
+            "O Windows recusou remover a tarefa de logon: {}",
+            String::from_utf8_lossy(&result.stderr).trim()
+        ))
+    }
+}
+
+/// Migra o autostart antigo (`HKCU\...\Run`) para a tarefa de logon.
+///
+/// Silenciosa e idempotente: só age quando o valor legado existe, está
+/// habilitado e a tarefa ainda não foi criada. Se a criação falhar (política de
+/// grupo, por exemplo), o legado continua no lugar e nada muda para o usuário.
+pub fn migrate_legacy_registration() {
+    #[cfg(windows)]
+    {
+        if logon_task_registered() {
+            return;
+        }
+        if legacy_run_value().is_none() {
+            return;
+        }
+        // Respeita o "desativado no Gerenciador de Tarefas": migrar não pode
+        // religar um autostart que o usuário desligou.
+        if !is_startup_approved_enabled() {
+            return;
+        }
+        let Ok(executable) = env::current_exe() else {
+            return;
+        };
+        let executable = executable.to_string_lossy().into_owned();
+        let started = std::time::Instant::now();
+        let result = create_logon_task(&executable);
+        crate::debug::record_result(
+            "startup_migrate_logon_task",
+            started.elapsed().as_millis(),
+            &result,
+            "Falha ao migrar o autostart para a tarefa de logon; HKCU\\Run mantido",
+        );
+        if result.is_ok() {
+            remove_legacy_run_value();
+            remove_startup_approved();
+            crate::custom_dock::shell_log::info(
+                "startup",
+                "tarefa de logon criada; HKCU\\Run removido",
+            );
+        }
+    }
 }
 
 #[cfg(windows)]
 #[tauri::command]
 pub fn get_startup_registration() -> StartupRegistration {
-    let output = crate::process::hidden_command("reg.exe")
-        .args(["query", RUN_KEY, "/v", VALUE_NAME])
-        .output();
+    if logon_task_registered() {
+        return StartupRegistration {
+            enabled: true,
+            command: logon_task_command(),
+        };
+    }
 
-    match output {
-        Ok(result) if result.status.success() => StartupRegistration {
+    match legacy_run_value() {
+        Some(command) => StartupRegistration {
             enabled: is_startup_approved_enabled(),
-            command: Some(String::from_utf8_lossy(&result.stdout).trim().to_owned()),
+            command: Some(command),
         },
-        _ => StartupRegistration {
+        None => StartupRegistration {
             enabled: false,
             command: None,
         },
@@ -138,34 +407,34 @@ pub fn get_startup_registration() -> StartupRegistration {
 #[tauri::command]
 pub fn set_startup_registration(enabled: bool) -> Result<StartupRegistration, String> {
     if enabled {
-        let executable = env::current_exe().map_err(|error| {
-            format!("Não foi possível localizar o executável do Pulse: {error}")
-        })?;
-        let executable = executable.to_string_lossy().into_owned();
-        let result = crate::process::hidden_command("reg.exe")
-            .args([
-                "add",
-                RUN_KEY,
-                "/v",
-                VALUE_NAME,
-                "/t",
-                "REG_SZ",
-                "/d",
-                &command_value(&executable),
-                "/f",
-            ])
-            .output()
-            .map_err(|error| format!("Não foi possível registrar a inicialização: {error}"))?;
+        let executable = env::current_exe()
+            .map_err(|error| format!("Não foi possível localizar o executável do Pulse: {error}"))?
+            .to_string_lossy()
+            .into_owned();
 
-        if !result.status.success() {
-            return Err(format!(
-                "O Windows recusou o registro de inicialização: {}",
-                String::from_utf8_lossy(&result.stderr).trim()
-            ));
+        match create_logon_task(&executable) {
+            Ok(()) => {
+                remove_legacy_run_value();
+                remove_startup_approved();
+            }
+            Err(error) => {
+                // Política de grupo pode proibir tarefas agendadas: o `Run`
+                // antigo segue funcionando (só volta para o fim da fila).
+                crate::debug::record_failure(
+                    "startup_logon_task",
+                    0,
+                    crate::debug::Failure::new("Tarefa de logon indisponível; usando HKCU\\Run")
+                        .stage("schtasks_create")
+                        .detail(error.as_str()),
+                );
+                register_legacy_run(&executable)?;
+                write_startup_approved(true)?;
+            }
         }
-        write_startup_approved(true)?;
     } else {
-        write_startup_approved(false)?;
+        delete_logon_task()?;
+        remove_legacy_run_value();
+        remove_startup_approved();
     }
 
     Ok(get_startup_registration())
@@ -456,6 +725,22 @@ mod tests {
             "--minimized-to-tray".into()
         ]));
         assert!(!should_start_minimized(&["pulse.exe".into()]));
+    }
+
+    #[test]
+    fn logon_task_xml_keeps_the_tray_argument_and_the_delay() {
+        let xml = super::task_xml(r"C:\Program Files\Pulse\pulse-windows.exe", r"DEV-PC\dev");
+        assert!(xml.contains("<Delay>PT5S</Delay>"));
+        assert!(xml.contains("<Arguments>--minimized-to-tray</Arguments>"));
+        assert!(xml.contains(r"<Command>C:\Program Files\Pulse\pulse-windows.exe</Command>"));
+        assert!(xml.contains(r"<UserId>DEV-PC\dev</UserId>"));
+        assert!(xml.contains("<RunLevel>LeastPrivilege</RunLevel>"));
+    }
+
+    #[test]
+    fn logon_task_xml_escapes_the_executable_path() {
+        let xml = super::task_xml(r"C:\My Apps\A&B<pulse>.exe", "user");
+        assert!(xml.contains(r"C:\My Apps\A&amp;B&lt;pulse&gt;.exe"));
     }
 
     #[cfg(windows)]
