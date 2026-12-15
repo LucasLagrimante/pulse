@@ -221,3 +221,152 @@ html[data-window="shell-dock"] {
   background: var(--dock-dot-active);
   color: #fff;
 }
+
+/* --------------------------------------------------------------------------
+   Widgets da Dock: não ampliam; mesmas cores da pílula (variáveis --dock-*).
+   -------------------------------------------------------------------------- */
+.shell-dock {
+  --dock-tile-bg: rgba(0, 0, 0, 0.06);
+  --dock-tile-fg: rgba(0, 0, 0, 0.82);
+  --dock-tile-muted: rgba(0, 0, 0, 0.5);
+  --dock-track: rgba(0, 0, 0, 0.12);
+}
+
+.shell-dock[data-theme="dark"] {
+  --dock-tile-bg: rgba(255, 255, 255, 0.08);
+  --dock-tile-fg: rgba(255, 255, 255, 0.92);
+  --dock-tile-muted: rgba(255, 255, 255, 0.58);
+  --dock-track: rgba(255, 255, 255, 0.16);
+}
+
+.shell-dock-widget-tile {
+  position: relative;
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border-radius: 22%;
+  background: var(--dock-tile-bg);
+  color: var(--dock-tile-fg);
+  font-family: system-ui, sans-serif;
+  pointer-events: none;
+  overflow: clip;
+}
+
+.shell-dock-widget-media,
+.shell-dock-widget-folder {
+  align-items: center;
+  justify-content: center;
+}
+
+.shell-dock-widget-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.shell-dock-media-badge {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dock-label-bg);
+  color: var(--dock-label-fg);
+}
+
+.shell-dock-media-badge.is-playing {
+  background: var(--dock-dot-active);
+}
+
+.shell-dock-widget-folder.is-full {
+  color: var(--dock-dot-active);
+}
+
+.shell-dock-widget-system {
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 8px;
+}
+
+.shell-dock-meter {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shell-dock-meter-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.shell-dock-meter-row b {
+  font-weight: 600;
+  color: var(--dock-tile-muted);
+}
+
+.shell-dock-meter-track {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--dock-track);
+  overflow: clip;
+}
+
+.shell-dock-meter-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--dock-dot-active);
+  transition: width 300ms ease-out;
+}
+
+.shell-dock-widget-clock {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.shell-dock-widget-clock strong {
+  font-size: calc(var(--dock-icon) * 0.36);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.shell-dock-widget-clock small {
+  font-size: 10px;
+  color: var(--dock-tile-muted);
+}
+
+/* App abrindo: o ícone pula até a janela aparecer (o backend para em 10 s). */
+@keyframes shell-dock-launch-bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+    animation-timing-function: cubic-bezier(0.3, 0.6, 0.5, 1);
+  }
+  50% {
+    transform: translateY(calc(var(--dock-icon) * -0.38));
+    animation-timing-function: cubic-bezier(0.5, 0, 0.7, 0.4);
+  }
+}
+
+.shell-dock-item.is-launching .shell-dock-icon {
+  animation: shell-dock-launch-bounce 620ms infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shell-dock-item.is-launching .shell-dock-icon {
+    animation: none;
+    opacity: 0.6;
+  }
+}

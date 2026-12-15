@@ -15,6 +15,7 @@ use tauri::{AppHandle, Emitter};
 
 #[cfg(windows)]
 pub mod appbar;
+pub mod dock_widgets;
 #[cfg(windows)]
 pub mod dock_window;
 #[cfg(windows)]
@@ -349,7 +350,51 @@ pub fn toggle_shell_popup_at(
     monitor: ::windows::Win32::Foundation::RECT,
     scale: f32,
 ) {
-    toggle_shell_popup(mode, anchor_center_x, bar_bottom_y, monitor.into(), scale);
+    toggle_shell_popup(
+        mode,
+        anchor_center_x,
+        PopupEdge::Below(bar_bottom_y),
+        monitor.into(),
+        scale,
+    );
+}
+
+/// Variante da Dock: o popup abre **acima** de `anchor_top_y` (topo da pílula).
+#[cfg(windows)]
+pub fn toggle_shell_popup_above(
+    mode: &'static str,
+    anchor_center_x: i32,
+    anchor_top_y: i32,
+    monitor: ::windows::Win32::Foundation::RECT,
+    scale: f32,
+) {
+    toggle_shell_popup(
+        mode,
+        anchor_center_x,
+        PopupEdge::Above(anchor_top_y),
+        monitor.into(),
+        scale,
+    );
+}
+
+/// Borda da âncora do popup: abaixo da Barra Superior ou acima da Dock.
+#[cfg(any(windows, target_os = "linux"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PopupEdge {
+    Below(i32),
+    Above(i32),
+}
+
+/// Posição vertical do popup, sempre inteiro dentro do monitor.
+#[cfg(any(windows, target_os = "linux"))]
+fn popup_y(edge: PopupEdge, flyout_h: i32, margin: i32, monitor: PopupMonitor) -> i32 {
+    match edge {
+        PopupEdge::Below(bar_bottom_y) => {
+            let max_y = (monitor.bottom - flyout_h - margin).max(bar_bottom_y + margin);
+            (bar_bottom_y + margin).min(max_y)
+        }
+        PopupEdge::Above(top_y) => (top_y - margin - flyout_h).max(monitor.top + margin),
+    }
 }
 
 /// Modos aceitos pelo popup do Shell (`TrayFlyout` ouve `pulse://flyout-mode`).
@@ -376,7 +421,7 @@ pub fn popup_mode(raw: &str) -> Option<&'static str> {
 fn toggle_shell_popup(
     mode: &'static str,
     anchor_center_x: i32,
-    bar_bottom_y: i32,
+    edge: PopupEdge,
     monitor: PopupMonitor,
     scale: f32,
 ) {
@@ -431,8 +476,7 @@ fn toggle_shell_popup(
         let min_x = monitor.left + margin;
         let max_x = (monitor.right - flyout_w - margin).max(min_x);
         let pos_x = (anchor_center_x - flyout_w / 2).clamp(min_x, max_x);
-        let max_y = (monitor.bottom - flyout_h - margin).max(bar_bottom_y + margin);
-        let pos_y = (bar_bottom_y + margin).min(max_y);
+        let pos_y = popup_y(edge, flyout_h, margin, monitor);
 
         crate::webview_memory::on_window_shown(&flyout);
         let _ = flyout.emit("pulse://flyout-mode", mode);
@@ -650,7 +694,7 @@ pub fn shell_topbar_toggle_popup(mode: String, anchor_x: f64) -> Result<(), Stri
         let app = clone_app_handle().ok_or_else(|| "Pulse ainda iniciando.".to_owned())?;
         let (center_x, bar_bottom, monitor, scale) = linux_topbar::popup_anchor(&app, anchor_x)
             .ok_or_else(|| "A Barra Superior não está aberta.".to_owned())?;
-        toggle_shell_popup(mode, center_x, bar_bottom, monitor, scale);
+        toggle_shell_popup(mode, center_x, PopupEdge::Below(bar_bottom), monitor, scale);
         Ok(())
     }
     #[cfg(not(target_os = "linux"))]

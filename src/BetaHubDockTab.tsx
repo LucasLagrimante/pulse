@@ -12,10 +12,13 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import {
+  DEFAULT_DOCK_WIDGETS,
+  DOCK_WIDGET_CATALOG,
   TOP_BAR_WIDGET_CATALOG,
   type BetaFeaturesConfig,
   type DockAppCandidate,
   type DockStatus,
+  type DockWidgetId,
   type TopBarWidgetId,
 } from "./betaFeatures";
 import {
@@ -36,6 +39,7 @@ export type DockPatch = Partial<{
   dockSeparateWindows: boolean;
   dockIconSize: number;
   dockPinnedApps: string[];
+  dockWidgets: DockWidgetId[];
   topBarWidgets: TopBarWidgetId[];
   topBarQuotaProviders: string[];
   topBarQuotaWindows: string[];
@@ -123,6 +127,7 @@ export function BetaHubDockTab({
   handleToggleTopBarQuota,
   handleToggleWidget,
 }: BetaHubDockTabProps) {
+  const dockWidgets = config.dockWidgets ?? DEFAULT_DOCK_WIDGETS;
   const [dragWidget, setDragWidget] = useState<TopBarWidgetId | null>(null);
   const [dragOverWidget, setDragOverWidget] = useState<TopBarWidgetId | null>(null);
   const [dragPinned, setDragPinned] = useState<string | null>(null);
@@ -341,6 +346,39 @@ export function BetaHubDockTab({
                         }
                       />
                     </div>
+
+                    <fieldset className="beta-dock-widgets" aria-label="Widgets da Dock">
+                      <legend>
+                        <strong>Widgets da Dock</strong>
+                        <span>Ficam à direita dos apps, na ordem abaixo.</span>
+                      </legend>
+                      {DOCK_WIDGET_CATALOG.map(widget => {
+                        const enabled = dockWidgets.includes(widget.id);
+                        return (
+                          <label key={widget.id} className="beta-option-row">
+                            <div>
+                              <strong>{widget.label}</strong>
+                              <span>{widget.description}</span>
+                            </div>
+                            <input
+                              type="checkbox"
+                              aria-label={`Widget ${widget.label} na Dock`}
+                              checked={enabled}
+                              disabled={!config.customDock || busyKey != null}
+                              onChange={e =>
+                                void handleDockPatch(`dockWidget:${widget.id}`, {
+                                  dockWidgets: e.target.checked
+                                    ? DOCK_WIDGET_CATALOG.map(w => w.id).filter(
+                                        id => id === widget.id || dockWidgets.includes(id),
+                                      )
+                                    : dockWidgets.filter(id => id !== widget.id),
+                                })
+                              }
+                            />
+                          </label>
+                        );
+                      })}
+                    </fieldset>
                   </div>
 
                   <div className="beta-dock-actions">

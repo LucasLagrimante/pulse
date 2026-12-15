@@ -12,6 +12,31 @@ export type TopBarWidgetId =
   | "battery"
   | "clock";
 
+/** Widgets da Dock, na ordem fixa de exibição (igual a `ALL_DOCK_WIDGETS` no Rust). */
+export type DockWidgetId = "media" | "system" | "clock" | "downloads" | "trash";
+
+export const DOCK_WIDGET_CATALOG: { id: DockWidgetId; label: string; description: string }[] = [
+  {
+    id: "media",
+    label: "Tocador de mídia",
+    description: "Capa e controles da faixa atual (aparece com um player ativo; clique abre o player completo).",
+  },
+  {
+    id: "system",
+    label: "CPU e RAM",
+    description: "Uso de processador e memória ao vivo. Clique abre Desempenho.",
+  },
+  { id: "clock", label: "Relógio e data", description: "Hora grande e data. Clique abre o calendário." },
+  { id: "downloads", label: "Downloads", description: "Abre a pasta Downloads." },
+  {
+    id: "trash",
+    label: "Lixeira",
+    description: "Mostra se há itens; o menu esvazia a Lixeira só depois de confirmar.",
+  },
+];
+
+export const DEFAULT_DOCK_WIDGETS: DockWidgetId[] = DOCK_WIDGET_CATALOG.map(widget => widget.id);
+
 export const TOP_BAR_WIDGET_CATALOG: {
   id: TopBarWidgetId;
   label: string;
@@ -98,6 +123,8 @@ export type BetaFeaturesConfig = {
   dockTheme: string;
   dockPinnedApps: string[];
   dockUnpinnedOrder?: string[];
+  /** Widgets ligados na Dock (ausente em backends antigos: todos). */
+  dockWidgets?: DockWidgetId[];
   topBarWidgets: TopBarWidgetId[];
   /** Seleção antiga por provedor inteiro (mantida para retrocompatibilidade). */
   topBarQuotaProviders?: string[];
@@ -145,7 +172,9 @@ export const DEFAULT_BETA_FEATURES: BetaFeaturesConfig = {
   dockIconSize: 44,
   dockTheme: "light",
   dockPinnedApps: [],
-  topBarWidgets: ["media", "cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery"],
+  dockWidgets: DEFAULT_DOCK_WIDGETS,
+  // O tocador de mídia mora na Dock; continua disponível na Barra se o usuário ligar.
+  topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery"],
   topBarQuotaProviders: [],
   topBarQuotaWindows: [],
   topBarPeripheralDevices: [],

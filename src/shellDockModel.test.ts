@@ -14,6 +14,14 @@ import {
   runningDots,
   sameShellDockSnapshot,
   slotCenters,
+  EMPTY_DOCK_WIDGETS_DATA,
+  LAUNCH_BOUNCE_TIMEOUT_MS,
+  formatDockClock,
+  parseDockWidgetsData,
+  percentLabel,
+  settleLaunchBounces,
+  trashLabel,
+  visibleDockWidgets,
   type ShellDockItem,
 } from "./shellDockModel";
 
@@ -147,5 +155,67 @@ describe("ícones e indicadores", () => {
     expect(runningDots(0)).toBe(0);
     expect(runningDots(2)).toBe(2);
     expect(runningDots(9)).toBe(3);
+  });
+});
+
+describe("widgets da Dock", () => {
+  it("lê só ids válidos, sem repetir e na ordem fixa", () => {
+    const parsed = parseShellDockSnapshot({ widgets: ["trash", "clock", "x", "trash", "media"] });
+    expect(parsed.widgets).toEqual(["media", "clock", "trash"]);
+    expect(parseShellDockSnapshot({}).widgets).toEqual([]);
+  });
+
+  it("põe os widgets depois de um separador, sem ampliação, e alarga a pílula", () => {
+    const slots = buildDockSlots([item("a")], ["system", "trash"]);
+    expect(slots.slice(-3)).toEqual([
+      { kind: "sep" },
+      { kind: "widget", widget: "system" },
+      { kind: "widget", widget: "trash" },
+    ]);
+    const sizes = magnifiedSizes(slots, 48, 0, true);
+    expect(sizes.slice(-2)).toEqual([Math.round(48 * 1.45), 48]);
+    const without = computeDockLayout(buildDockSlots([item("a")]), 48, true);
+    const withWidgets = computeDockLayout(slots, 48, true);
+    expect(withWidgets.pillWidth).toBeGreaterThan(without.pillWidth);
+  });
+
+  it("nunca mostra 0% inventado: sem leitura vira travessão", () => {
+    expect(percentLabel(null)).toBe("—");
+    expect(percentLabel(Number.NaN)).toBe("—");
+    expect(percentLabel(42.4)).toBe("42%");
+    const data = parseDockWidgetsData({ cpuPercent: "x", ramPercent: 50, trashItems: null });
+    expect(data.cpuPercent).toBeNull();
+    expect(data.ramPercent).toBe(50);
+    expect(data.trashItems).toBeNull();
+  });
+
+  it("esconde o tocador sem player ativo", () => {
+    expect(visibleDockWidgets(["media", "clock"], EMPTY_DOCK_WIDGETS_DATA)).toEqual(["clock"]);
+    const data = parseDockWidgetsData({ media: { id: "p", title: "Faixa", isPlaying: false } });
+    expect(visibleDockWidgets(["media", "clock"], data)).toEqual(["media", "clock"]);
+  });
+
+  it("formata relógio e Lixeira em pt-BR", () => {
+    expect(formatDockClock(new Date(2026, 11, 14, 9, 5))).toEqual({ time: "09:05", date: "seg, 14 dez" });
+    expect(trashLabel(null, null)).toBe("Lixeira");
+    expect(trashLabel(0, 0)).toBe("Lixeira vazia");
+    expect(trashLabel(3, 1536)).toBe("Lixeira · 3 itens (1,5 KB)");
+  });
+});
+
+describe("settleLaunchBounces", () => {
+  const start = { startedAt: 1000, windowsAtStart: 0 };
+
+  it("continua pulando enquanto o app não abriu janela", () => {
+    const next = settleLaunchBounces({ a: start }, [item("a", { windowCount: 0 })], 2000);
+    expect(next).toEqual({ a: start });
+  });
+
+  it("para quando a janela aparece, quando o item some ou no tempo limite", () => {
+    expect(settleLaunchBounces({ a: start }, [item("a", { windowCount: 1 })], 2000)).toEqual({});
+    expect(settleLaunchBounces({ a: start }, [], 2000)).toEqual({});
+    expect(
+      settleLaunchBounces({ a: start }, [item("a", { windowCount: 0 })], 1000 + LAUNCH_BOUNCE_TIMEOUT_MS),
+    ).toEqual({});
   });
 });

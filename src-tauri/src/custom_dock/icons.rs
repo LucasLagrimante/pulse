@@ -418,6 +418,46 @@ pub fn trim_and_pad_square(img: IconImage) -> IconImage {
     }
 }
 
+/// Ícone de um item do shell por nome de parsing (`shell:Downloads`, a Lixeira
+/// por CLSID). O shell devolve o ícone do estado atual (Lixeira cheia/vazia).
+pub fn load_shell_item_icon(parsing_name: &str, target_px: u32) -> Option<IconImage> {
+    extract_shell_image_factory(parsing_name, target_px.clamp(48, 128)).map(trim_and_pad_square)
+}
+
+/// Decodifica a capa do álbum (`data:image/png|jpeg;base64,...`) em BGRA
+/// pré-multiplicado e corta no centro em quadrado de até `max_px`.
+pub fn decode_art_data_url(data_url: &str, max_px: u32) -> Option<IconImage> {
+    use base64::Engine;
+    let (_, payload) = data_url.split_once(";base64,")?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(payload.trim())
+        .ok()?;
+    let decoded = image::load_from_memory(&bytes).ok()?;
+    let side = decoded.width().min(decoded.height());
+    if side == 0 {
+        return None;
+    }
+    let x = (decoded.width() - side) / 2;
+    let y = (decoded.height() - side) / 2;
+    let out_side = side.min(max_px.max(16));
+    let square = decoded
+        .crop_imm(x, y, side, side)
+        .resize_exact(out_side, out_side, image::imageops::FilterType::Triangle)
+        .to_rgba8();
+    let mut bgra = Vec::with_capacity((out_side * out_side * 4) as usize);
+    for px in square.pixels() {
+        let [r, g, b, a] = px.0;
+        let alpha = u16::from(a);
+        let pre = |c: u8| ((u16::from(c) * alpha + 127) / 255) as u8;
+        bgra.extend_from_slice(&[pre(b), pre(g), pre(r), a]);
+    }
+    Some(IconImage {
+        width: out_side,
+        height: out_side,
+        bgra,
+    })
+}
+
 pub fn d2d_bitmap_from_icon(rt: &ID2D1DCRenderTarget, img: &IconImage) -> Option<ID2D1Bitmap> {
     let props = D2D1_BITMAP_PROPERTIES {
         pixelFormat: D2D1_PIXEL_FORMAT {
