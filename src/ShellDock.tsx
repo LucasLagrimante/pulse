@@ -5,6 +5,7 @@ import {
   buildDockSlots,
   computeDockLayout,
   DOCK_PILL_PAD,
+  dockPillHeight,
   fallbackTile,
   formatTrashBytes,
   type LaunchBounce,
@@ -202,6 +203,8 @@ export function ShellDock() {
   // Com o menu aberto a ampliação congela (como no macOS): o ícone ampliado e o rótulo
   // não sobem por cima do menu.
   const sizes = magnifiedSizes(slots, iconSize, menu ? null : pointerX, magnification);
+  // A pílula acompanha o maior ícone ampliado, para o zoom nunca vazar da moldura.
+  const pillHeight = dockPillHeight(slots, sizes, iconSize);
   const separators = useMemo(() => (menu ? menuSeparators(menu.entries) : new Set<number>()), [menu]);
 
   // O tamanho da janela acompanha o conteúdo; só reenvia quando muda.
@@ -432,7 +435,7 @@ export function ShellDock() {
       )}
       <div
         className="shell-dock-pill"
-        style={{ width: layout.pillWidth }}
+        style={{ width: layout.pillWidth, height: pillHeight }}
         onMouseEnter={() => setInput("expanded")}
       >
         <div className="shell-dock-track">

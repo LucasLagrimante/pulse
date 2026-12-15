@@ -247,6 +247,25 @@ export function magnifiedSizes(
   });
 }
 
+/**
+ * Altura da pílula: acompanha o maior ícone ampliado (nunca menor que o tamanho base).
+ * Separadores e widgets ficam fora: só ícones (`files`/`item`) ampliam, e o número que
+ * `magnifiedSizes` devolve para widget é a largura dele, não altura.
+ */
+export function dockPillHeight(
+  slots: readonly DockSlot[],
+  sizes: readonly number[],
+  iconSize: number,
+): number {
+  let tallest = iconSize;
+  slots.forEach((slot, index) => {
+    if (slot.kind !== "files" && slot.kind !== "item") return;
+    const size = sizes[index];
+    if (Number.isFinite(size) && size > tallest) tallest = size;
+  });
+  return tallest + 2 * DOCK_PILL_PAD;
+}
+
 /** Ícones que ainda não estão no cache, sem repetir e sem os já pedidos. */
 export function missingIconIds(
   items: readonly ShellDockItem[],
