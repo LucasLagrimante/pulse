@@ -112,6 +112,10 @@ pub fn run() {
                 window_shape::apply_to_known_window(&window);
                 webview_memory::on_window_hidden(&window, false);
             }
+            // Autostart legado (HKCU\Run) migra para a tarefa de logon: o `Run`
+            // só é disparado no fim da fila de inicialização do Windows. Fora do
+            // `setup`: consulta `schtasks.exe`/`reg.exe` e não pode atrasar o boot.
+            std::thread::spawn(startup::migrate_legacy_registration);
             subscription_usage::init(app.handle().clone());
             disk_analyzer::init(app.handle().clone());
             disk_cleanup::init(app.handle().clone());
