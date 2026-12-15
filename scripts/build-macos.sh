@@ -4,8 +4,8 @@
 # ============================================================================
 #
 #  USO (em macOS 11+ com Xcode Command Line Tools + Rust + Node 22+):
-#    npm run build:macos                       # frontend + .app + .dmg + sync landing
-#    npm run build:macos -- --no-landing       # sem tocar em landing/
+#    npm run build:macos                       # frontend + .app + .dmg (não toca em landing/)
+#    npm run build:macos -- --landing          # também sincroniza landing/ com o bundle local
 #    npm run build:macos -- --rust             # reaproveita dist/ atual
 #    npm run build:macos -- --install          # abre o .dmg gerado no Finder
 # ============================================================================
@@ -20,13 +20,14 @@ fi
 
 SKIP_FRONTEND=0
 OPEN_DMG=0
-SYNC_LANDING=1
+SYNC_LANDING=0
 
 for arg in "$@"; do
   case "$arg" in
     --rust) SKIP_FRONTEND=1 ;;
     --install) OPEN_DMG=1 ;;
-    --no-landing) SYNC_LANDING=0 ;;
+    --landing) SYNC_LANDING=1 ;;
+    --no-landing) SYNC_LANDING=0 ;; # padrão; aceito por compatibilidade
     *) echo "argumento desconhecido: $arg" >&2; exit 2 ;;
   esac
 done
@@ -68,7 +69,7 @@ if [ "$SYNC_LANDING" -eq 1 ]; then
   echo "==> 4/4  sincronizando metadados com a Landing Page"
   node scripts/sync-landing.mjs
 else
-  echo "==> 4/4  sync da Landing Page ignorado (--no-landing)"
+  echo "==> 4/4  landing/ intocada (publicada pelo CI; --landing para sincronizar localmente)"
 fi
 
 echo

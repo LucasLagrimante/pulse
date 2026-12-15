@@ -244,7 +244,7 @@ pulse/
 │   └── wrangler.jsonc            # Configuração de deploy Cloudflare Workers
 ├── scripts/
 │   ├── build-native.sh           # Build nativa: WSL -> Windows MSVC+NSIS (ou delega para Linux/macOS nativos)
-│   ├── build-linux.sh            # Build local Linux: .deb + .AppImage (+ --rpm, --install, --no-landing)
+│   ├── build-linux.sh            # Build local Linux: .deb + .AppImage (+ --rpm, --install, --landing)
 │   ├── build-macos.sh            # Build local macOS (experimental): .app + .dmg
 │   ├── sync-landing.mjs          # Sincroniza instaladores (Windows + Linux + macOS), SHA-256 e espelha em ../pulse-lp
 │   ├── kill-running-app.mjs      # Encerra pulse-windows antes do build (Windows, WSL, Linux e macOS)
@@ -264,8 +264,8 @@ Como o repositório reside no WSL (`~/projects/pulse`), mas o backend Rust/Tauri
 2. Os artefatos compilados são copiados de volta para o WSL em:
    - Executável standalone: `src-tauri/target/release/pulse-windows.exe`
    - Instalador NSIS: `src-tauri/target/release/bundle/nsis/Pulse_<versão>_x64-setup.exe`
-3. Automaticamente ao final do build, `scripts/sync-landing.mjs` lê os instaladores presentes no bundle (`nsis/*.exe`, `deb/*.deb`, `appimage/*.AppImage`, `dmg/*.dmg`), calcula tamanho e `SHA-256`, grava os `assetUrl` (GitHub Release `v<versão>`) em `landing/public/release.json`, atualiza `landing/index.html`, `landing/public/index.md` e `landing/public/llms.txt`, compila `landing/dist`, executa `check-seo.mjs` e espelha tudo em `../pulse-lp` (se presente). Nenhum instalador **nunca** é versionado: o script apaga cópias em `download/` e falha se o Git ainda rastrear alguma.
-4. **Release oficial**: **sempre pela skill `lancar-versao`** (`.agents/skills/lancar-versao/SKILL.md`), que padroniza tipo SemVer, bump dos 6 arquivos (`node scripts/release.mjs bump <patch|minor|major>`), notas na tag anotada, mensagens de commit, ordem dos pushes e a verificação final (`node scripts/release.mjs verify`). Por baixo: a tag `v<versão>` dispara `.github/workflows/release.yml`, que compila e publica na GitHub Release `v<versão>` Windows (`.exe`), Linux (`.deb` + `.AppImage`) e macOS experimental (`.dmg`). Os instaladores **não são assinados** (SignPath Foundation recusou em 2026-11; a etapa SignPath fica desligada até haver certificado), e a landing nunca deve anunciar assinatura. Em seguida `npm run lp:sync:release` grava em `release.json` os SHA-256 reais de todos os assets publicados pelo CI (diferem dos bundles locais). `npm run release:publish -- --unsigned` só existe como fallback sem assinatura. O Worker redireciona `/download/*` (`.exe`, `.deb`, `.AppImage`, `.dmg`) para os assets de `release.json`; publique a Release **antes** de dar push no `pulse-lp`.
+3. **A landing publicada é gerada pelo CI**, não pelo build local: `.github/workflows/landing-sync.yml` roda após cada `release` bem-sucedido, executa `npm run lp:sync:release` (SHA-256 dos assets da Release) e commita/dá push **só no `pulse-lp`**. Neste repositório `landing/` é o **modelo** (texto, layout, SEO); versão, tamanho e SHA-256 de `landing/public/release.json`, `index.html`, `index.md` e `llms.txt` ficam defasados de propósito e **não** devem ser commitados à mão. Os builds locais (`build:native`, `build:linux`, `build:macos`) não tocam em `landing/`; `--landing` (ou `npm run lp:sync`) sincroniza com o bundle local só para pré-visualização — descarte o resultado. Nenhum instalador **nunca** é versionado: o script apaga cópias em `download/` e falha se o Git ainda rastrear alguma.
+4. **Release oficial**: **sempre pela skill `lancar-versao`** (`.agents/skills/lancar-versao/SKILL.md`), que padroniza tipo SemVer, bump dos 6 arquivos (`node scripts/release.mjs bump <patch|minor|major>`), notas na tag anotada, mensagens de commit, ordem dos pushes e a verificação final (`node scripts/release.mjs verify`). Por baixo: a tag `v<versão>` dispara `.github/workflows/release.yml`, que compila e publica na GitHub Release `v<versão>` Windows (`.exe`), Linux (`.deb` + `.AppImage`) e macOS experimental (`.dmg`). Os instaladores **não são assinados** (SignPath Foundation recusou em 2026-11; a etapa SignPath fica desligada até haver certificado), e a landing nunca deve anunciar assinatura. Em seguida o `landing-sync.yml` grava no `release.json` do `pulse-lp` os SHA-256 reais de todos os assets publicados pelo CI (diferem dos bundles locais); rode-o à mão (Actions → landing-sync → Run workflow) se falhar. `npm run release:publish -- --unsigned` só existe como fallback sem assinatura. O Worker redireciona `/download/*` (`.exe`, `.deb`, `.AppImage`, `.dmg`) para os assets de `release.json`; publique a Release **antes** de dar push no `pulse-lp`.
 5. **Regra de Paridade Obrigatória**: Sempre que uma nova funcionalidade, módulo ou mudança de comportamento for adicionada ao aplicativo Pulse, a Landing Page (`landing/index.html`, `landing/public/index.md` e `landing/public/llms.txt`) **DEVE** ser atualizada na mesma tarefa.
 6. **Assinatura de projetos (barra compartilhada)**: a barra "feito por Lucas" é um componente externo servido por `https://lagrimante.com.br/lagrimante/` (stubs `lagrimante-ticker-v2.js` e `lagrimante-ticker-v2.css`), compartilhado com os outros sites. Ela vive em `landing/index.html`, que é a **fonte de verdade**; o `../pulse-lp` recebe uma cópia na etapa de espelhamento. **Editar `pulse-lp/index.html` à mão é erro**: a próxima sincronização copia a fonte por cima e a barra desaparece — foi o que aconteceu uma vez, e o site ficou publicado sem a assinatura. Toda mudança na barra vai em `landing/index.html`. O `landing/scripts/check-seo.mjs` valida as três marcas (script, estilo e slot da barra) e aborta o build se alguma faltar.
 
@@ -282,13 +282,13 @@ Sempre valide as alterações antes de finalizar qualquer intervenção:
 | `npm run lint` | ESLint do frontend (`src/`): hooks do React e `typescript-eslint`, sem regras de estilo |
 | `npm run build` | Compilação completa do bundle do app (TypeScript + Vite) |
 | `npm run verify` | Execução encadeada: typecheck, lint, testes e build do app |
-| `npm run build:native` | Build completa WSL -> Windows (Frontend + Rust MSVC + NSIS + Sync Landing Page) |
+| `npm run build:native` | Build completa WSL -> Windows (Frontend + Rust MSVC + NSIS); `-- --landing` também sincroniza `landing/` |
 | `npm run tauri:dev` | App em modo dev nativo (Linux/macOS/Windows) |
 | `npm run build:linux` | Build nativa Linux: `.deb` + `.AppImage` (`build:linux:rpm` para `.rpm`) |
 | `npm run build:macos` | Build nativa macOS: `.app` + `.dmg` (experimental, sem assinatura) |
 | `npm run tauri:build:install` | Executa `build:native` e abre o instalador NSIS no Windows |
-| `npm run lp:sync` | Sincroniza versão, tamanho e SHA-256 do instalador com a Landing Page e valida SEO |
-| `npm run lp:sync:release` | Sincroniza a landing com o SHA-256 do instalador já publicado na Release pelo CI |
+| `npm run lp:sync` | Pré-visualização: grava na landing local o SHA-256 do bundle local e valida SEO (não commitar) |
+| `npm run lp:sync:release` | Usado pelo `landing-sync.yml`: sincroniza a landing com os SHA-256 já publicados na Release |
 | `npm run release:publish` | Fallback: publica build local **sem assinatura** (`-- --unsigned [--clobber]`) |
 | `bash scripts/rust-check.sh` | Gate Rust a partir do WSL: rustfmt (`.rs` alterados) + clippy `-D warnings` + `cargo test` no espelho NTFS |
 | `node scripts/release.mjs check\|bump\|notes\|verify` | Parte mecânica do release (skill `lancar-versao`) |
@@ -306,7 +306,7 @@ Antes de entregar qualquer tarefa no Pulse, verifique:
 - [ ] A interface mantém flexbox fluido sem alturas estáticas em pixels?
 - [ ] Todos os elementos, telas, modais e formulários utilizam tokens de tema (`--neu-*` e `--theme-*`) sem cores hex/rgb fixas?
 - [ ] Valores numéricos recebidos do IPC são sanitizados contra `null`/`undefined`/`NaN`?
-- [ ] Novas funcionalidades ou módulos foram refletidos na Landing Page (`landing/`) e sincronizados com `npm run lp:sync` / `npm run build:native`?
+- [ ] Novas funcionalidades ou módulos foram refletidos no texto da Landing Page (`landing/`)? (versão/SHA-256 são publicados pelo `landing-sync.yml`, não à mão)
 - [ ] `npm test`, `npm run typecheck`, `npm run lint` e `npm run lp:check` executam com 100% de aprovação e zero alertas?
 - [ ] Novas lições ou restrições foram registradas em `../pulse-docs/memory/<modulo>/<slug>.md` (repo privado; texto pode conter detalhe interno)?
 - [ ] Falhas novas no backend registram o erro real (`debug::record_failure` / `record_result`), nunca só uma mensagem genérica?

@@ -29,7 +29,11 @@
 #    npm run build:native              # frontend + backend + instalador NSIS
 #    npm run build:native -- --rust    # so backend + instalador
 #    scripts/build-native.sh --rust
-#    npm run build:native -- --no-landing  # não toca em landing/ (sem sync)
+#    npm run build:native -- --landing     # também sincroniza landing/ com o bundle local
+#
+#  A landing publicada é gerada pelo CI (`landing-sync.yml`) a partir da
+#  Release: o build local não toca em landing/ por padrão, porque gravaria a
+#  versão e o SHA-256 de um instalador que nunca foi publicado.
 # ============================================================================
 
 set -euo pipefail
@@ -49,7 +53,7 @@ fi
 
 SKIP_FRONTEND=0
 RUN_INSTALLER=0
-SYNC_LANDING=1
+SYNC_LANDING=0
 LINUX_ARGS=()
 USE_LINUX=0
 for arg in "$@"; do
@@ -57,7 +61,8 @@ for arg in "$@"; do
     --linux) USE_LINUX=1 ;;
     --rust) SKIP_FRONTEND=1; LINUX_ARGS+=("$arg") ;;
     --install) RUN_INSTALLER=1; LINUX_ARGS+=("$arg") ;;
-    --no-landing) SYNC_LANDING=0; LINUX_ARGS+=("$arg") ;;
+    --landing) SYNC_LANDING=1; LINUX_ARGS+=("$arg") ;;
+    --no-landing) SYNC_LANDING=0 ;; # padrão; aceito por compatibilidade
     --rpm|--all) USE_LINUX=1; LINUX_ARGS+=("$arg") ;;
     *) echo "argumento desconhecido: $arg" >&2; exit 2 ;;
   esac
@@ -200,7 +205,7 @@ if [ "$SYNC_LANDING" -eq 1 ]; then
   echo "==> 5/5  sincronizando instalador e metadados com a Landing Page"
   node scripts/sync-landing.mjs
 else
-  echo "==> 5/5  sync da Landing Page ignorado (--no-landing)"
+  echo "==> 5/5  landing/ intocada (publicada pelo CI; --landing para sincronizar localmente)"
 fi
 
 echo
@@ -208,8 +213,8 @@ echo "==> artefatos"
 ls -la src-tauri/target/release/pulse-windows.exe 2>/dev/null || true
 find src-tauri/target/release/bundle -name '*.exe' 2>/dev/null | sed 's/^/    /' || true
 echo
-echo "==> build nativa + landing page sincronizadas com sucesso"
-echo "    release oficial (CI): git tag v<versao> && git push --tags; depois npm run lp:sync:release"
+echo "==> build nativa concluída"
+echo "    release oficial: merge na main (release.yml) — a landing é sincronizada pelo landing-sync.yml"
 
 if [ "$RUN_INSTALLER" -eq 1 ]; then
   node scripts/run-installer.mjs
