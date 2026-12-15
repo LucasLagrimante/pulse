@@ -4,15 +4,23 @@ import { Fragment, type MouseEvent, useCallback, useEffect, useMemo, useRef, use
 import {
   buildDockSlots,
   computeDockLayout,
+  DOCK_PILL_PAD,
   fallbackTile,
+  formatTrashBytes,
+  type LaunchBounce,
   magnifiedSizes,
   missingIconIds,
   parseShellDockSnapshot,
   runningDots,
   sameShellDockSnapshot,
+  settleLaunchBounces,
+  type DockWidgetId,
+  type DockWidgetsData,
   type ShellDockItem,
   type ShellDockSnapshot,
+  visibleDockWidgets,
 } from "./shellDockModel";
+import { DockWidget, useDockWidgetsData } from "./ShellDockWidgets";
 import "./ShellDock.css";
 
 const POLL_MS = 500;
@@ -23,6 +31,8 @@ const MENU_WIDTH = 220;
 const MENU_GAP = 6;
 const MENU_LEAVE_MS = 500;
 const MENU_SEPARATOR_HEIGHT = 9;
+/** Prefixo das chaves de menu dos widgets (não colide com chaves de app). */
+const WIDGET_MENU_PREFIX = "widget:";
 
 interface DockMenuEntry {
   label: string;
@@ -35,6 +45,43 @@ interface DockMenu {
   key: string;
   x: number;
   entries: DockMenuEntry[];
+}
+
+/** Menu de contexto de um widget; esvaziar a Lixeira pede confirmação em seguida. */
+function widgetMenuEntries(widget: DockWidgetId, data: DockWidgetsData): DockMenuEntry[] {
+  const remove: DockMenuEntry = { label: "Remover widget da Dock", action: "hide", group: "dock" };
+  switch (widget) {
+    case "media":
+      return [
+        { label: data.media?.isPlaying ? "Pausar" : "Reproduzir", action: "media:play_pause", group: "app" },
+        { label: "Próxima faixa", action: "media:next", group: "app" },
+        { label: "Faixa anterior", action: "media:previous", group: "app" },
+        remove,
+      ];
+    case "system":
+      return [{ label: "Abrir Desempenho", action: "system:open", group: "app" }, remove];
+    case "clock":
+      return [{ label: "Abrir calendário", action: "clock:open", group: "app" }, remove];
+    case "downloads":
+      return [{ label: "Abrir Downloads", action: "downloads:open", group: "app" }, remove];
+    case "trash": {
+      const entries: DockMenuEntry[] = [{ label: "Abrir Lixeira", action: "trash:open", group: "app" }];
+      // Lixeira vazia (ou sem leitura) não oferece esvaziar.
+      if ((data.trashItems ?? 0) > 0) entries.push({ label: "Esvaziar Lixeira…", action: "trash:confirm", group: "app" });
+      entries.push(remove);
+      return entries;
+    }
+  }
+}
+
+/** Confirmação explícita antes de apagar: mostra a contagem e o tamanho reais. */
+function trashConfirmEntries(data: DockWidgetsData): DockMenuEntry[] {
+  const items = data.trashItems ?? 0;
+  const size = data.trashBytes != null ? ` (${formatTrashBytes(data.trashBytes)})` : "";
+  return [
+    { label: `Apagar ${items} ${items === 1 ? "item" : "itens"}${size} de vez`, action: "trash:empty", group: "app" },
+    { label: "Cancelar", action: "cancel", group: "dock" },
+  ];
 }
 
 /** Índices das entradas que abrem um grupo novo (recebem separador acima). */
@@ -131,9 +178,14 @@ export function ShellDock() {
   const menuLeaveTimer = useRef(0);
   const inputMode = useRef("");
 
+  const enabledWidgets = useMemo(() => snapshot?.widgets ?? [], [snapshot]);
+  const [widgetsData, acceptWidgetsData] = useDockWidgetsData(enabledWidgets);
+  const widgets = useMemo(() => visibleDockWidgets(enabledWidgets, widgetsData), [enabledWidgets, widgetsData]);
+  const [launching, setLaunching] = useState<Record<string, LaunchBounce>>({});
+
   const iconSize = snapshot?.iconSize ?? 48;
   const magnification = snapshot?.magnification ?? true;
-  const slots = useMemo(() => buildDockSlots(items), [items]);
+  const slots = useMemo(() => buildDockSlots(items, widgets), [items, widgets]);
   const baseLayout = useMemo(() => computeDockLayout(slots, iconSize, magnification), [slots, iconSize, magnification]);
   // O menu abre dentro da própria janela, acima da folga da ampliação: a janela cresce para cima.
   const layout = useMemo(
@@ -196,6 +248,19 @@ export function ShellDock() {
 
   useEffect(() => () => window.clearTimeout(menuLeaveTimer.current), []);
 
+  // O pulo acaba quando a janela nova aparece (snapshot) ou no tempo limite.
+  useEffect(() => {
+    if (Object.keys(launching).length === 0) return undefined;
+    const settle = () =>
+      setLaunching(prev => {
+        const next = settleLaunchBounces(prev, items, Date.now());
+        return Object.keys(next).length === Object.keys(prev).length ? prev : next;
+      });
+    settle();
+    const timer = window.setInterval(settle, 500);
+    return () => window.clearInterval(timer);
+  }, [launching, items]);
+
   const openMenu = (item: ShellDockItem, event: MouseEvent<HTMLElement>) => {
     const stage = stageRef.current;
     const rect = stage?.getBoundingClientRect();
@@ -208,7 +273,86 @@ export function ShellDock() {
       .catch(ignore);
   };
 
+  const stageX = (event: MouseEvent<HTMLElement>) => {
+    const rect = stageRef.current?.getBoundingClientRect();
+    return rect ? event.clientX - rect.left : 0;
+  };
+
+  const openWidgetMenu = (widget: DockWidgetId, event: MouseEvent<HTMLElement>) => {
+    setMenu({ key: `${WIDGET_MENU_PREFIX}${widget}`, x: stageX(event), entries: widgetMenuEntries(widget, widgetsData) });
+  };
+
+  const widgetAction = (action: string) => {
+    void invoke<unknown>("shell_dock_widget_action", { action })
+      .then(acceptWidgetsData)
+      .catch(ignore);
+  };
+
+  // Popup do tocador/relógio acima do widget (centro e topo da pílula, px CSS na janela).
+  const togglePopup = (mode: "media" | "clock", element: HTMLElement) => {
+    const stage = stageRef.current?.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    const anchorX = rect.left + rect.width / 2 - (stage?.left ?? 0);
+    const anchorTop = rect.top - DOCK_PILL_PAD - (stage?.top ?? 0);
+    void invoke("shell_dock_toggle_popup", { mode, anchorX, anchorTop }).catch(ignore);
+  };
+
+  const activateWidget = (widget: DockWidgetId, element: HTMLElement) => {
+    closeMenu();
+    switch (widget) {
+      case "media":
+      case "clock":
+        togglePopup(widget, element);
+        break;
+      case "system":
+        widgetAction("system:open");
+        break;
+      case "downloads":
+        widgetAction("downloads:open");
+        break;
+      case "trash":
+        widgetAction("trash:open");
+        break;
+    }
+  };
+
+  const runWidgetMenuAction = (widget: DockWidgetId, action: string) => {
+    if (action === "trash:confirm") {
+      // Troca o menu pela confirmação, no mesmo lugar.
+      setMenu(prev => (prev ? { ...prev, entries: trashConfirmEntries(widgetsData) } : prev));
+      return;
+    }
+    closeMenu();
+    if (action === "cancel") return;
+    if (action === "hide") {
+      void invoke("update_dock_settings", {
+        patch: { dockWidgets: enabledWidgets.filter(id => id !== widget) },
+      })
+        .catch(ignore)
+        .finally(() => window.setTimeout(refresh, 150));
+      return;
+    }
+    if (action === "clock:open") {
+      const slot = stageRef.current?.querySelector<HTMLElement>('[data-widget="clock"]');
+      if (slot) togglePopup("clock", slot);
+      return;
+    }
+    if (action.startsWith("media:")) {
+      const media = widgetsData.media;
+      if (!media) return;
+      void invoke("shell_media_command", { playerId: media.id, action: action.slice(6), positionMs: null })
+        .catch(ignore)
+        .finally(() => widgetAction("refresh"));
+      return;
+    }
+    widgetAction(action);
+  };
+
   const runMenuAction = (key: string, action: string) => {
+    if (key.startsWith(WIDGET_MENU_PREFIX)) {
+      runWidgetMenuAction(key.slice(WIDGET_MENU_PREFIX.length) as DockWidgetId, action);
+      return;
+    }
     closeMenu();
     void invoke("shell_dock_menu_action", { key, action })
       .catch(ignore)
@@ -223,6 +367,11 @@ export function ShellDock() {
   };
 
   const activate = (item: ShellDockItem) => {
+    // App sem janela: clicar abre e o ícone pula até a janela aparecer.
+    if (item.windowCount === 0) {
+      if (launching[item.key]) return;
+      setLaunching(prev => ({ ...prev, [item.key]: { startedAt: Date.now(), windowsAtStart: 0 } }));
+    }
     void invoke("shell_dock_activate", { key: item.key })
       .catch(ignore)
       .finally(() => window.setTimeout(refresh, 200));
@@ -292,6 +441,19 @@ export function ShellDock() {
               return <span key={`sep-${slotIndex}`} className="shell-dock-separator" aria-hidden="true" />;
             }
             const size = sizes[slotIndex];
+            if (slot.kind === "widget") {
+              return (
+                <DockWidget
+                  key={`widget-${slot.widget}`}
+                  widget={slot.widget}
+                  data={widgetsData}
+                  width={size}
+                  height={iconSize}
+                  onActivate={activateWidget}
+                  onMenu={openWidgetMenu}
+                />
+              );
+            }
             if (slot.kind === "files") {
               return (
                 <button
@@ -314,7 +476,8 @@ export function ShellDock() {
               <button
                 key={item.key}
                 type="button"
-                className={`shell-dock-item${item.minimized ? " is-minimized" : ""}${item.active ? " is-active" : ""}`}
+                className={`shell-dock-item${item.minimized ? " is-minimized" : ""}${item.active ? " is-active" : ""}${launching[item.key] ? " is-launching" : ""}`}
+                aria-busy={launching[item.key] ? true : undefined}
                 style={{ width: size, height: size }}
                 aria-label={item.name}
                 data-running={item.running ? "true" : "false"}

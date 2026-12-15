@@ -34,7 +34,8 @@ rusqlite = { version = "0.40.2", features = ["bundled"] }
 sha2 = "0.10"
 bzip2 = "0.6"
 tar = { version = "0.4", default-features = false }
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+# PNG também decodifica a capa do álbum no widget de mídia da Dock.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # Ranking ao vivo de processos por recurso nos popups da Barra Superior.
 sysinfo = "0.37"
 

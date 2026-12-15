@@ -73,6 +73,21 @@ impl ShellMediaSummary {
         })
     }
 
+    /// Resumo do player principal mesmo pausado (widget da Dock: permite retomar).
+    pub fn from_active(player: &ShellMediaPlayer) -> Option<Self> {
+        if player.status != "playing" && player.status != "paused" {
+            return None;
+        }
+        Some(Self {
+            id: player.id.clone(),
+            player_name: player.player_name.clone(),
+            title: player.title.clone(),
+            artist: player.artist.clone(),
+            art_data_url: player.art_data_url.clone(),
+            is_playing: player.status == "playing",
+        })
+    }
+
     /// Texto compacto para a barra Win32 (título truncado com reticências).
     pub fn compact_label(&self, max_chars: usize) -> String {
         let base = if !self.title.trim().is_empty() {
@@ -186,8 +201,9 @@ pub fn invalidate_summary_cache() {
     }
 }
 
-/// Resumo em cache curto para a Barra Superior (apenas quando há player tocando).
-pub fn sample_playing_summary() -> Option<ShellMediaSummary> {
+/// Resumo em cache curto do player principal (tocando ou pausado): a Dock
+/// mostra os dois estados; a Barra Superior usa só o que está tocando.
+pub fn sample_active_summary() -> Option<ShellMediaSummary> {
     if let Ok(guard) = summary_cache().lock() {
         if let Some(ref cached) = *guard {
             if cached.at.elapsed() < SUMMARY_CACHE_TTL {
@@ -196,10 +212,9 @@ pub fn sample_playing_summary() -> Option<ShellMediaSummary> {
         }
     }
     let snapshot = read_media_state();
-    let summary = snapshot
-        .players
-        .iter()
-        .find_map(ShellMediaSummary::from_playing);
+    // `select_active_player` prioriza quem está tocando.
+    let summary =
+        select_active_player(&snapshot.players).and_then(|p| ShellMediaSummary::from_active(&p));
     if let Ok(mut guard) = summary_cache().lock() {
         *guard = Some(CachedSummary {
             at: Instant::now(),
@@ -207,6 +222,11 @@ pub fn sample_playing_summary() -> Option<ShellMediaSummary> {
         });
     }
     summary
+}
+
+/// Resumo em cache curto para a Barra Superior (apenas quando há player tocando).
+pub fn sample_playing_summary() -> Option<ShellMediaSummary> {
+    sample_active_summary().filter(|s| s.is_playing)
 }
 
 pub fn read_media_state() -> ShellMediaSnapshot {
@@ -1037,6 +1057,8 @@ mod tests {
         assert!(ShellMediaSummary::from_playing(&paused).is_none());
         let playing = sample_player("p2", "playing", "Tocando");
         assert!(ShellMediaSummary::from_playing(&playing).is_some());
+        let active = ShellMediaSummary::from_active(&paused).expect("pausado vira resumo da Dock");
+        assert!(!active.is_playing);
     }
 
     #[test]

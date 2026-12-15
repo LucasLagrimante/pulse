@@ -27,9 +27,17 @@ pub const ALL_TOP_BAR_WIDGETS: [&str; 12] = [
     "clock",
 ];
 
+/// Widgets que a Dock pode exibir à direita dos apps, na ordem de pintura.
+pub const ALL_DOCK_WIDGETS: [&str; 5] = ["media", "system", "clock", "downloads", "trash"];
+
+pub fn default_dock_widgets() -> Vec<String> {
+    ALL_DOCK_WIDGETS.iter().map(|w| (*w).to_owned()).collect()
+}
+
+/// O tocador de mídia mora na Dock por padrão; na Barra Superior ele continua
+/// disponível, mas só se o usuário adicioná-lo.
 pub fn default_top_bar_widgets() -> Vec<String> {
     vec![
-        "media".to_owned(),
         "cpu".to_owned(),
         "ram".to_owned(),
         "gpu".to_owned(),
@@ -91,6 +99,13 @@ pub struct BetaFeaturesConfig {
     /// reativá-lo caso o usuário o remova depois.
     #[serde(default)]
     pub top_bar_media_migrated: bool,
+    /// Widgets ligados na Dock (`media`, `system`, `clock`, `downloads`, `trash`).
+    /// A ordem de exibição é sempre a de [`ALL_DOCK_WIDGETS`].
+    pub dock_widgets: Vec<String>,
+    /// Migração única: o tocador sai da Barra Superior quando os widgets da
+    /// Dock aparecem. Depois disso, recolocá-lo na Barra é respeitado.
+    #[serde(default)]
+    pub dock_widgets_migrated: bool,
 }
 
 impl Default for BetaFeaturesConfig {
@@ -114,6 +129,8 @@ impl Default for BetaFeaturesConfig {
             top_bar_quota_windows: Vec::new(),
             top_bar_peripheral_devices: Vec::new(),
             top_bar_media_migrated: true,
+            dock_widgets: default_dock_widgets(),
+            dock_widgets_migrated: true,
         }
     }
 }
@@ -217,7 +234,23 @@ impl BetaFeaturesConfig {
             }
             self.top_bar_media_migrated = true;
         }
+        // Migração única dos widgets da Dock: o tocador passa a morar na Dock.
+        if !self.dock_widgets_migrated {
+            unique_widgets.retain(|w| w != "media");
+            self.dock_widgets_migrated = true;
+        }
         self.top_bar_widgets = unique_widgets;
+
+        let wanted: Vec<String> = self
+            .dock_widgets
+            .iter()
+            .map(|w| w.trim().to_ascii_lowercase())
+            .collect();
+        self.dock_widgets = ALL_DOCK_WIDGETS
+            .iter()
+            .filter(|id| wanted.iter().any(|w| w == *id))
+            .map(|id| (*id).to_owned())
+            .collect();
 
         let mut unique_quotas = Vec::new();
         for raw in self.top_bar_quota_providers {
@@ -287,6 +320,7 @@ pub struct DockSettingsPatch {
     pub dock_icon_size: Option<u32>,
     pub dock_pinned_apps: Option<Vec<String>>,
     pub dock_unpinned_order: Option<Vec<String>>,
+    pub dock_widgets: Option<Vec<String>>,
     pub top_bar_widgets: Option<Vec<String>>,
     pub top_bar_quota_providers: Option<Vec<String>>,
     pub top_bar_quota_windows: Option<Vec<String>>,
@@ -371,6 +405,22 @@ pub fn toggle_pinned_app(exe_path: &str) -> Result<BetaFeaturesConfig, String> {
         sanitized
     };
     Ok(updated)
+}
+
+/// Liga ou desliga um widget da Dock (menu de contexto da própria Dock).
+pub fn set_dock_widget(id: &str, enabled: bool) -> Result<BetaFeaturesConfig, String> {
+    if !ALL_DOCK_WIDGETS.contains(&id) {
+        return Err(format!("Widget da Dock desconhecido: {id}"));
+    }
+    let _guard = lock().lock().unwrap_or_else(|e| e.into_inner());
+    let mut config = load_unlocked();
+    config.dock_widgets.retain(|w| w != id);
+    if enabled {
+        config.dock_widgets.push(id.to_owned());
+    }
+    let sanitized = config.sanitized();
+    save_unlocked(&sanitized)?;
+    Ok(sanitized)
 }
 
 /// Salva a ordem dos ícones da Dock após drag-and-drop nativo.
@@ -557,6 +607,9 @@ pub fn update_dock_settings_sync(
         if let Some(unpinned) = patch.dock_unpinned_order {
             config.dock_unpinned_order = unpinned;
         }
+        if let Some(widgets) = patch.dock_widgets {
+            config.dock_widgets = widgets;
+        }
         if let Some(widgets) = patch.top_bar_widgets {
             config.top_bar_widgets = widgets;
         }
@@ -610,7 +663,6 @@ mod tests {
         assert_eq!(
             cfg.top_bar_widgets,
             vec![
-                "media",
                 "cpu",
                 "ram",
                 "gpu",
@@ -716,7 +768,6 @@ mod tests {
         assert_eq!(
             clean.top_bar_widgets,
             vec![
-                "media".to_owned(),
                 "ram".to_owned(),
                 "gpu".to_owned(),
                 "cpu".to_owned(),
@@ -748,6 +799,48 @@ mod tests {
         }
         .sanitized();
         assert!(!without_media.top_bar_widgets.iter().any(|w| w == "media"));
+    }
+
+    #[test]
+    fn tocador_sai_da_barra_superior_uma_vez_e_widgets_da_dock_ligam_por_padrao() {
+        let legacy =
+            r#"{"topBarWidgets":["media","cpu","tray","clock"],"topBarMediaMigrated":true}"#;
+        let parsed: BetaFeaturesConfig = serde_json::from_str(legacy).unwrap();
+        let clean = parsed.sanitized();
+        assert!(!clean.top_bar_widgets.iter().any(|w| w == "media"));
+        assert_eq!(clean.dock_widgets, default_dock_widgets());
+        assert!(clean.dock_widgets_migrated);
+
+        // Depois da migração, recolocar o tocador na Barra Superior é respeitado.
+        let back = BetaFeaturesConfig {
+            top_bar_widgets: vec!["media".to_owned(), "cpu".to_owned(), "tray".to_owned()],
+            ..clean
+        }
+        .sanitized();
+        assert_eq!(back.top_bar_widgets[0], "media");
+    }
+
+    #[test]
+    fn widgets_da_dock_seguem_ordem_fixa_sem_duplicar_nem_aceitar_ids_invalidos() {
+        let cfg = BetaFeaturesConfig {
+            dock_widgets: vec![
+                " TRASH ".to_owned(),
+                "clock".to_owned(),
+                "trash".to_owned(),
+                "invalido".to_owned(),
+                "media".to_owned(),
+            ],
+            ..BetaFeaturesConfig::default()
+        }
+        .sanitized();
+        assert_eq!(cfg.dock_widgets, vec!["media", "clock", "trash"]);
+
+        let none = BetaFeaturesConfig {
+            dock_widgets: Vec::new(),
+            ..BetaFeaturesConfig::default()
+        }
+        .sanitized();
+        assert!(none.dock_widgets.is_empty());
     }
 }
 

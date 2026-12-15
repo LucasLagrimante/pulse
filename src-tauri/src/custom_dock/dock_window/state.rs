@@ -240,6 +240,18 @@ pub(super) struct DockState {
     pub(super) win_y: i32,
     pub(super) pill_rect: D2D_RECT_F,
     pub(super) first_render_logged: bool,
+    /// Widgets visíveis com a geometria do último layout.
+    pub(super) widgets: Vec<WidgetSlot>,
+    pub(super) widget_feed: WidgetFeed,
+    pub(super) widget_fonts: Option<WidgetFonts>,
+    /// Ícones do shell dos widgets (`downloads`, `trash`).
+    pub(super) widget_icons: HashMap<&'static str, Option<ID2D1Bitmap>>,
+    /// Capa do álbum decodificada: (chave da capa, bitmap).
+    pub(super) media_art: Option<(String, Option<ID2D1Bitmap>)>,
+    /// Estado da Lixeira com que o ícone foi carregado (cheia/vazia/sem leitura).
+    pub(super) trash_full_drawn: Option<bool>,
+    /// Apps abrindo (pulo do ícone), por chave do item.
+    pub(super) launching: HashMap<String, LaunchBounce>,
 }
 
 impl DockState {
@@ -273,9 +285,14 @@ impl DockState {
             self.initial_format = inf;
             self.preview_format = pf;
         }
+        // Os widgets recriam fontes e bitmaps no próximo quadro, já no DPI novo.
+        self.widget_fonts = None;
+        self.widget_icons.clear();
+        self.media_art = None;
     }
 
     pub(super) fn rebuild_items(&mut self) {
+        self.refresh_widget_feed();
         let running = enumerate_top_windows(self.hwnd);
         let mut grouped: HashMap<String, (Option<String>, Vec<RunningWindow>)> = HashMap::new();
         let mut seen_order: Vec<String> = Vec::new();
@@ -475,6 +492,7 @@ impl DockState {
         }) {
             self.close_preview();
         }
+        self.settle_launch_bounces();
         ITEM_COUNT.store(self.items.len(), Ordering::SeqCst);
         self.reposition_window();
     }
@@ -796,15 +814,25 @@ impl DockState {
         let m = DockMetrics::from_config(&self.config, self.scale);
         let n = self.items.len();
         let has_sep = self.has_separator();
+        let widget_kinds = self.visible_widget_kinds();
+        let widgets_w = widgets_total_width(&widget_kinds, m.base_icon, m.gap);
+        // Divisória + vão antes dos widgets quando há apps à esquerda.
+        let widgets_lead = if widget_kinds.is_empty() || n == 0 {
+            0.0
+        } else {
+            m.gap + m.sep_width
+        };
 
         // Largura fixa em repouso + folga lateral para expansão suave de zoom e sombra
-        let rest_icons_w = if n == 0 {
+        let rest_icons_w = if n == 0 && widget_kinds.is_empty() {
             160.0 * self.scale
         } else {
             m.pad_x * 2.0
                 + n as f32 * m.base_icon
                 + n.saturating_sub(1) as f32 * m.gap
                 + if has_sep { m.sep_width } else { 0.0 }
+                + widgets_lead
+                + widgets_w
         };
         let zoom_extra_w = if self.config.dock_magnification {
             (m.max_icon - m.base_icon) * 2.6
@@ -856,7 +884,9 @@ impl DockState {
 
         let drawn_total_w: f32 = sizes.iter().sum::<f32>()
             + n.saturating_sub(1) as f32 * m.gap
-            + if has_sep { m.sep_width } else { 0.0 };
+            + if has_sep { m.sep_width } else { 0.0 }
+            + widgets_lead
+            + widgets_w;
 
         let pill_left = (total_w - drawn_total_w) * 0.5 - m.pad_x;
         let pill_right = pill_left + drawn_total_w + m.pad_x * 2.0;
@@ -892,12 +922,19 @@ impl DockState {
                 x += m.sep_width;
                 saw_unpinned = true;
             }
-            let top = icon_bottom - size;
+            // Pulo de abertura: o ícone sobe sem mexer na área de clique.
+            let lift = self.launching.get(&item.key).map_or(0.0, |b| {
+                launch_bounce_offset(
+                    b.started.elapsed().as_secs_f32(),
+                    m.base_icon * LAUNCH_BOUNCE_AMPLITUDE,
+                )
+            });
+            let top = icon_bottom - size - lift;
             item.rect = D2D_RECT_F {
                 left: x,
                 top,
                 right: x + size,
-                bottom: icon_bottom,
+                bottom: icon_bottom - lift,
             };
             item.hit_left = x - m.gap * 0.5;
             item.hit_right = x + size + m.gap * 0.5;
@@ -908,6 +945,30 @@ impl DockState {
                 }
             }
             x += size + m.gap;
+        }
+
+        // Faixa de widgets: tamanho fixo (sem lupa), alinhada à base dos ícones.
+        self.widgets.clear();
+        if !widget_kinds.is_empty() {
+            // `x` já inclui o vão depois do último app; a divisória fica no meio.
+            let mut wx = if n == 0 {
+                pill_left + m.pad_x
+            } else {
+                x + m.sep_width
+            };
+            for kind in widget_kinds {
+                let w = kind.width_factor() * m.base_icon;
+                self.widgets.push(WidgetSlot {
+                    kind,
+                    rect: D2D_RECT_F {
+                        left: wx,
+                        top: icon_bottom - m.base_icon,
+                        right: wx + w,
+                        bottom: icon_bottom,
+                    },
+                });
+                wx += w + m.gap;
+            }
         }
 
         self.hovered_index = hovered;
@@ -1312,6 +1373,8 @@ impl DockState {
                     }
                 }
 
+                self.draw_widgets(dark, &div_brush);
+
                 // Indicador de soltura do arraste (mesma linguagem visual da Barra Superior).
                 if self.dragging {
                     let gx = self.drag_x.clamp(pill.left + 2.0 * s, pill.right - 2.0 * s);
@@ -1396,26 +1459,42 @@ impl DockState {
                     }
                 }
 
-                // Pílula flutuante de tooltip acima do ícone em foco (ao redor é alpha = 0!)
-                if let Some(hovered_idx) = self.hovered_index.filter(|_| self.preview_key.is_none())
-                {
-                    if let Some(item) = items_snapshot.get(hovered_idx) {
+                // Pílula flutuante de tooltip acima do ícone (ou widget) em foco
+                // (ao redor é alpha = 0!).
+                let app_tip = self
+                    .hovered_index
+                    .filter(|_| self.preview_key.is_none())
+                    .and_then(|idx| items_snapshot.get(idx))
+                    .map(|item| {
                         let tip = if item.windows.len() > 1 {
                             format!("{} ({})", item.label, item.windows.len())
                         } else {
                             item.label.clone()
                         };
+                        (tip, item.rect)
+                    });
+                let widget_tip = || {
+                    let mx = self.mouse_x_target?;
+                    if self.preview_key.is_some() || self.dragging {
+                        return None;
+                    }
+                    let kind = self.widget_at(mx, pill.top + m.pad_top + 1.0)?;
+                    let rect = self.widgets.iter().find(|w| w.kind == kind)?.rect;
+                    Some((self.widget_tooltip(kind), rect))
+                };
+                if let Some((tip, tip_anchor)) = app_tip.or_else(widget_tip) {
+                    {
                         let wide: Vec<u16> = tip.encode_utf16().collect();
                         let text_w = self.measure_tooltip_width(&wide).min(240.0 * s);
                         let tip_w = text_w + 20.0 * s;
                         let tip_h = 24.0 * s;
-                        let cx = (item.rect.left + item.rect.right) * 0.5;
+                        let cx = (tip_anchor.left + tip_anchor.right) * 0.5;
                         let mut left = cx - tip_w * 0.5;
                         left = left.clamp(
                             4.0 * s,
                             (self.surface.width as f32 - tip_w - 4.0 * s).max(4.0 * s),
                         );
-                        let bottom = (item.rect.top - 7.0 * s).max(tip_h + 2.0 * s);
+                        let bottom = (tip_anchor.top - 7.0 * s).max(tip_h + 2.0 * s);
                         let top = bottom - tip_h;
 
                         let tip_rect = D2D_RECT_F {
@@ -1536,7 +1615,10 @@ impl DockState {
         let settled_mouse = self
             .mouse_x_target
             .is_none_or(|tx| (tx - self.mouse_x_smooth).abs() < 0.4);
-        if settled_hover && settled_mouse {
+        // Pulo de abertura vence o tempo limite aqui também (sem esperar o reconcile).
+        self.launching
+            .retain(|_, b| b.started.elapsed() < LAUNCH_BOUNCE_TIMEOUT);
+        if settled_hover && settled_mouse && self.launching.is_empty() {
             self.hover_intensity = self.hover_target;
             if let Some(tx) = self.mouse_x_target {
                 self.mouse_x_smooth = tx;
@@ -1566,6 +1648,9 @@ impl DockState {
     }
 
     pub(super) fn handle_left_click(&mut self, x: f32, y: f32) {
+        if self.handle_widget_click(x, y) {
+            return;
+        }
         let Some(idx) = self.item_index_at(x, y) else {
             return;
         };
@@ -1579,8 +1664,13 @@ impl DockState {
         }
 
         if item.windows.is_empty() {
+            // Já está abrindo: um segundo clique não abre outra instância.
+            if self.is_launching(&item.key) {
+                return;
+            }
             if let Some(ref src) = item.source {
                 launch_source(src);
+                self.begin_launch_bounce(&item.key, 0);
             }
             return;
         }
@@ -1777,9 +1867,11 @@ impl DockState {
     }
 
     pub(super) fn handle_right_click(&mut self, x: f32, y: f32) {
+        let clicked_widget = self.widget_at(x, y);
         let clicked_item = self
             .item_index_at(x, y)
-            .and_then(|i| self.items.get(i).cloned());
+            .and_then(|i| self.items.get(i).cloned())
+            .filter(|_| clicked_widget.is_none());
 
         unsafe {
             let Ok(menu) = CreatePopupMenu() else {
@@ -1787,6 +1879,9 @@ impl DockState {
             };
             let mut open_hwnds: Vec<HWND> = Vec::new();
 
+            if let Some(kind) = clicked_widget {
+                self.append_widget_menu(menu, kind);
+            }
             if let Some(ref target) = clicked_item {
                 if target.is_pulse_files {
                     let _ = AppendMenuW(
@@ -1938,6 +2033,12 @@ impl DockState {
             self.render();
 
             let cmd = selected.0 as u32;
+            if let Some(kind) = clicked_widget {
+                if (MENU_WIDGET_OPEN..=MENU_CLOCK_SETTINGS).contains(&cmd) {
+                    self.run_widget_menu(kind, cmd);
+                    return;
+                }
+            }
             if cmd >= MENU_FOCUS_WINDOW_BASE {
                 let wi = (cmd - MENU_FOCUS_WINDOW_BASE) as usize;
                 if let Some(&target_hwnd) = open_hwnds.get(wi) {
@@ -1950,8 +2051,11 @@ impl DockState {
                 MENU_OPEN_FILES => open_standalone_files_window(),
                 MENU_OPEN_OVERVIEW => open_main_module("Visão geral"),
                 MENU_NEW_WINDOW => {
-                    if let Some(src) = clicked_item.and_then(|i| i.source) {
-                        launch_source(&src);
+                    if let Some(item) = clicked_item {
+                        if let Some(src) = item.source.as_deref() {
+                            launch_source(src);
+                            self.begin_launch_bounce(&item.key, item.windows.len());
+                        }
                     }
                 }
                 MENU_PIN_TOGGLE => {
@@ -2486,6 +2590,13 @@ pub(super) fn run_dock_loop(
         win_y: 0,
         pill_rect: D2D_RECT_F::default(),
         first_render_logged: false,
+        widgets: Vec::new(),
+        widget_feed: WidgetFeed::default(),
+        widget_fonts: None,
+        widget_icons: HashMap::new(),
+        media_art: None,
+        trash_full_drawn: None,
+        launching: HashMap::new(),
     });
 
     // Renderiza a Dock imediatamente antes de reservar WorkArea (zero bloqueio).

@@ -259,7 +259,7 @@ describe("BetaHub", () => {
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
         patch: {
-          topBarWidgets: ["media", "cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery", "network"],
+          topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery", "network"],
         },
       });
     });
@@ -272,8 +272,24 @@ describe("BetaHub", () => {
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
         patch: {
-          topBarWidgets: ["media", "ram", "cpu", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery", "network"],
+          topBarWidgets: ["ram", "cpu", "gpu", "peripherals", "quotas", "tray", "volume", "clock", "brightness", "battery", "network"],
         },
+      });
+    });
+
+    // Widgets da Dock: desligar e religar mantém a ordem fixa.
+    rerender(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    fireEvent.click(screen.getByLabelText("Widget Lixeira na Dock"));
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
+        patch: { dockWidgets: ["media", "system", "clock", "downloads"] },
+      });
+    });
+    rerender(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    fireEvent.click(screen.getByLabelText("Widget CPU e RAM na Dock"));
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
+        patch: { dockWidgets: ["media", "clock", "downloads"] },
       });
     });
   });
@@ -711,7 +727,7 @@ describe("BetaHub", () => {
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
           patch: {
-            topBarWidgets: ["media", "cpu", "ram", "gpu", "peripherals", "quotas", "volume", "tray", "clock", "brightness", "battery"],
+            topBarWidgets: ["cpu", "ram", "gpu", "peripherals", "quotas", "volume", "tray", "clock", "brightness", "battery"],
           },
         });
       });

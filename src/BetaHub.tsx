@@ -17,6 +17,7 @@ import {
   type BetaFeaturesConfig,
   type DockAppCandidate,
   type DockStatus,
+  type DockWidgetId,
   type TopBarWidgetId,
   type WinKeyAdminState,
   type WinKeyAdminStatus,
@@ -559,6 +560,7 @@ export function BetaHub({
       dockMagnification: boolean;
       dockIconSize: number;
       dockPinnedApps: string[];
+      dockWidgets: DockWidgetId[];
       topBarWidgets: TopBarWidgetId[];
       topBarQuotaProviders: string[];
       topBarQuotaWindows: string[];

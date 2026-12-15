@@ -34,6 +34,22 @@ export type ShellDockItem = {
 
 export type ShellDockTheme = "light" | "dark";
 
+/** Widgets da Dock, na ordem fixa de exibição (igual a `ALL_DOCK_WIDGETS` no Rust). */
+export const DOCK_WIDGET_IDS = ["media", "system", "clock", "downloads", "trash"] as const;
+export type DockWidgetId = (typeof DOCK_WIDGET_IDS)[number];
+
+/** Largura de cada widget em múltiplos do ícone (igual a `WidgetKind::width_factor`). */
+export const DOCK_WIDGET_WIDTH: Record<DockWidgetId, number> = {
+  media: 1,
+  system: 1.45,
+  clock: 1.55,
+  downloads: 1,
+  trash: 1,
+};
+
+/** Depois disso o pulo de abertura para mesmo sem janela nova. */
+export const LAUNCH_BOUNCE_TIMEOUT_MS = 10_000;
+
 export type ShellDockSnapshot = {
   supported: boolean;
   theme: ShellDockTheme;
@@ -42,9 +58,14 @@ export type ShellDockSnapshot = {
   autoHide: boolean;
   windowsUnavailable: boolean;
   items: ShellDockItem[];
+  widgets: DockWidgetId[];
 };
 
-export type DockSlot = { kind: "files" } | { kind: "sep" } | { kind: "item"; index: number };
+export type DockSlot =
+  | { kind: "files" }
+  | { kind: "sep" }
+  | { kind: "item"; index: number }
+  | { kind: "widget"; widget: DockWidgetId };
 
 export type DockLayout = {
   /** Largura da janela (px CSS): a pílula mais a folga lateral da ampliação. */
@@ -103,7 +124,15 @@ export function parseShellDockSnapshot(value: unknown): ShellDockSnapshot {
     autoHide: raw.autoHide === true,
     windowsUnavailable: raw.windowsUnavailable === true,
     items,
+    widgets: parseDockWidgets(raw.widgets),
   };
+}
+
+/** Widgets ligados, sem repetição e sempre na ordem fixa. */
+export function parseDockWidgets(value: unknown): DockWidgetId[] {
+  if (!Array.isArray(value)) return [];
+  const wanted = new Set(value.filter((id): id is string => typeof id === "string"));
+  return DOCK_WIDGET_IDS.filter(id => wanted.has(id));
 }
 
 /** Evita re-renderizar a cada polling quando nada mudou. */
@@ -117,22 +146,37 @@ export function sameShellDockSnapshot(a: ShellDockSnapshot | null, b: ShellDockS
  * Posições na pílula: botão Arquivos, separador, fixados, separador (só se
  * houver fixados e abertos não fixados) e abertos. Sem itens, só o botão.
  */
-export function buildDockSlots(items: readonly ShellDockItem[]): DockSlot[] {
+export function buildDockSlots(
+  items: readonly ShellDockItem[],
+  widgets: readonly DockWidgetId[] = [],
+): DockSlot[] {
   const slots: DockSlot[] = [{ kind: "files" }];
-  if (items.length === 0) return slots;
-  slots.push({ kind: "sep" });
-  const firstRunning = items.findIndex(item => !item.pinned);
-  items.forEach((_, index) => {
-    if (index === firstRunning && index > 0) slots.push({ kind: "sep" });
-    slots.push({ kind: "item", index });
-  });
+  if (items.length > 0) {
+    slots.push({ kind: "sep" });
+    const firstRunning = items.findIndex(item => !item.pinned);
+    items.forEach((_, index) => {
+      if (index === firstRunning && index > 0) slots.push({ kind: "sep" });
+      slots.push({ kind: "item", index });
+    });
+  }
+  if (widgets.length > 0) {
+    slots.push({ kind: "sep" });
+    widgets.forEach(widget => slots.push({ kind: "widget", widget }));
+  }
   return slots;
+}
+
+/** Largura de uma posição sem ampliação (widgets nunca ampliam). */
+export function slotWidth(slot: DockSlot, iconSize: number): number {
+  if (slot.kind === "sep") return DOCK_SEPARATOR_WIDTH;
+  if (slot.kind === "widget") return Math.round(iconSize * DOCK_WIDGET_WIDTH[slot.widget]);
+  return iconSize;
 }
 
 function slotsWidth(slots: readonly DockSlot[], iconSize: number): number {
   let width = 0;
   slots.forEach((slot, index) => {
-    width += slot.kind === "sep" ? DOCK_SEPARATOR_WIDTH : iconSize;
+    width += slotWidth(slot, iconSize);
     if (index > 0) width += DOCK_GAP;
   });
   return width;
@@ -172,7 +216,7 @@ export function slotCenters(slots: readonly DockSlot[], iconSize: number): numbe
   let cursor = -total / 2;
   slots.forEach((slot, index) => {
     if (index > 0) cursor += DOCK_GAP;
-    const width = slot.kind === "sep" ? DOCK_SEPARATOR_WIDTH : iconSize;
+    const width = slotWidth(slot, iconSize);
     centers.push(cursor + width / 2);
     cursor += width;
   });
@@ -197,7 +241,7 @@ export function magnifiedSizes(
 ): number[] {
   const centers = slotCenters(slots, iconSize);
   return slots.map((slot, index) => {
-    if (slot.kind === "sep") return DOCK_SEPARATOR_WIDTH;
+    if (slot.kind === "sep" || slot.kind === "widget") return slotWidth(slot, iconSize);
     if (!enabled || pointerX == null) return iconSize;
     return Math.round(iconSize * magnifyScale(pointerX - centers[index], iconSize));
   });
@@ -230,4 +274,122 @@ export function fallbackTile(name: string): { letter: string; hue: number } {
 /** Pontos de "em execução" sob o ícone: um por janela, no máximo três. */
 export function runningDots(windowCount: number): number {
   return Math.max(0, Math.min(3, windowCount));
+}
+
+/** Leituras dos widgets (`get_shell_dock_widgets`); ausência é `null`, nunca zero. */
+export type DockMediaSummary = {
+  id: string;
+  playerName: string;
+  title: string;
+  artist: string | null;
+  artDataUrl: string | null;
+  isPlaying: boolean;
+};
+
+export type DockWidgetsData = {
+  cpuPercent: number | null;
+  ramPercent: number | null;
+  media: DockMediaSummary | null;
+  trashItems: number | null;
+  trashBytes: number | null;
+};
+
+export const EMPTY_DOCK_WIDGETS_DATA: DockWidgetsData = {
+  cpuPercent: null,
+  ramPercent: null,
+  media: null,
+  trashItems: null,
+  trashBytes: null,
+};
+
+function finiteOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function parseMedia(value: unknown): DockMediaSummary | null {
+  const raw = asRecord(value);
+  if (!raw || typeof raw.id !== "string") return null;
+  return {
+    id: raw.id,
+    playerName: typeof raw.playerName === "string" ? raw.playerName : "",
+    title: typeof raw.title === "string" ? raw.title : "",
+    artist: typeof raw.artist === "string" && raw.artist.trim() !== "" ? raw.artist : null,
+    artDataUrl: typeof raw.artDataUrl === "string" && raw.artDataUrl.startsWith("data:image/") ? raw.artDataUrl : null,
+    isPlaying: raw.isPlaying === true,
+  };
+}
+
+export function parseDockWidgetsData(value: unknown): DockWidgetsData {
+  const raw = asRecord(value) ?? {};
+  return {
+    cpuPercent: finiteOrNull(raw.cpuPercent),
+    ramPercent: finiteOrNull(raw.ramPercent),
+    media: parseMedia(raw.media),
+    trashItems: finiteOrNull(raw.trashItems),
+    trashBytes: finiteOrNull(raw.trashBytes),
+  };
+}
+
+/** Widgets que aparecem agora: o tocador só existe com um player ativo. */
+export function visibleDockWidgets(enabled: readonly DockWidgetId[], data: DockWidgetsData): DockWidgetId[] {
+  return enabled.filter(id => id !== "media" || data.media != null);
+}
+
+/** `42%`; sem leitura, `—` (nunca um `0%` inventado). */
+export function percentLabel(value: number | null | undefined): string {
+  if (value == null || typeof value !== "number" || Number.isNaN(value) || !Number.isFinite(value)) return "—";
+  return `${Math.round(Math.min(100, Math.max(0, value)))}%`;
+}
+
+const WEEKDAYS = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"];
+const MONTHS = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+
+/** `09:05` e `seg, 15 dez` (igual a `format_dock_clock` no Rust). */
+export function formatDockClock(date: Date): { time: string; date: string } {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return {
+    time: `${pad(date.getHours())}:${pad(date.getMinutes())}`,
+    date: `${WEEKDAYS[date.getDay()]}, ${date.getDate()} ${MONTHS[date.getMonth()]}`,
+  };
+}
+
+/** `1,5 MB` (pt-BR). */
+export function formatTrashBytes(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return unit === 0 ? `${bytes} B` : `${value.toFixed(1).replace(".", ",")} ${units[unit]}`;
+}
+
+export function trashLabel(items: number | null, bytes: number | null): string {
+  if (items == null) return "Lixeira";
+  if (items === 0) return "Lixeira vazia";
+  const size = bytes != null ? ` (${formatTrashBytes(bytes)})` : "";
+  return `Lixeira · ${items} ${items === 1 ? "item" : "itens"}${size}`;
+}
+
+/** App abrindo: chave do item, instante do clique e janelas que ele tinha. */
+export type LaunchBounce = { startedAt: number; windowsAtStart: number };
+
+/**
+ * Pulos que continuam: para quando o app ganha janela nova, some da Dock ou
+ * estoura o tempo limite.
+ */
+export function settleLaunchBounces(
+  launching: Readonly<Record<string, LaunchBounce>>,
+  items: readonly ShellDockItem[],
+  now: number,
+): Record<string, LaunchBounce> {
+  const next: Record<string, LaunchBounce> = {};
+  for (const [key, bounce] of Object.entries(launching)) {
+    if (now - bounce.startedAt >= LAUNCH_BOUNCE_TIMEOUT_MS) continue;
+    const item = items.find(entry => entry.key === key);
+    if (!item || item.windowCount > bounce.windowsAtStart) continue;
+    next[key] = bounce;
+  }
+  return next;
 }

@@ -15,7 +15,10 @@
 
 use super::{
     appbar::{AppBarEdge, AppBarSpace},
-    icons::{create_pulse_files_icon, d2d_bitmap_from_icon, load_high_res_icon, IconImage},
+    icons::{
+        create_pulse_files_icon, d2d_bitmap_from_icon, decode_art_data_url, load_high_res_icon,
+        load_shell_item_icon, IconImage,
+    },
     shell_log,
     topbar::resolve_host_exe_path,
     DockAppCandidate,
@@ -46,6 +49,7 @@ use windows::{
                     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F,
                 },
                 D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory,
+                ID2D1SolidColorBrush,
                 D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_DRAW_TEXT_OPTIONS_CLIP,
                 D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
                 D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT,
@@ -54,9 +58,10 @@ use windows::{
             DirectWrite::{
                 DWriteCreateFactory, IDWriteFactory, IDWriteFontCollection, IDWriteTextFormat,
                 DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+                DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS,
+                DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
+                DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS,
                 DWRITE_WORD_WRAPPING_NO_WRAP,
             },
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
@@ -94,7 +99,7 @@ use windows::{
                 SetWindowPos, ShowWindow, SwitchToThisWindow, TrackPopupMenu, TranslateMessage,
                 UnregisterClassW, CS_HREDRAW, CS_VREDRAW, EVENT_OBJECT_CREATE,
                 EVENT_OBJECT_DESTROY, EVENT_OBJECT_NAMECHANGE, EVENT_SYSTEM_FOREGROUND,
-                GWLP_USERDATA, GWL_EXSTYLE, GW_OWNER, HWND_TOPMOST, IDC_ARROW, MF_CHECKED,
+                GWLP_USERDATA, GWL_EXSTYLE, GW_OWNER, HMENU, HWND_TOPMOST, IDC_ARROW, MF_CHECKED,
                 MF_SEPARATOR, MF_STRING, MSG, MWMO_INPUTAVAILABLE, PM_NOREMOVE, QS_SENDMESSAGE,
                 SC_MINIMIZE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER,
                 SWP_NOSIZE, SW_HIDE, SW_MINIMIZE, SW_SHOWNA, SW_SHOWNORMAL, TPM_BOTTOMALIGN,
@@ -473,6 +478,8 @@ pub fn list_candidates() -> Vec<DockAppCandidate> {
 
 mod state;
 use self::state::*;
+mod widgets;
+use self::widgets::*;
 
 fn install_win_event_hooks() -> Vec<HWINEVENTHOOK> {
     let mut hooks = Vec::new();
