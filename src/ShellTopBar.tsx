@@ -13,6 +13,7 @@ import {
   Headphones,
   Keyboard,
   MemoryStick,
+  Mic,
   Mouse,
   Music2,
   PenTool,
@@ -496,6 +497,18 @@ export function ShellTopBar() {
         >
           <Folder size={14} aria-hidden="true" />
           <span>Arquivos</span>
+        </button>
+        <button
+          type="button"
+          className="shell-topbar-item"
+          title="Últimos ditados e reuniões (copiar transcrição)"
+          onClick={event => {
+            const rect = event.currentTarget.getBoundingClientRect();
+            void invoke("shell_topbar_toggle_popup", { mode: "transcripts", anchorX: rect.left + rect.width / 2 }).catch(ignore);
+          }}
+        >
+          <Mic size={14} aria-hidden="true" />
+          <span>Transcrições</span>
         </button>
       </div>
       <div className="shell-topbar-right">

@@ -58,7 +58,19 @@ impl TopBarState {
             alert: 0,
             icon: None,
         });
-        let left_end = lx + files_w + 12.0 * s;
+        lx += files_w + gap;
+
+        let transcripts_text_w = self.measure_text("Transcrições", &self.font_medium, 140.0 * s);
+        let transcripts_w = 15.0 * s + 4.0 * s + transcripts_text_w + chip_pad * 2.0;
+        items.push(HitItem {
+            action: HitAction::TranscriptsButton,
+            left: lx,
+            right: lx + transcripts_w,
+            tooltip: "Últimos ditados e reuniões (copiar transcrição)".to_owned(),
+            alert: 0,
+            icon: None,
+        });
+        let left_end = lx + transcripts_w + 12.0 * s;
 
         // --- DIREITA: segue exatamente a ordem de `config.top_bar_widgets` ---
         struct RightSpec {
@@ -477,7 +489,41 @@ impl TopBarState {
                     );
                 }
 
-                // 4. Itens da direita
+                // 4. Botão Transcrições (últimos ditados e reuniões)
+                if let Some(item) = items.get(3) {
+                    let glyph = [0xE720u16]; // Microphone glyph Segoe Fluent/MDL2
+                    let gr = D2D_RECT_F {
+                        left: item.left + chip_pad,
+                        top: 0.0,
+                        right: item.left + chip_pad + 15.0 * s,
+                        bottom: h - 1.0,
+                    };
+                    self.dc_target.DrawText(
+                        &glyph,
+                        &self.font_glyph,
+                        &gr,
+                        &muted_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                    let wide: Vec<u16> = "Transcrições".encode_utf16().collect();
+                    let tr = D2D_RECT_F {
+                        left: item.left + chip_pad + 19.0 * s,
+                        top: 0.0,
+                        right: item.right - chip_pad,
+                        bottom: h - 1.0,
+                    };
+                    self.dc_target.DrawText(
+                        &wide,
+                        &self.font_medium,
+                        &tr,
+                        &fg_brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        DWRITE_MEASURING_MODE_NATURAL,
+                    );
+                }
+
+                // 5. Itens da direita
                 for (item_idx, label) in right_draw_items {
                     let Some(item) = items.get(item_idx) else {
                         continue;

@@ -276,6 +276,7 @@ enum HitAction {
     PulseMenu,
     ActiveApp,
     FilesButton,
+    TranscriptsButton,
     Widget(String),
     TrayIcon(String),
     Volume,
