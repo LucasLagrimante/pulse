@@ -220,16 +220,16 @@ fn run_pipeline(dir: &Path, participants_override: Option<&str>) -> Result<(), S
 
     let title = title_from_dir(dir);
     let duration = writer::format_mmss(revised_entries.last().map_or(0, |e| e.end_ms));
-    let identified = unique_speakers(&revised_entries);
-    let transcript_text = plain_transcript(&revised_entries);
+    // Resumo e ata recebem a transcrição SEM rótulo de falante: a diarização erra, e um
+    // erro de atribuição vira "fulano decidiu X" no documento final. Só a lista de
+    // participantes informada por quem gravou segue para o modelo.
+    let transcript_text = transcript_without_speakers(&revised_entries);
     let context = format!(
-        "Título: {title}\nDuração: {duration}\nParticipantes identificados: {}\n{}\nTranscrição:\n{transcript_text}",
-        identified.join(", "),
+        "Título: {title}\nDuração: {duration}\n{}\nTranscrição:\n{transcript_text}",
         named_participants_line(&participants)
     );
-    let has_named = !participants.is_empty();
-    let sum_prompt = summary_prompt(has_named);
-    let min_prompt = minutes_prompt(has_named);
+    let sum_prompt = summary_prompt();
+    let min_prompt = minutes_prompt();
 
     // 4 e 5. Gera Resumo Executivo (`resumo.md`) e Ata Formal (`ata.md`) em paralelo.
     let (summary_res, minutes_res) = std::thread::scope(|s| {
@@ -287,26 +287,14 @@ fn title_from_dir(dir: &Path) -> String {
     raw.to_owned()
 }
 
-fn unique_speakers(entries: &[TranscriptEntry]) -> Vec<String> {
-    let mut seen = Vec::new();
-    for entry in entries {
-        if !seen.contains(&entry.speaker) {
-            seen.push(entry.speaker.clone());
-        }
-    }
-    seen
-}
-
 fn named_participants_line(names: &[String]) -> String {
-    match names.split_first() {
-        None => String::new(),
-        Some((me, [])) => {
-            format!("Participantes informados por quem gravou: {me} (quem gravou, \"Eu\")\n")
-        }
-        Some((me, others)) => format!(
-            "Participantes informados por quem gravou: {me} (quem gravou, \"Eu\"), {}\n",
-            others.join(", ")
-        ),
+    if names.is_empty() {
+        "Participantes: não informados\n".to_owned()
+    } else {
+        format!(
+            "Participantes informados por quem gravou: {}\n",
+            names.join(", ")
+        )
     }
 }
 
@@ -323,25 +311,37 @@ fn plain_transcript(entries: &[TranscriptEntry]) -> String {
     out
 }
 
-const UNNAMED_SPEAKERS_RULE: &str = "Os falantes aparecem como \"Eu\" (quem gravou a reunião) \
-e \"Outros\" / \"Pessoa N\". Mantenha esses rótulos; só use um nome quando a própria pessoa se apresentar ou \
-for chamada pelo nome e responder, sem ambiguidade — mencionar um nome não identifica quem está \
-falando.";
+fn transcript_without_speakers(entries: &[TranscriptEntry]) -> String {
+    let mut out = String::new();
+    for e in entries {
+        out.push_str(&format!(
+            "[{}] {}\n",
+            writer::format_mmss(e.start_ms),
+            e.text.trim()
+        ));
+    }
+    out
+}
 
-const NAMED_PARTICIPANTS_RULE: &str = "Lista de participantes: quem gravou informou os nomes \
-de quem estava na reunião (\"Participantes informados\"). Use sempre os nomes reais dos \
-participantes ao longo de todo o texto, decisões e encaminhamentos (nunca use \"Eu\", e substitua \
-qualquer \"Outros\" ou \"Pessoa N\" pelo nome correspondente da lista com base nos indícios da conversa e por \
-eliminação entre os interlocutores principais). Liste todos os nomes informados como participantes.";
+const PARTICIPANTS_RULE: &str = "Participantes: liste, na seção de participantes (ou logo no \
+início do resumo), exatamente os nomes de \"Participantes informados\", sem acrescentar nem remover \
+ninguém; se não foram informados, escreva \"Não informados\". A transcrição não identifica quem falou \
+cada trecho: NUNCA atribua falas, opiniões, posições, decisões ou propostas a uma pessoa específica \
+(nada de \"Fulano defendeu\", \"Beltrano decidiu\", \"segundo Ciclano\"). Escreva de forma impessoal: \
+\"foi discutido\", \"decidiu-se\", \"foi proposto\", \"o grupo concordou\". Exceção: cite um nome \
+somente quando o próprio conteúdo da fala o atribui de forma explícita, como uma designação \
+(ex.: \"vamos designar isso para o Maurício\", \"o João vai enviar o relatório\"); nesse caso \
+registre quem ficou responsável pela ação ou decisão. Nunca deduza o nome pelo tom, pelo assunto \
+ou por quem parecia estar falando; na dúvida, use \"não definido\".";
 
 const SUMMARY_PROMPT: &str = "Você recebe a transcrição de uma reunião em português do Brasil, \
-com marcação de tempo e falante. Escreva um resumo executivo em Markdown, em português do Brasil.\n\
+com marcação de tempo (sem identificação de falante). Escreva um resumo executivo em Markdown, em português do Brasil.\n\
 Formato:\n\
 # Resumo — <assunto principal da reunião> — <data>\n\
 Um parágrafo curto com o objetivo e o resultado geral da reunião.\n\
 ## 1. <tema>\n\
 (uma seção numerada por tema discutido, na ordem em que aparecem, com os pontos principais em \
-tópicos, quem defendeu o quê quando for relevante e o que ficou decidido)\n\
+tópicos, de forma impessoal e sem dizer quem falou o quê, e o que ficou decidido)\n\
 ## Próxima reunião\n\
 (somente se foi mencionada)\n\
 Regras: use apenas o que está na transcrição, sem inventar nem completar. \
@@ -350,7 +350,7 @@ se ela terminar no meio de um assunto, diga isso. \
 Ignore conversa social e trechos sem conteúdo. Responda só com o Markdown.";
 
 const MINUTES_PROMPT: &str = "Você recebe a transcrição de uma reunião em português do Brasil, \
-com marcação de tempo e falante. Redija a ata da reunião em Markdown, em português do Brasil, \
+com marcação de tempo (sem identificação de falante). Redija a ata da reunião em Markdown, em português do Brasil, \
 em linguagem formal e objetiva.\n\
 Formato:\n\
 # Ata de Reunião — <assunto principal>\n\
@@ -362,29 +362,20 @@ Formato:\n\
 ## 4. Decisões tomadas\n\
 (lista numerada)\n\
 ## 5. Encaminhamentos\n\
-(tabela | Ação | Responsável | Prazo |, com \"não definido\" quando não foi dito)\n\
+(tabela | Ação | Responsável | Prazo |; Responsável só quando a fala atribui a ação a alguém \
+explicitamente, senão \"não definido\")\n\
 ## 6. Próxima reunião\n\
 Regras: use apenas o que está na transcrição, sem inventar nem completar. \
 Não afirme que algo foi apresentado, explicado ou decidido se isso não aparece na transcrição; \
 se ela terminar no meio de um assunto, diga isso. \
 Quando uma seção não tiver conteúdo, escreva \"Não houve.\". Responda só com o Markdown.";
 
-fn summary_prompt(has_named_participants: bool) -> String {
-    let rule = if has_named_participants {
-        NAMED_PARTICIPANTS_RULE
-    } else {
-        UNNAMED_SPEAKERS_RULE
-    };
-    format!("{SUMMARY_PROMPT}\n{rule}")
+fn summary_prompt() -> String {
+    format!("{SUMMARY_PROMPT}\n{PARTICIPANTS_RULE}")
 }
 
-fn minutes_prompt(has_named_participants: bool) -> String {
-    let rule = if has_named_participants {
-        NAMED_PARTICIPANTS_RULE
-    } else {
-        UNNAMED_SPEAKERS_RULE
-    };
-    format!("{MINUTES_PROMPT}\n{rule}")
+fn minutes_prompt() -> String {
+    format!("{MINUTES_PROMPT}\n{PARTICIPANTS_RULE}")
 }
 
 #[derive(Deserialize)]
@@ -683,12 +674,22 @@ mod tests {
     }
 
     #[test]
-    fn named_participants_line_formats_recorder_and_others() {
-        assert_eq!(named_participants_line(&[]), "");
+    fn named_participants_line_lists_names_without_roles() {
+        assert_eq!(
+            named_participants_line(&[]),
+            "Participantes: não informados\n"
+        );
         assert_eq!(
             named_participants_line(&["Lucas".into(), "Ana".into(), "Carlos".into()]),
-            "Participantes informados por quem gravou: Lucas (quem gravou, \"Eu\"), Ana, Carlos\n"
+            "Participantes informados por quem gravou: Lucas, Ana, Carlos\n"
         );
+    }
+
+    #[test]
+    fn transcript_for_summary_has_no_speaker_labels() {
+        let text = transcript_without_speakers(&[entry("Ana", "Vamos subir hoje")]);
+        assert!(text.contains("Vamos subir hoje"));
+        assert!(!text.contains("Ana"));
     }
 
     #[test]
