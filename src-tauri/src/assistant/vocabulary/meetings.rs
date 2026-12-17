@@ -11,6 +11,7 @@ use crate::assistant::meeting::history;
 use crate::assistant::meeting::segmenter::SAMPLE_RATE;
 use crate::assistant::meeting::writer::{self, Channel, TranscriptEntry};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -29,6 +30,24 @@ struct Progress {
     stt_model: Option<String>,
     /// Falas lidas, na ordem de início (as primeiras `reviewed`).
     reviewed: usize,
+    /// Chaves estáveis (`canal:inicio-fim`) das falas já revisadas, para nunca
+    /// reenviar uma fala ou bloco já aprendido mesmo com falhas pontuais.
+    #[serde(default)]
+    reviewed_keys: BTreeSet<String>,
+}
+
+/// Identificador estável de uma fala de reunião (canal + intervalo em ms).
+pub fn line_key(entry: &TranscriptEntry) -> String {
+    format!(
+        "{}:{}-{}",
+        entry.channel.file_prefix(),
+        entry.start_ms,
+        entry.end_ms
+    )
+}
+
+fn is_reviewed(progress: &Progress, index: usize, entry: &TranscriptEntry) -> bool {
+    index < progress.reviewed || progress.reviewed_keys.contains(&line_key(entry))
 }
 
 fn read_progress(dir: &Path) -> Progress {
@@ -55,11 +74,29 @@ pub fn meeting_model(dir: &Path) -> Option<String> {
     read_progress(dir).stt_model.filter(|m| !m.is_empty())
 }
 
-/// Marca como lidas as primeiras `upto` falas da reunião.
-pub fn mark_reviewed(dir: &Path, upto: usize) -> Result<(), String> {
+/// Marca como lidas as falas identificadas por `keys`, salvando imediatamente
+/// no `vocabulario.json` da reunião e avançando `reviewed` onde for contíguo.
+pub fn mark_lines_reviewed(dir: &Path, keys: &[String]) -> Result<(), String> {
+    if keys.is_empty() {
+        return Ok(());
+    }
     let mut progress = read_progress(dir);
-    if upto > progress.reviewed {
-        progress.reviewed = upto;
+    let mut changed = false;
+    for key in keys {
+        if progress.reviewed_keys.insert(key.clone()) {
+            changed = true;
+        }
+    }
+    let entries = load_entries(dir);
+    while progress.reviewed < entries.len()
+        && progress
+            .reviewed_keys
+            .contains(&line_key(&entries[progress.reviewed]))
+    {
+        progress.reviewed += 1;
+        changed = true;
+    }
+    if changed {
         write_progress(dir, &progress)?;
     }
     Ok(())
@@ -69,6 +106,7 @@ pub fn mark_reviewed(dir: &Path, upto: usize) -> Result<(), String> {
 #[derive(Clone, Debug)]
 pub struct MeetingLine {
     pub index: usize,
+    pub key: String,
     pub entry: TranscriptEntry,
     /// A mesma fala na transcrição revisada pela IA, quando existe.
     pub revised: Option<String>,
@@ -80,9 +118,9 @@ pub struct MeetingSample {
     pub dir: PathBuf,
     pub stt_model: Option<String>,
     pub lines: Vec<MeetingLine>,
-    /// Até onde a reunião fica lida quando todas as `lines` forem comparadas
-    /// (inclui as falas curtas puladas no caminho).
-    pub upto: usize,
+    /// Chaves das falas curtas (`< MIN_WORDS`) puladas no caminho, para marcar
+    /// como revisadas junto com os blocos da reunião.
+    pub skipped_keys: Vec<String>,
 }
 
 /// As falas da reunião em ordem de início: a transcrição final quando existe.
@@ -151,28 +189,36 @@ fn pending_in(dir: &Path, budget_ms: u64) -> Option<MeetingSample> {
         return None;
     }
     let mut lines = Vec::new();
+    let mut skipped_keys = Vec::new();
     let mut spent = 0u64;
-    let mut upto = progress.reviewed;
-    for (index, entry) in entries.into_iter().enumerate().skip(progress.reviewed) {
+    for (index, entry) in entries.into_iter().enumerate() {
+        if is_reviewed(&progress, index, &entry) {
+            continue;
+        }
         if spent >= budget_ms {
             break;
         }
-        upto = index + 1;
+        let key = line_key(&entry);
         if word_count(&entry.text) < MIN_WORDS {
+            skipped_keys.push(key);
             continue;
         }
         spent += entry.end_ms.saturating_sub(entry.start_ms);
         lines.push(MeetingLine {
             index,
+            key,
             revised: revised.as_ref().and_then(|r| r.get(index).cloned()),
             entry,
         });
+    }
+    if lines.is_empty() {
+        return None;
     }
     Some(MeetingSample {
         dir: dir.to_path_buf(),
         stt_model: progress.stt_model.filter(|m| !m.is_empty()),
         lines,
-        upto,
+        skipped_keys,
     })
 }
 
@@ -337,25 +383,62 @@ mod tests {
         assert_eq!(pending[0].stt_model.as_deref(), Some("parakeet-ultra-int8"));
         let indexes: Vec<usize> = pending[0].lines.iter().map(|l| l.index).collect();
         assert_eq!(indexes, vec![1, 3]);
-        assert_eq!(pending[0].upto, 4);
+        assert_eq!(pending[0].skipped_keys.len(), 2);
 
         // Com pouco orçamento, lê só a primeira fala longa e para nela.
         let short = pending_in_root(&root, None, 1_000);
         assert_eq!(short[0].lines.len(), 1);
-        assert_eq!(short[0].upto, 2);
+        assert_eq!(short[0].lines[0].index, 1);
 
-        mark_reviewed(&dir, 2).unwrap();
+        // Marca a primeira fala longa (e a curta anterior): na próxima vez vem só a fala 3.
+        let mut first_keys = short[0].skipped_keys.clone();
+        first_keys.push(short[0].lines[0].key.clone());
+        mark_lines_reviewed(&dir, &first_keys).unwrap();
         let rest = pending_in_root(&root, None, 60_000);
+        assert_eq!(rest[0].lines.len(), 1);
         assert_eq!(rest[0].lines[0].index, 3);
-        mark_reviewed(&dir, 4).unwrap();
+
+        let mut rest_keys = rest[0].skipped_keys.clone();
+        rest_keys.push(rest[0].lines[0].key.clone());
+        mark_lines_reviewed(&dir, &rest_keys).unwrap();
         assert!(pending_in_root(&root, None, 60_000).is_empty());
         assert_eq!(meeting_model(&dir).as_deref(), Some("parakeet-ultra-int8"));
 
         // A reunião que está gravando fica de fora.
-        mark_reviewed(&dir, 0).unwrap();
         fs::write(dir.join(PROGRESS_FILE), "{}").unwrap();
         assert!(pending_in_root(&root, Some("2026-12-14_10-00-00"), 60_000).is_empty());
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn fala_nao_revisada_no_meio_nao_faz_reenviar_as_que_ja_foram_aprendidas() {
+        let dir = temp_dir("gap");
+        fs::write(dir.join("outros-001.wav"), b"").unwrap();
+        let e0 = entry(0, 4_000, "primeira fala longa que falhou no meio");
+        let e1 = entry(5_000, 9_000, "segunda fala longa que ja foi aprendida");
+        let e2 = entry(10_000, 14_000, "terceira fala longa que tambem aprendeu");
+        write_transcript(&dir, &[e0.clone(), e1.clone(), e2.clone()]);
+
+        // Mesmo sem marcar e0, marcar e1 e e2 impede que elas voltem.
+        mark_lines_reviewed(&dir, &[line_key(&e1), line_key(&e2)]).unwrap();
+        let pending = pending_in(&dir, 60_000).unwrap();
+        let indexes: Vec<usize> = pending.lines.iter().map(|l| l.index).collect();
+        assert_eq!(indexes, vec![0]);
+
+        // Ao marcar e0, a reunião zera completamente e avança `reviewed`.
+        mark_lines_reviewed(&dir, &[line_key(&e0)]).unwrap();
+        assert!(pending_in(&dir, 60_000).is_none());
+        assert_eq!(read_progress(&dir).reviewed, 3);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn reuniao_so_com_falas_curtas_nao_conta_como_pendente() {
+        let dir = temp_dir("short-only");
+        fs::write(dir.join("outros-001.wav"), b"").unwrap();
+        write_transcript(&dir, &[entry(0, 1_000, "sim"), entry(2_000, 3_000, "ok")]);
+        assert!(pending_in(&dir, 60_000).is_none());
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
