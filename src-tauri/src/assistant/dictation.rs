@@ -471,7 +471,82 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
     }));
 }
 
-/// Pós-processamento via OpenRouter reutilizando `llm::complete`, `PrivacyConfig` e `usage_db`.
+/// Tamanho máximo de cada bloco enviado ao pós-processamento via OpenRouter.
+/// Mantém cada resposta bem abaixo do limite de output tokens dos modelos,
+/// evitando truncamento em ditados longos (5 min, 15 min, 30 min+).
+const POST_PROCESS_CHUNK_CHARS: usize = 2_400;
+
+/// Divide um texto longo em blocos sequenciais de até `max_chars` caracteres,
+/// preferindo quebrar em parágrafo, fim de frase ou espaço, sem perder conteúdo
+/// e mantendo a ordem exata.
+pub fn split_text_for_post_process(text: &str, max_chars: usize) -> Vec<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    let max_chars = max_chars.max(64);
+    if trimmed.chars().count() <= max_chars {
+        return vec![trimmed.to_owned()];
+    }
+
+    let mut chunks = Vec::new();
+    let mut rest = trimmed;
+    while !rest.is_empty() {
+        let total_chars = rest.chars().count();
+        if total_chars <= max_chars {
+            chunks.push(rest.trim().to_owned());
+            break;
+        }
+        let max_byte = rest
+            .char_indices()
+            .nth(max_chars)
+            .map(|(idx, _)| idx)
+            .unwrap_or(rest.len());
+        let window = &rest[..max_byte];
+        let min_preferred_byte = rest
+            .char_indices()
+            .nth(max_chars / 2)
+            .map(|(idx, _)| idx)
+            .unwrap_or(0);
+
+        let cut = window
+            .rfind("\n\n")
+            .filter(|&i| i >= min_preferred_byte)
+            .map(|i| i + 2)
+            .or_else(|| {
+                window
+                    .rfind('\n')
+                    .filter(|&i| i >= min_preferred_byte)
+                    .map(|i| i + 1)
+            })
+            .or_else(|| {
+                [". ", "! ", "? "]
+                    .iter()
+                    .filter_map(|pat| window.rfind(pat).map(|i| i + pat.len()))
+                    .filter(|&i| i >= min_preferred_byte)
+                    .max()
+            })
+            .or_else(|| window.rfind(char::is_whitespace).filter(|&i| i > 0))
+            .unwrap_or(max_byte);
+
+        let part = rest[..cut].trim();
+        if !part.is_empty() {
+            chunks.push(part.to_owned());
+        }
+        rest = rest[cut..].trim_start();
+    }
+    chunks
+}
+
+/// Calcula um `max_tokens` com folga para o pós-processamento de um bloco.
+fn post_process_max_tokens(chunk: &str) -> u32 {
+    let chars = chunk.chars().count() as u32;
+    // Em pt-BR ~3–4 chars/token; margem generosa cobre também tags `<think>`.
+    chars.max(512).clamp(2048, 8192)
+}
+
+/// Pós-processamento via OpenRouter reutilizando `llm::complete_with_timeout`, `PrivacyConfig` e `usage_db`.
+/// Textos longos são divididos em blocos sequenciais para nunca truncar no limite de saída do modelo.
 pub fn post_process_with_openrouter(
     cfg: &config::AssistantConfig,
     text: &str,
@@ -489,69 +564,135 @@ pub fn post_process_with_openrouter(
         .cloned()
         .unwrap_or_default();
 
-    let mut system = prompt_obj.prompt.clone();
+    let mut base_system = prompt_obj.prompt.clone();
     if !custom_words.is_empty() {
-        system.push_str("\n\nVocabulário de referência (use a grafia exata quando aplicável): ");
-        system.push_str(&custom_words.join(", "));
+        base_system
+            .push_str("\n\nVocabulário de referência (use a grafia exata quando aplicável): ");
+        base_system.push_str(&custom_words.join(", "));
     }
 
-    let messages = vec![
-        json!({ "role": "system", "content": system }),
-        json!({ "role": "user", "content": text }),
-    ];
-    let body = llm::build_body(&llm::ChatRequest {
-        model: &model,
-        messages: &messages,
-        tools: &[],
-        privacy: &cfg.privacy,
-        stream: false,
-        max_tokens: 1200,
-        plugins: None,
-    });
+    let chunks = split_text_for_post_process(text, POST_PROCESS_CHUNK_CHARS);
+    if chunks.is_empty() {
+        return Ok((String::new(), prompt_obj.name, model));
+    }
 
+    let total_chunks = chunks.len();
     let started = Instant::now();
-    let res = llm::complete(&key, &body);
-    let latency_ms = started.elapsed().as_millis() as i64;
+    let mut outputs = Vec::with_capacity(total_chunks);
+    let mut total_prompt_tokens: i64 = 0;
+    let mut total_completion_tokens: i64 = 0;
+    let mut any_prompt_tokens = false;
+    let mut any_completion_tokens = false;
+    let mut total_cost: f64 = 0.0;
+    let mut any_cost = false;
+    let mut last_provider: Option<String> = None;
 
-    match res {
-        Ok(acc) => {
-            let _ = usage_db::record(&usage_db::UsageRecord {
-                ts_ms: usage_db::now_ms(),
-                model: model.clone(),
-                provider: acc.provider.clone(),
-                kind: "dictation".into(),
-                prompt_tokens: acc.usage.prompt_tokens,
-                completion_tokens: acc.usage.completion_tokens,
-                images: 0,
-                web_results: 0,
-                cost_usd: acc.usage.cost_usd,
-                latency_ms,
-                tools: String::new(),
-                ok: true,
-                question_id: 0,
-            });
-            let cleaned = strip_think_blocks(&acc.content);
-            Ok((cleaned, prompt_obj.name, model))
-        }
-        Err(e) => {
-            let _ = usage_db::record(&usage_db::UsageRecord {
-                ts_ms: usage_db::now_ms(),
-                model: model.clone(),
-                provider: None,
-                kind: "dictation".into(),
-                prompt_tokens: None,
-                completion_tokens: None,
-                images: 0,
-                web_results: 0,
-                cost_usd: None,
-                latency_ms,
-                tools: String::new(),
-                ok: false,
-                question_id: 0,
-            });
-            Err(e)
+    for (idx, chunk) in chunks.iter().enumerate() {
+        let system = if total_chunks > 1 {
+            format!(
+                "{base_system}\n\nEste é o trecho {}/{total_chunks} de uma transcrição longa. Preserve todo o conteúdo deste trecho na ordem original, sem resumir nem adicionar introduções ou conclusões.",
+                idx + 1
+            )
+        } else {
+            base_system.clone()
+        };
+        let messages = vec![
+            json!({ "role": "system", "content": system }),
+            json!({ "role": "user", "content": chunk }),
+        ];
+        let body = llm::build_body(&llm::ChatRequest {
+            model: &model,
+            messages: &messages,
+            tools: &[],
+            privacy: &cfg.privacy,
+            stream: false,
+            max_tokens: post_process_max_tokens(chunk),
+            plugins: None,
+        });
+
+        match llm::complete_with_timeout(&key, &body, Duration::from_secs(120)) {
+            Ok(acc) => {
+                if let Some(p) = acc.provider.clone() {
+                    last_provider = Some(p);
+                }
+                if let Some(pt) = acc.usage.prompt_tokens {
+                    total_prompt_tokens += pt;
+                    any_prompt_tokens = true;
+                }
+                if let Some(ct) = acc.usage.completion_tokens {
+                    total_completion_tokens += ct;
+                    any_completion_tokens = true;
+                }
+                if let Some(cost) = acc.usage.cost_usd {
+                    total_cost += cost;
+                    any_cost = true;
+                }
+                if acc.finish_reason.as_deref() == Some("length") {
+                    let latency_ms = started.elapsed().as_millis() as i64;
+                    let _ = usage_db::record(&usage_db::UsageRecord {
+                        ts_ms: usage_db::now_ms(),
+                        model: model.clone(),
+                        provider: last_provider,
+                        kind: "dictation".into(),
+                        prompt_tokens: any_prompt_tokens.then_some(total_prompt_tokens),
+                        completion_tokens: any_completion_tokens.then_some(total_completion_tokens),
+                        images: 0,
+                        web_results: 0,
+                        cost_usd: any_cost.then_some(total_cost),
+                        latency_ms,
+                        tools: String::new(),
+                        ok: false,
+                        question_id: 0,
+                    });
+                    return Err(
+                        "Resposta do pós-processamento truncada pelo limite de tokens do modelo."
+                            .into(),
+                    );
+                }
+                let cleaned = strip_think_blocks(&acc.content);
+                if !cleaned.is_empty() {
+                    outputs.push(cleaned);
+                }
+            }
+            Err(e) => {
+                let latency_ms = started.elapsed().as_millis() as i64;
+                let _ = usage_db::record(&usage_db::UsageRecord {
+                    ts_ms: usage_db::now_ms(),
+                    model: model.clone(),
+                    provider: last_provider,
+                    kind: "dictation".into(),
+                    prompt_tokens: any_prompt_tokens.then_some(total_prompt_tokens),
+                    completion_tokens: any_completion_tokens.then_some(total_completion_tokens),
+                    images: 0,
+                    web_results: 0,
+                    cost_usd: any_cost.then_some(total_cost),
+                    latency_ms,
+                    tools: String::new(),
+                    ok: false,
+                    question_id: 0,
+                });
+                return Err(e);
+            }
         }
     }
+
+    let latency_ms = started.elapsed().as_millis() as i64;
+    let _ = usage_db::record(&usage_db::UsageRecord {
+        ts_ms: usage_db::now_ms(),
+        model: model.clone(),
+        provider: last_provider,
+        kind: "dictation".into(),
+        prompt_tokens: any_prompt_tokens.then_some(total_prompt_tokens),
+        completion_tokens: any_completion_tokens.then_some(total_completion_tokens),
+        images: 0,
+        web_results: 0,
+        cost_usd: any_cost.then_some(total_cost),
+        latency_ms,
+        tools: String::new(),
+        ok: true,
+        question_id: 0,
+    });
+    Ok((outputs.join(" "), prompt_obj.name, model))
 }
 
 /// Remove blocos `<think>...</think>` e caracteres invisíveis de modelos de raciocínio.
@@ -1592,6 +1733,24 @@ mod tests {
         // Tudo presente: nada a sugerir.
         let s = paste_support_from(false, &|_| true, Some("apt"));
         assert!(s.auto_paste && s.missing.is_empty() && s.install_command.is_none());
+    }
+
+    #[test]
+    fn split_text_for_post_process_preserves_order_and_all_sentences() {
+        let sentences: Vec<String> = (1..=40)
+            .map(|i| {
+                format!(
+                    "Frase numero {i} com conteudo suficiente para testar o fatiamento sequencial."
+                )
+            })
+            .collect();
+        let full = sentences.join(" ");
+        let chunks = split_text_for_post_process(&full, 400);
+        assert!(chunks.len() > 1);
+        for c in &chunks {
+            assert!(c.chars().count() <= 400);
+        }
+        assert_eq!(chunks.join(" "), full);
     }
 
     #[test]

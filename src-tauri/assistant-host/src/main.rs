@@ -35,6 +35,19 @@ const VAD_WINDOW: usize = 512;
 const PARTIAL_EVERY: Duration = Duration::from_millis(900);
 /// Janela de áudio retranscrita a cada parcial (cauda do pedido).
 const LIVE_WINDOW_SECONDS: usize = 12;
+/// Duração máxima de cada fatia enviada ao reconhecedor offline.
+/// Mantida abaixo de 30 s porque o encoder do Whisper no sherpa-onnx trunca
+/// qualquer stream acima de 30 s; também evita crescimento quadrático de
+/// memória/latência em modelos Conformer/Parakeet em ditados longos.
+const ASR_CHUNK_MAX_SAMPLES: usize = SAMPLE_RATE as usize * 28;
+/// Duração mínima antes de procurar uma pausa de baixa energia para fatiar.
+const ASR_CHUNK_MIN_SAMPLES: usize = SAMPLE_RATE as usize * 18;
+/// Cauda mínima desejada no último trecho para evitar pontas curtas (< 3 s)
+/// isoladas que geram alucinações ou texto vazio no reconhecedor.
+const ASR_CHUNK_MIN_TAIL: usize = SAMPLE_RATE as usize * 3;
+/// Janela (200 ms) e passo (100 ms) usados para achar o vale de energia no corte.
+const ASR_ENERGY_WINDOW: usize = (SAMPLE_RATE as usize * 200) / 1000;
+const ASR_ENERGY_STEP: usize = (SAMPLE_RATE as usize * 100) / 1000;
 /// Teto de áudio em fila (amostras mono na taxa do dispositivo). Se a
 /// transcrição atrasar, o áudio antigo é descartado em vez de acumular: o
 /// microfone é tempo real, não uma fila infinita.
@@ -890,13 +903,7 @@ impl Engine {
             .reference_asr
             .as_ref()
             .ok_or("Modelo de referência indisponível")?;
-        let stream = asr.create_stream();
-        stream.accept_waveform(SAMPLE_RATE, samples);
-        asr.decode(&stream);
-        Ok(stream
-            .get_result()
-            .map(|r| r.text.trim().to_owned())
-            .unwrap_or_default())
+        Ok(decode_with_recognizer(asr, samples))
     }
 
     fn load_asr_from(&self, dir: &Path) -> Result<sherpa_onnx::OfflineRecognizer, String> {
@@ -971,13 +978,7 @@ impl Engine {
     fn transcribe(&mut self, samples: &[f32]) -> Result<String, String> {
         self.ensure_asr()?;
         let asr = self.asr.as_ref().ok_or("ASR indisponível")?;
-        let stream = asr.create_stream();
-        stream.accept_waveform(SAMPLE_RATE, samples);
-        asr.decode(&stream);
-        Ok(stream
-            .get_result()
-            .map(|r| r.text.trim().to_owned())
-            .unwrap_or_default())
+        Ok(decode_with_recognizer(asr, samples))
     }
 
     fn start_capture(&mut self) -> Result<(), String> {
@@ -1008,6 +1009,7 @@ impl Engine {
         self.drop_audio();
         self.pending.clear();
         self.live.clear();
+        self.live.shrink_to_fit();
         self.announce_listening = false;
         self.speaking_muted = false;
         if self.wake_enabled {
@@ -1056,13 +1058,13 @@ impl Engine {
                     self.vad = None;
                 }
                 let language = language.trim().to_ascii_lowercase();
-                if models.asr_dir != self.models.asr_dir || language != self.language {
-                    if self.asr.take().is_some() {
-                        emit(&Event::AsrState {
-                            state: "unloaded".into(),
-                            error: None,
-                        });
-                    }
+                if (models.asr_dir != self.models.asr_dir || language != self.language)
+                    && self.asr.take().is_some()
+                {
+                    emit(&Event::AsrState {
+                        state: "unloaded".into(),
+                        error: None,
+                    });
                 }
                 self.language = language;
                 if models.embed_dir != self.models.embed_dir {
@@ -1127,6 +1129,9 @@ impl Engine {
             }
             Command::ListenFlush => {
                 if matches!(self.mode, Mode::Command { .. }) {
+                    // Drena qualquer áudio da escuta atual que ainda esteja na fila
+                    // antes de fechar, evitando cortar o finalzinho da fala.
+                    self.drain_queued_audio_for_command();
                     let seg = std::mem::take(&mut self.live);
                     let audio_ms = (seg.len() as u64 * 1000) / SAMPLE_RATE as u64;
                     if let Some(path) = self.save_audio.take() {
@@ -1175,8 +1180,10 @@ impl Engine {
                     return true;
                 }
                 let mut samples: Vec<f32> = bytes
-                    .chunks_exact(4)
-                    .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .map(|&c| f32::from_le_bytes(c))
                     .collect();
                 if sample_rate > 0 && sample_rate as i32 != SAMPLE_RATE {
                     if let Some(resampler) =
@@ -1293,6 +1300,52 @@ impl Engine {
         true
     }
 
+    /// Drena chunks já capturados na fila para a escuta atual antes de encerrar
+    /// (`ListenFlush`), preservando os últimos milissegundos falados.
+    fn drain_queued_audio_for_command(&mut self) {
+        let manual_stop = match self.mode {
+            Mode::Command { manual_stop, .. } => manual_stop,
+            _ => return,
+        };
+        let current_epoch = self.epoch.load(Ordering::SeqCst);
+        let mut drained = Vec::new();
+        if let Ok(mut q) = self.queue.lock() {
+            while let Some(chunk) = q.pop_front() {
+                if chunk.epoch == current_epoch {
+                    drained.push(chunk);
+                }
+            }
+        }
+        for chunk in drained {
+            if self.speaking {
+                break;
+            }
+            let samples = self.resample_to_16k(chunk.rate, chunk.samples);
+            if !samples.is_empty() {
+                append_live_audio(&mut self.live, &samples, manual_stop);
+            }
+        }
+    }
+
+    fn resample_to_16k(&mut self, rate: u32, samples: Vec<f32>) -> Vec<f32> {
+        if rate as i32 == SAMPLE_RATE {
+            return samples;
+        }
+        let needs_new = self
+            .resampler
+            .as_ref()
+            .map(|(r, _)| *r != rate)
+            .unwrap_or(true);
+        if needs_new {
+            self.resampler =
+                sherpa_onnx::LinearResampler::create(rate as i32, SAMPLE_RATE).map(|r| (rate, r));
+        }
+        match self.resampler.as_ref() {
+            Some((_, r)) => r.resample(&samples, false),
+            None => Vec::new(),
+        }
+    }
+
     fn audio(&mut self, chunk: AudioChunk) {
         let AudioChunk {
             epoch,
@@ -1322,23 +1375,10 @@ impl Engine {
         }
         self.speaking_muted = false;
 
-        let samples = if rate as i32 == SAMPLE_RATE {
-            samples
-        } else {
-            let needs_new = self
-                .resampler
-                .as_ref()
-                .map(|(r, _)| *r != rate)
-                .unwrap_or(true);
-            if needs_new {
-                self.resampler = sherpa_onnx::LinearResampler::create(rate as i32, SAMPLE_RATE)
-                    .map(|r| (rate, r));
-            }
-            match self.resampler.as_ref() {
-                Some((_, r)) => r.resample(&samples, false),
-                None => return,
-            }
-        };
+        let samples = self.resample_to_16k(rate, samples);
+        if samples.is_empty() {
+            return;
+        }
 
         if matches!(self.mode, Mode::Command { .. } | Mode::Continue { .. })
             && self.last_level.elapsed() >= Duration::from_millis(100)
@@ -1353,17 +1393,7 @@ impl Engine {
         }
 
         if let Mode::Command { manual_stop, .. } = self.mode {
-            self.live.extend_from_slice(&samples);
-            let max_secs = if manual_stop {
-                300
-            } else {
-                LIVE_WINDOW_SECONDS
-            };
-            let max = SAMPLE_RATE as usize * max_secs;
-            if self.live.len() > max {
-                let excess = self.live.len() - max;
-                self.live.drain(..excess);
-            }
+            append_live_audio(&mut self.live, &samples, manual_stop);
         }
         if self.announce_listening
             && matches!(self.mode, Mode::Command { .. })
@@ -1711,6 +1741,90 @@ fn main() {
     let _ = engine.speaker.send(SpeakCtl::Stop);
 }
 
+/// Acumula áudio do comando em andamento em `live`.
+/// Em ditado manual (`manual_stop == true`), preserva o áudio completo do início
+/// ao fim sem truncar; nos comandos automáticos, mantém apenas a janela
+/// deslizante (`LIVE_WINDOW_SECONDS`) usada nas transcrições parciais ao vivo.
+fn append_live_audio(live: &mut Vec<f32>, samples: &[f32], manual_stop: bool) {
+    live.extend_from_slice(samples);
+    if manual_stop {
+        return;
+    }
+    let max = SAMPLE_RATE as usize * LIVE_WINDOW_SECONDS;
+    if live.len() > max {
+        let excess = live.len() - max;
+        live.drain(..excess);
+    }
+}
+
+/// Fatia áudios longos em trechos de até `ASR_CHUNK_MAX_SAMPLES` (28 s),
+/// buscando o ponto de menor energia (pausa) entre 18 s e 28 s para não cortar
+/// palavras nem exceder a janela de 30 s do Whisper no sherpa-onnx.
+fn split_audio_chunks(samples: &[f32]) -> Vec<&[f32]> {
+    if samples.is_empty() {
+        return Vec::new();
+    }
+    if samples.len() <= ASR_CHUNK_MAX_SAMPLES {
+        return vec![samples];
+    }
+    let mut chunks = Vec::new();
+    let mut offset = 0;
+    while offset < samples.len() {
+        let remaining = samples.len() - offset;
+        if remaining <= ASR_CHUNK_MAX_SAMPLES {
+            chunks.push(&samples[offset..]);
+            break;
+        }
+        let search_start = offset + ASR_CHUNK_MIN_SAMPLES;
+        let mut search_end = offset + ASR_CHUNK_MAX_SAMPLES;
+        let tail_after_max = samples.len().saturating_sub(search_end);
+        if tail_after_max > 0 && tail_after_max < ASR_CHUNK_MIN_TAIL {
+            let adjusted = samples.len().saturating_sub(ASR_CHUNK_MIN_TAIL);
+            if adjusted >= search_start + ASR_ENERGY_WINDOW {
+                search_end = adjusted;
+            }
+        }
+        let mut best_cut = search_end;
+        let mut best_energy = f64::INFINITY;
+        let mut pos = search_start;
+        while pos + ASR_ENERGY_WINDOW <= search_end {
+            let energy: f64 = samples[pos..pos + ASR_ENERGY_WINDOW]
+                .iter()
+                .map(|&s| {
+                    let v = f64::from(s);
+                    v * v
+                })
+                .sum();
+            if energy < best_energy {
+                best_energy = energy;
+                best_cut = pos + ASR_ENERGY_WINDOW / 2;
+            }
+            pos += ASR_ENERGY_STEP;
+        }
+        chunks.push(&samples[offset..best_cut]);
+        offset = best_cut;
+    }
+    chunks
+}
+
+/// Decodifica um áudio de qualquer duração fatiando-o quando necessário e
+/// concatenando os trechos transcritos em ordem.
+fn decode_with_recognizer(asr: &sherpa_onnx::OfflineRecognizer, samples: &[f32]) -> String {
+    let mut parts = Vec::new();
+    for chunk in split_audio_chunks(samples) {
+        let stream = asr.create_stream();
+        stream.accept_waveform(SAMPLE_RATE, chunk);
+        asr.decode(&stream);
+        if let Some(res) = stream.get_result() {
+            let text = res.text.trim();
+            if !text.is_empty() {
+                parts.push(text.to_owned());
+            }
+        }
+    }
+    parts.join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1733,5 +1847,112 @@ mod tests {
         assert_eq!(chunk.epoch, 7);
         assert_eq!(chunk.samples.len(), MAX_QUEUED_SAMPLES);
         assert!(q.pop_front().is_none());
+    }
+
+    #[test]
+    fn manual_stop_preserves_audio_longer_than_five_minutes() {
+        let mut live = Vec::new();
+        let one_second = SAMPLE_RATE as usize;
+        // 6 minutos (360 s) em blocos de 1 s, marcando início e fim.
+        let total_secs = 360;
+        for sec in 0..total_secs {
+            let value = if sec == 0 {
+                0.75
+            } else if sec == total_secs - 1 {
+                -0.5
+            } else {
+                0.0
+            };
+            append_live_audio(&mut live, &vec![value; one_second], true);
+        }
+        assert_eq!(live.len(), total_secs * one_second);
+        assert_eq!(live[0], 0.75, "início do ditado deve ser preservado");
+        assert_eq!(
+            live[live.len() - 1],
+            -0.5,
+            "final do ditado deve ser preservado"
+        );
+    }
+
+    #[test]
+    fn auto_stop_keeps_rolling_live_window() {
+        let mut live = Vec::new();
+        let one_second = SAMPLE_RATE as usize;
+        for sec in 0..(LIVE_WINDOW_SECONDS + 5) {
+            append_live_audio(&mut live, &vec![sec as f32; one_second], false);
+        }
+        assert_eq!(live.len(), LIVE_WINDOW_SECONDS * one_second);
+        assert_eq!(live[0], 5.0);
+        assert_eq!(live[live.len() - 1], (LIVE_WINDOW_SECONDS + 4) as f32);
+    }
+
+    #[test]
+    fn split_audio_chunks_keeps_short_and_empty_audio_intact() {
+        assert!(split_audio_chunks(&[]).is_empty());
+        let short = vec![0.25; ASR_CHUNK_MAX_SAMPLES];
+        let chunks = split_audio_chunks(&short);
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].len(), short.len());
+    }
+
+    #[test]
+    fn split_audio_chunks_prefers_silence_and_preserves_all_samples() {
+        // 6 minutos (360 s) de sinal ativo com pausas de 1 s a cada 22 s.
+        let sr = SAMPLE_RATE as usize;
+        let total = 360 * sr;
+        let mut samples = vec![0.5f32; total];
+        for pause_start_sec in (22..360).step_by(22) {
+            let start = pause_start_sec * sr;
+            let end = ((pause_start_sec + 1) * sr).min(total);
+            samples[start..end].fill(0.0);
+        }
+
+        let chunks = split_audio_chunks(&samples);
+        assert!(chunks.len() > 1);
+        for chunk in &chunks {
+            assert!(
+                chunk.len() <= ASR_CHUNK_MAX_SAMPLES,
+                "nenhum trecho pode exceder 28 s"
+            );
+        }
+        // Primeiro corte deve cair dentro da pausa em [22 s, 23 s].
+        let first_cut = chunks[0].len();
+        assert!(
+            (22 * sr..=23 * sr).contains(&first_cut),
+            "esperava corte na pausa [22s..23s], veio em {:.2}s",
+            first_cut as f64 / sr as f64
+        );
+        // Concatenação deve reproduzir exatamente todas as amostras originais.
+        let rebuilt: Vec<f32> = chunks.iter().flat_map(|c| c.iter().copied()).collect();
+        assert_eq!(rebuilt.len(), samples.len());
+        assert_eq!(rebuilt, samples);
+    }
+
+    #[test]
+    fn split_audio_chunks_handles_continuous_speech_without_silence() {
+        let total = SAMPLE_RATE as usize * 90;
+        let samples = vec![0.4f32; total];
+        let chunks = split_audio_chunks(&samples);
+        assert!(chunks.len() >= 4);
+        assert!(chunks.iter().all(|c| c.len() <= ASR_CHUNK_MAX_SAMPLES));
+        assert_eq!(chunks.iter().map(|c| c.len()).sum::<usize>(), total);
+    }
+
+    #[test]
+    fn split_audio_chunks_avoids_tiny_tail_chunk() {
+        let sr = SAMPLE_RATE as usize;
+        // 28,5 s: sem ajuste sobraria uma ponta de 0,5 s no último chunk.
+        let total = sr * 28 + sr / 2;
+        let samples: Vec<f32> = (0..total).map(|i| (i as f32) * 0.000_001).collect();
+        let chunks = split_audio_chunks(&samples);
+        assert_eq!(chunks.len(), 2);
+        assert!(chunks[0].len() <= ASR_CHUNK_MAX_SAMPLES);
+        assert!(
+            chunks[1].len() >= ASR_CHUNK_MIN_TAIL,
+            "último trecho não deve ficar menor que 3 s, veio {:.2}s",
+            chunks[1].len() as f64 / sr as f64
+        );
+        let rebuilt: Vec<f32> = chunks.iter().flat_map(|c| c.iter().copied()).collect();
+        assert_eq!(rebuilt, samples);
     }
 }
