@@ -4,11 +4,13 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   assistantApi,
   errorText,
+  VOCABULARY_CHUNK_EVENT,
   VOCABULARY_FINISHED_EVENT,
   VOCABULARY_PROGRESS_EVENT,
   type AssistantStatus,
   type LearnedVocabulary,
   type LearnedWord,
+  type LearnChunk,
   type LearnOutcome,
   type LearnProgress,
   type ModelVocabulary,
@@ -84,6 +86,12 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
         if (!alive) return;
         setRunning(true);
         setProgress(ev.payload);
+      }),
+      listen<LearnChunk>(VOCABULARY_CHUNK_EVENT, ev => {
+        if (!alive) return;
+        setOutcome({ report: ev.payload.report, error: null });
+        setPending({ dictations: ev.payload.pending, meetings: ev.payload.pendingMeetings ?? 0 });
+        void assistantApi.vocabularyGet().then(v => alive && setVocabulary(v));
       }),
       listen<LearnOutcome>(VOCABULARY_FINISHED_EVENT, ev => {
         if (!alive) return;
@@ -182,10 +190,14 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
     setAnswers(({ [key]: _ignored, ...rest }) => rest);
   };
 
+  const blockPrefix =
+    progress?.block && progress.totalBlocks && progress.totalBlocks > 1
+      ? `Bloco ${progress.block} de ${progress.totalBlocks} · `
+      : "";
   const progressText = progress
     ? progress.phase === "transcribing"
-      ? `Retranscrevendo com o modelo de referência · ${Math.min(progress.done + 1, progress.total)} de ${progress.total}`
-      : `Comparando com a IA · lote ${Math.min(progress.done + 1, Math.max(progress.total, 1))} de ${Math.max(progress.total, 1)}`
+      ? `${blockPrefix}Retranscrevendo com o modelo de referência · ${Math.min(progress.done + 1, progress.total)} de ${progress.total}`
+      : `${blockPrefix}Comparando com a IA · lote ${Math.min(progress.done + 1, Math.max(progress.total, 1))} de ${Math.max(progress.total, 1)}`
     : "Começando…";
 
   const renderWord = (modelId: string, w: LearnedWord) =>
@@ -302,8 +314,8 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
           <strong>Aprender com o histórico</strong>
           <span>
             Um modelo de voz mais preciso relê os ditados e as reuniões gravadas ainda não lidos; a IA do ditado compara
-            e aponta os termos que o seu modelo errou. Reuniões longas são lidas aos poucos, 15 minutos de fala por vez.
-            Só texto vai à IA, nunca áudio.
+            em blocos curtos (até 15 ditados ou blocos de reunião) e devolve o resultado a cada etapa, sem reenviar o
+            que já foi revisado. Só texto vai à IA, nunca áudio.
           </span>
         </div>
         <div className="lw-run-controls">
@@ -380,9 +392,9 @@ export function LearnedWords({ status }: { status: AssistantStatus }) {
           {progressText}
         </p>
       )}
-      {!running && summary && (
+      {summary && (
         <p className="lw-summary" role="status">
-          {summary}
+          {running ? `Até agora: ${summary}` : summary}
         </p>
       )}
       {!running && missingReference.length > 0 && (

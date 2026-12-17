@@ -106,6 +106,7 @@ export type DictationEntry = {
 };
 
 export const VOCABULARY_PROGRESS_EVENT = "pulse://vocabulary-progress";
+export const VOCABULARY_CHUNK_EVENT = "pulse://vocabulary-chunk";
 export const VOCABULARY_FINISHED_EVENT = "pulse://vocabulary-finished";
 
 export type LearnedWord = { word: string; count: number; heardAs: string[]; lastSeen: number };
@@ -118,7 +119,13 @@ export type VocabularySuspect = {
 };
 export type ModelVocabulary = { words: LearnedWord[]; suspects: VocabularySuspect[] };
 export type LearnedVocabulary = { models: Record<string, ModelVocabulary>; referenceModel: string | null };
-export type LearnProgress = { phase: "transcribing" | "comparing"; done: number; total: number };
+export type LearnProgress = {
+  phase: "transcribing" | "comparing";
+  done: number;
+  total: number;
+  block?: number;
+  totalBlocks?: number;
+};
 export type LearnReport = {
   /** Ditados lidos. */
   analyzed: number;
@@ -129,6 +136,11 @@ export type LearnReport = {
   suspects: Record<string, string[]>;
   withoutReference: string[];
   cancelled: boolean;
+};
+export type LearnChunk = {
+  report: LearnReport;
+  pending: number;
+  pendingMeetings?: number;
 };
 export type LearnOutcome = { report: LearnReport | null; error: string | null };
 export type LearnStatus = {

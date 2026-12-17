@@ -1497,7 +1497,7 @@ fn pending_vocabulary_in(conn: &Connection, limit: usize) -> Result<Vec<Vocabula
         .prepare(
             "SELECT id, stt_model, raw_text, final_text, post_processed, audio_file
              FROM dictation_history
-             WHERE vocab_reviewed IS NULL AND trim(raw_text) <> ''
+             WHERE COALESCE(vocab_reviewed, 0) = 0 AND trim(raw_text) <> ''
              ORDER BY created_at_ms DESC
              LIMIT ?1",
         )
@@ -1530,7 +1530,7 @@ pub fn entries_pending_vocabulary(limit: usize) -> Result<Vec<VocabularySample>,
 pub fn count_pending_vocabulary() -> Result<u32, String> {
     with_db(|conn| {
         conn.query_row(
-            "SELECT COUNT(*) FROM dictation_history WHERE vocab_reviewed IS NULL AND trim(raw_text) <> ''",
+            "SELECT COUNT(*) FROM dictation_history WHERE COALESCE(vocab_reviewed, 0) = 0 AND trim(raw_text) <> ''",
             [],
             |r| r.get::<_, i64>(0),
         )

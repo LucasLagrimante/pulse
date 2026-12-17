@@ -1,8 +1,15 @@
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AssistantStatus, LearnedVocabulary, LearnStatus } from "./assistantApi";
+import {
+  VOCABULARY_CHUNK_EVENT,
+  VOCABULARY_PROGRESS_EVENT,
+  type AssistantStatus,
+  type LearnedVocabulary,
+  type LearnStatus,
+} from "./assistantApi";
 import { LearnedWords } from "./LearnedWords";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -134,5 +141,43 @@ describe("LearnedWords", () => {
     render(<LearnedWords status={only} />);
     expect(await screen.findByText(/compara só com o texto polido/)).toBeInTheDocument();
     expect(screen.getByRole("option", { name: "Automático (só texto polido)" })).toBeInTheDocument();
+  });
+
+  it("exibe resultados parciais a cada bloco enquanto ainda executa", async () => {
+    const listeners = new Map<string, (ev: { payload: unknown }) => void>();
+    vi.mocked(listen).mockImplementation((event, handler) => {
+      listeners.set(event as string, handler as (ev: { payload: unknown }) => void);
+      return Promise.resolve(() => {});
+    });
+    mockBackend();
+    render(<LearnedWords status={status()} />);
+    await screen.findByRole("button", { name: "Aprender agora" });
+
+    act(() => {
+      listeners.get(VOCABULARY_PROGRESS_EVENT)?.({
+        payload: { phase: "comparing", done: 0, total: 1, block: 1, totalBlocks: 3 },
+      });
+    });
+    expect(screen.getByText(/Bloco 1 de 3 · Comparando com a IA/)).toBeInTheDocument();
+
+    act(() => {
+      listeners.get(VOCABULARY_CHUNK_EVENT)?.({
+        payload: {
+          report: {
+            analyzed: 15,
+            meetingLines: 0,
+            learned: { "parakeet-ultra-int8": ["Tauri"] },
+            reinforced: {},
+            suspects: {},
+            withoutReference: [],
+            cancelled: false,
+          },
+          pending: 20,
+          pendingMeetings: 1,
+        },
+      });
+    });
+    expect(await screen.findByText(/Até agora: 15 ditados lidos\. Aprendidas: Tauri\./)).toBeInTheDocument();
+    await waitFor(() => expect(invoke).toHaveBeenCalledWith("vocabulary_get"));
   });
 });
