@@ -50,7 +50,7 @@ export function ExplorerSearchBar({
   return (
     <div className="fe-searchbar" role="search">
       <label className={`fe-searchbar-field${hasQuery ? " has-query" : ""}`}>
-        <Search size={18} className="fe-searchbar-icon" aria-hidden="true" />
+        <Search size={15} className="fe-searchbar-icon" aria-hidden="true" />
         <input
           ref={inputRef}
           type="search"
