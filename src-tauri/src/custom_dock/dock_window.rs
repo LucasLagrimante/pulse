@@ -38,10 +38,11 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::{
-    core::{w, PCWSTR},
+    core::{w, HSTRING, PCWSTR, PWSTR},
     Win32::{
         Foundation::{
-            COLORREF, HANDLE, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WAIT_OBJECT_0, WPARAM,
+            COLORREF, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS, HANDLE, HWND, LPARAM, LRESULT,
+            POINT, RECT, SIZE, WAIT_OBJECT_0, WPARAM,
         },
         Graphics::{
             Direct2D::{
@@ -49,10 +50,9 @@ use windows::{
                     D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT, D2D_RECT_F,
                 },
                 D2D1CreateFactory, ID2D1Bitmap, ID2D1DCRenderTarget, ID2D1Factory,
-                ID2D1SolidColorBrush,
-                D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                D2D1_FACTORY_TYPE_SINGLE_THREADED, D2D1_RENDER_TARGET_PROPERTIES,
-                D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT,
+                ID2D1SolidColorBrush, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+                D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_FACTORY_TYPE_SINGLE_THREADED,
+                D2D1_RENDER_TARGET_PROPERTIES, D2D1_RENDER_TARGET_TYPE_SOFTWARE, D2D1_ROUNDED_RECT,
                 D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
             },
             DirectWrite::{
@@ -61,8 +61,7 @@ use windows::{
                 DWRITE_FONT_WEIGHT_BOLD, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD,
                 DWRITE_MEASURING_MODE_NATURAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
                 DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING,
-                DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS,
-                DWRITE_WORD_WRAPPING_NO_WRAP,
+                DWRITE_TEXT_ALIGNMENT_TRAILING, DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP,
             },
             Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
             Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -72,6 +71,9 @@ use windows::{
                 BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC,
                 HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTOPRIMARY,
             },
+        },
+        Storage::Packaging::Appx::{
+            FindPackagesByPackageFamily, GetPackagePathByFullName, PACKAGE_FILTER_HEAD,
         },
         System::{
             Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED},
@@ -1213,7 +1215,9 @@ fn launch_source(source: &str) {
     let target = if source.starts_with(APPS_FOLDER) {
         source.to_owned()
     } else {
-        store_app_id(source).unwrap_or_else(|| source.to_owned())
+        store_app_id(source)
+            .or_else(|| resolve_existing_exe_path(source))
+            .unwrap_or_else(|| source.to_owned())
     };
     // Pulse elevado: o app abre pelo Explorer, sem herdar o administrador.
     if crate::shell_launch::try_open_unelevated(&target, None) {
@@ -1235,8 +1239,63 @@ fn launch_source(source: &str) {
     }
 }
 
+/// Se um `.exe` dentro de uma pasta versionada (`...\Discord\app-1.0.9268\Discord.exe`)
+/// deixou de existir após auto-update, procura a pasta `app-*` mais recente com o mesmo binário.
+pub(super) fn resolve_existing_exe_path(src: &str) -> Option<String> {
+    let path = Path::new(src);
+    if path.is_file() {
+        return None;
+    }
+    let file_name = path.file_name()?;
+    let parent = path.parent()?;
+    let parent_name = parent.file_name()?.to_str()?;
+    if !parent_name.to_ascii_lowercase().starts_with("app-") {
+        return None;
+    }
+    let grand_parent = parent.parent()?;
+    let entries = std::fs::read_dir(grand_parent).ok()?;
+    let mut candidates: Vec<(Vec<u64>, std::path::PathBuf)> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_dir()
+                && p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.to_ascii_lowercase().starts_with("app-"))
+        })
+        .filter_map(|p| {
+            let exe = p.join(file_name);
+            if !exe.is_file() {
+                return None;
+            }
+            let folder = p.file_name()?.to_str()?;
+            let version = parse_app_version_tuple(folder);
+            Some((version, exe))
+        })
+        .collect();
+    candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+    candidates
+        .pop()
+        .map(|(_, p)| p.to_string_lossy().into_owned())
+}
+
+fn parse_app_version_tuple(folder: &str) -> Vec<u64> {
+    folder
+        .strip_prefix("app-")
+        .or_else(|| folder.strip_prefix("APP-"))
+        .unwrap_or(folder)
+        .split('.')
+        .map(|part| part.parse::<u64>().unwrap_or(0))
+        .collect()
+}
+
 /// Resolve `shell:AppsFolder\<Família>!<Id>` para apps da Microsoft Store fixados
 /// pelo caminho do `.exe` dentro de `WindowsApps`.
+///
+/// Quando o pacote MSIX atualiza, a pasta antiga em `WindowsApps` deixa de existir.
+/// Nesse caso, consulta a API AppModel (`FindPackagesByPackageFamily` +
+/// `GetPackagePathByFullName`) para localizar a versão atual da mesma família e
+/// ler o `AppxManifest.xml` vigente.
 pub fn store_app_id(path: &str) -> Option<String> {
     const DIR: &str = "\\windowsapps\\";
     let lower = path.to_lowercase();
@@ -1246,24 +1305,207 @@ pub fn store_app_id(path: &str) -> Option<String> {
     let [name, _, _, _, publisher] = parts[..] else {
         return None;
     };
-    let manifest =
-        std::fs::read_to_string(Path::new(&path[..i]).join(folder).join("AppxManifest.xml"))
-            .ok()?;
-    manifest.split("<Application ").skip(1).find_map(|tag| {
-        let tag = &tag[..tag.find('>')?];
-        let executable = xml_attr(tag, "Executable")?.replace('/', "\\");
-        executable
-            .eq_ignore_ascii_case(exe)
-            .then(|| xml_attr(tag, "Id").map(|id| format!("{APPS_FOLDER}{name}_{publisher}!{id}")))
+    let family = format!("{name}_{publisher}");
+    let windowsapps_root = Path::new(&path[..i]);
+
+    // 1. Caminho exato salvo (caso rápido quando o pacote não atualizou).
+    if let Ok(manifest) =
+        std::fs::read_to_string(windowsapps_root.join(folder).join("AppxManifest.xml"))
+    {
+        if let Some(id) = parse_manifest_app_id(&manifest, exe, &family) {
+            return Some(id);
+        }
+    }
+
+    // 2. Pacote atualizado: resolve pastas instaladas via Win32 AppModel (funciona
+    //    sem permissão de listagem em `C:\Program Files\WindowsApps`).
+    for pkg_dir in find_installed_package_paths(&family) {
+        if let Ok(manifest) = std::fs::read_to_string(pkg_dir.join("AppxManifest.xml")) {
+            if let Some(id) = parse_manifest_app_id(&manifest, exe, &family) {
+                return Some(id);
+            }
+        }
+    }
+
+    // 3. Fallback por varredura do diretório pai (útil em testes unitários e
+    //    quando o diretório permite leitura direta).
+    if let Ok(entries) = std::fs::read_dir(windowsapps_root) {
+        let prefix = format!("{}_", name.to_ascii_lowercase());
+        let suffix = format!("__{}", publisher.to_ascii_lowercase());
+        let mut sibling_dirs: Vec<std::path::PathBuf> = entries
             .flatten()
-    })
+            .map(|e| e.path())
+            .filter(|p| {
+                p.is_dir()
+                    && p.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                        let lower_n = n.to_ascii_lowercase();
+                        lower_n.starts_with(&prefix) && lower_n.ends_with(&suffix)
+                    })
+            })
+            .collect();
+        sibling_dirs.sort();
+        for dir in sibling_dirs.into_iter().rev() {
+            if let Ok(manifest) = std::fs::read_to_string(dir.join("AppxManifest.xml")) {
+                if let Some(id) = parse_manifest_app_id(&manifest, exe, &family) {
+                    return Some(id);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+/// Consulta os diretórios de instalação ativos de uma `PackageFamilyName` via
+/// `FindPackagesByPackageFamily` + `GetPackagePathByFullName` (`kernel32.dll`).
+fn find_installed_package_paths(family: &str) -> Vec<std::path::PathBuf> {
+    let family_h = HSTRING::from(family);
+    let mut count: u32 = 0;
+    let mut buf_len: u32 = 0;
+    let err = unsafe {
+        FindPackagesByPackageFamily(
+            &family_h,
+            PACKAGE_FILTER_HEAD,
+            &mut count,
+            None,
+            &mut buf_len,
+            None,
+            None,
+        )
+    };
+    if err != ERROR_INSUFFICIENT_BUFFER || count == 0 || buf_len == 0 {
+        return Vec::new();
+    }
+
+    let mut ptrs = vec![PWSTR::null(); count as usize];
+    let mut buf = vec![0u16; buf_len as usize];
+    let err = unsafe {
+        FindPackagesByPackageFamily(
+            &family_h,
+            PACKAGE_FILTER_HEAD,
+            &mut count,
+            Some(ptrs.as_mut_ptr()),
+            &mut buf_len,
+            Some(PWSTR(buf.as_mut_ptr())),
+            None,
+        )
+    };
+    if err != ERROR_SUCCESS {
+        return Vec::new();
+    }
+
+    let mut dirs = Vec::new();
+    for full_name_ptr in ptrs.into_iter().take(count as usize) {
+        if full_name_ptr.is_null() {
+            continue;
+        }
+        let mut path_len: u32 = 0;
+        let err = unsafe { GetPackagePathByFullName(PCWSTR(full_name_ptr.0), &mut path_len, None) };
+        if err != ERROR_INSUFFICIENT_BUFFER || path_len == 0 {
+            continue;
+        }
+        let mut path_buf = vec![0u16; path_len as usize];
+        let err = unsafe {
+            GetPackagePathByFullName(
+                PCWSTR(full_name_ptr.0),
+                &mut path_len,
+                Some(PWSTR(path_buf.as_mut_ptr())),
+            )
+        };
+        if err == ERROR_SUCCESS {
+            let trimmed_len = path_buf
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(path_buf.len());
+            if trimmed_len > 0 {
+                dirs.push(std::path::PathBuf::from(String::from_utf16_lossy(
+                    &path_buf[..trimmed_len],
+                )));
+            }
+        }
+    }
+    dirs
+}
+
+/// Extrai `shell:AppsFolder\<Família>!<Id>` do conteúdo de um `AppxManifest.xml`.
+///
+/// Prioridade:
+/// 1. `<Application>` com `Executable` exato (normalizando `/` e `\`).
+/// 2. `<Application>` cujo nome de arquivo de `Executable` casa com o `.exe`.
+/// 3. Primeiro `<Application>` visível (sem `AppListEntry="none"`), para sobreviver
+///    a pacotes que renomearam o binário interno entre versões.
+fn parse_manifest_app_id(manifest: &str, exe: &str, family: &str) -> Option<String> {
+    let exe_norm = exe.replace('/', "\\");
+    let exe_file_name = Path::new(&exe_norm)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or(&exe_norm);
+
+    let mut filename_match: Option<String> = None;
+    let mut visible_fallback: Option<String> = None;
+
+    let mut rest = manifest;
+    while let Some(pos) = rest.find("<Application") {
+        rest = &rest[pos + "<Application".len()..];
+        // Exige whitespace logo após `<Application` para não casar `<Applications>`.
+        if !rest
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_whitespace())
+        {
+            continue;
+        }
+        let Some(tag_end) = rest.find('>') else {
+            break;
+        };
+        let open_tag = &rest[..tag_end];
+        let Some(id) = xml_attr(open_tag, "Id") else {
+            continue;
+        };
+
+        if let Some(raw_exec) = xml_attr(open_tag, "Executable") {
+            let exec_norm = raw_exec.replace('/', "\\");
+            if exec_norm.eq_ignore_ascii_case(&exe_norm) {
+                return Some(format!("{APPS_FOLDER}{family}!{id}"));
+            }
+            if filename_match.is_none()
+                && Path::new(&exec_norm)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case(exe_file_name))
+            {
+                filename_match = Some(format!("{APPS_FOLDER}{family}!{id}"));
+            }
+        }
+
+        if visible_fallback.is_none() {
+            let block_end = rest.find("</Application>").unwrap_or(tag_end);
+            let block = &rest[..block_end];
+            let is_hidden =
+                xml_attr(block, "AppListEntry").is_some_and(|v| v.eq_ignore_ascii_case("none"));
+            if !is_hidden {
+                visible_fallback = Some(format!("{APPS_FOLDER}{family}!{id}"));
+            }
+        }
+    }
+
+    filename_match.or(visible_fallback)
 }
 
 fn xml_attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
-    let key = format!(" {name}=\"");
-    let start = format!(" {tag}").find(&key)? + key.len() - 1;
-    let len = tag[start..].find('"')?;
-    Some(&tag[start..start + len])
+    let needle = format!("{name}=\"");
+    let mut offset = 0;
+    while let Some(rel) = tag[offset..].find(&needle) {
+        let abs = offset + rel;
+        let preceded_by_ws = abs == 0 || tag.as_bytes()[abs - 1].is_ascii_whitespace();
+        let val_start = abs + needle.len();
+        if preceded_by_ws {
+            let val_len = tag[val_start..].find('"')?;
+            return Some(&tag[val_start..val_start + val_len]);
+        }
+        offset = val_start;
+    }
+    None
 }
 
 #[cfg(test)]
@@ -1314,5 +1556,79 @@ mod tests {
             Some("shell:AppsFolder\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App")
         );
         let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn store_app_id_resolves_updated_msix_package_when_old_folder_is_gone() {
+        let root = std::env::temp_dir()
+            .join(format!("pulse-dock-msix-upgrade-{}", std::process::id()))
+            .join("WindowsApps");
+        let new_pkg = root.join("5319275A.WhatsAppDesktop_2.2650.10.0_x64__cv1g1gvanyjgm");
+        std::fs::create_dir_all(&new_pkg).unwrap();
+        std::fs::write(
+            new_pkg.join("AppxManifest.xml"),
+            "<Applications>\n  <Application\n\tId=\"App\"\n\tExecutable=\"WhatsApp.Root.exe\"\n\tEntryPoint=\"Windows.FullTrustApplication\" />\n</Applications>",
+        )
+        .unwrap();
+        // Caminho antigo salvo no beta-features.json (pasta não existe mais).
+        let stale_exe = root
+            .join("5319275A.WhatsAppDesktop_2.2647.101.0_x64__cv1g1gvanyjgm")
+            .join("WhatsApp.Root.exe")
+            .display()
+            .to_string();
+        assert_eq!(
+            store_app_id(&stale_exe).as_deref(),
+            Some("shell:AppsFolder\\5319275A.WhatsAppDesktop_cv1g1gvanyjgm!App")
+        );
+        let _ = std::fs::remove_dir_all(root.parent().unwrap());
+    }
+
+    #[test]
+    fn parse_manifest_app_id_handles_multiline_and_skips_hidden_helpers() {
+        let manifest = r#"
+<Applications>
+  <Application
+    Id="CodexChromeNativeHost"
+    Executable="app\helper.exe"
+    EntryPoint="Windows.FullTrustApplication">
+    <uap:VisualElements DisplayName="Helper" AppListEntry="none" />
+  </Application>
+  <Application
+    Id="App"
+    Executable="app/ChatGPT.exe"
+    EntryPoint="Windows.FullTrustApplication">
+    <uap:VisualElements DisplayName="ChatGPT" />
+  </Application>
+</Applications>"#;
+        assert_eq!(
+            parse_manifest_app_id(manifest, r"app\ChatGPT.exe", "OpenAI.Codex_2p2nqsd0c76g0")
+                .as_deref(),
+            Some("shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App")
+        );
+        // Mesmo que o binário mude de nome numa atualização futura, cai no app visível (ignora AppListEntry="none").
+        assert_eq!(
+            parse_manifest_app_id(manifest, r"app\Renamed.exe", "OpenAI.Codex_2p2nqsd0c76g0")
+                .as_deref(),
+            Some("shell:AppsFolder\\OpenAI.Codex_2p2nqsd0c76g0!App")
+        );
+    }
+
+    #[test]
+    fn resolve_existing_exe_path_picks_highest_numeric_app_version() {
+        let base = std::env::temp_dir().join(format!("pulse-dock-squirrel-{}", std::process::id()));
+        let v_old = base.join("app-1.0.9274");
+        let v_new = base.join("app-1.0.10000");
+        std::fs::create_dir_all(&v_old).unwrap();
+        std::fs::create_dir_all(&v_new).unwrap();
+        std::fs::write(v_old.join("Discord.exe"), b"").unwrap();
+        std::fs::write(v_new.join("Discord.exe"), b"").unwrap();
+
+        let missing = base.join("app-1.0.9270").join("Discord.exe");
+        let resolved = resolve_existing_exe_path(&missing.display().to_string());
+        assert_eq!(
+            resolved,
+            Some(v_new.join("Discord.exe").display().to_string())
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
