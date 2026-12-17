@@ -55,6 +55,25 @@ export function parseArgs(argv = []) {
   };
 }
 
+/**
+ * Executáveis que compõem a árvore medida. Não é "todo descendente": o
+ * `pulse-windows` é pai também dos apps que o usuário abre pelo launcher/dock
+ * (VS Code, Hermes, terminal), e a subárvore deles domina a soma — na medição
+ * de 2026-12-17 a árvore crua tinha 68 processos / 8,2 GB privados, dos quais
+ * VSCode+Hermes eram 6,4 GB e o Pulse de fato ~4,8 GB (3,9 GB do host de voz).
+ * Medir a árvore crua transforma "quem o usuário abriu hoje" em baseline.
+ */
+const WEBVIEW2 = "msedgewebview2.exe";
+const PULSE_HELPERS = ["pulse-assistant-host.exe"];
+
+export function familyNames(processName = "pulse-windows") {
+  if (!PROCESS_NAME.test(processName)) {
+    throw new BenchError("--process aceita só o nome do executável (letras, números, _ . -).");
+  }
+  const names = [`${processName}.exe`.toLowerCase(), ...PULSE_HELPERS, WEBVIEW2];
+  return [...new Set(names)];
+}
+
 export function sampleCount(seconds, intervalMs) {
   return Math.max(2, Math.floor((seconds * 1000) / intervalMs) + 1);
 }
