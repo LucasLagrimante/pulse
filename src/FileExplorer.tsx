@@ -14,7 +14,7 @@ import { ExplorerPreview } from "./explorer/ExplorerPreview";
 import { ExplorerSearchBar } from "./explorer/ExplorerSearchBar";
 import { ExplorerSidebar } from "./explorer/ExplorerSidebar";
 import { ExplorerTabs } from "./explorer/ExplorerTabs";
-import { ExplorerToolbar } from "./explorer/ExplorerToolbar";
+import { ExplorerToolbar, ExplorerViewActions } from "./explorer/ExplorerToolbar";
 import { quantia } from "./appShared";
 import { formatErrorMessage, isNetworkPath, isPathPinned, pathsEqual } from "./explorer/model";
 import type {
@@ -40,6 +40,7 @@ export function FileExplorer() {
   const pc = usePlatformCopy();
   const pathInputRef = useRef<HTMLInputElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const draggingEntryRef = useRef<ExplorerEntry | null>(null);
 
   const [quickAccess, setQuickAccess] = useState<QuickAccessData | null>(null);
   const [editingPath, setEditingPath] = useState(false);
@@ -109,8 +110,32 @@ export function FileExplorer() {
     [activeTab.id, activeTab.currentPath, loadDirectoryIntoTab],
   );
 
-  const { handleOpenEntry, handleOpenInTerminal, handleCopyPath, handleTogglePin } =
-    useExplorerActions({ navigateTo, onBanner: setBanner, onPinsUpdated: setQuickAccess });
+  const {
+    handleOpenEntry,
+    handleOpenInTerminal,
+    handleCopyPath,
+    handleTogglePin,
+    handleReorderPins,
+    handlePinAt,
+    handleStartDrag,
+  } = useExplorerActions({ navigateTo, onBanner: setBanner, onPinsUpdated: setQuickAccess });
+
+  const startEntryDrag = useCallback(
+    (entry: ExplorerEntry) => {
+      draggingEntryRef.current = entry;
+      void handleStartDrag(entry).finally(() => {
+        if (draggingEntryRef.current?.path === entry.path) {
+          draggingEntryRef.current = null;
+        }
+      });
+    },
+    [handleStartDrag],
+  );
+
+  const getDraggingFolderPath = useCallback(() => {
+    const entry = draggingEntryRef.current;
+    return entry && entry.isDir ? entry.path : null;
+  }, []);
 
   const dialogs = useExplorerDialogs({
     currentPath: activeTab.currentPath,
@@ -339,22 +364,32 @@ export function FileExplorer() {
 
   return (
     <section className="fe-root" aria-label={pc.fileManagerTitle}>
-      <ExplorerTabs
-        tabs={tabs}
-        activeTabId={activeTabId}
-        onSelect={tabId => {
-          setActiveTabId(tabId);
-          resetTransient();
-        }}
-        onClose={handleCloseTab}
-        onNew={handleNewTab}
-      />
+      <div className="fe-header-top">
+        <ExplorerTabs
+          tabs={tabs}
+          activeTabId={activeTabId}
+          onSelect={tabId => {
+            setActiveTabId(tabId);
+            resetTransient();
+          }}
+          onClose={handleCloseTab}
+          onNew={handleNewTab}
+        />
+
+        <ExplorerViewActions
+          activeTab={activeTab}
+          viewMode={viewMode}
+          showHidden={showHidden}
+          previewOpen={previewOpen}
+          onViewMode={setViewMode}
+          onToggleHidden={handleToggleHidden}
+          onNewFolder={dialogs.openCreateFolder}
+          onTogglePreview={() => setPreviewOpen(prev => !prev)}
+        />
+      </div>
 
       <ExplorerToolbar
         activeTab={activeTab}
-        viewMode={viewMode}
-        showHidden={showHidden}
-        previewOpen={previewOpen}
         editingPath={editingPath}
         pathDraft={pathDraft}
         pathInputRef={pathInputRef}
@@ -367,22 +402,19 @@ export function FileExplorer() {
         onPathKeyDown={handlePathKeyDown}
         onCancelPathEdit={() => setEditingPath(false)}
         onNavigate={navigateTo}
-        onViewMode={setViewMode}
-        onToggleHidden={handleToggleHidden}
-        onNewFolder={dialogs.openCreateFolder}
-        onTogglePreview={() => setPreviewOpen(prev => !prev)}
-      />
-
-      <ExplorerSearchBar
-        activeTab={activeTab}
-        filterQuery={filterQuery}
-        searchScope={searchScope}
-        canDeepSearch={canDeepSearch}
-        inputRef={searchInputRef}
-        onFilterChange={handleFilterChange}
-        onSearchKeyDown={handleSearchKeyDown}
-        onClearSearch={handleClearSearch}
-        onScopeChange={handleScopeChange}
+        searchSlot={
+          <ExplorerSearchBar
+            activeTab={activeTab}
+            filterQuery={filterQuery}
+            searchScope={searchScope}
+            canDeepSearch={canDeepSearch}
+            inputRef={searchInputRef}
+            onFilterChange={handleFilterChange}
+            onSearchKeyDown={handleSearchKeyDown}
+            onClearSearch={handleClearSearch}
+            onScopeChange={handleScopeChange}
+          />
+        }
       />
 
       <div className="fe-body">
@@ -393,6 +425,9 @@ export function FileExplorer() {
           currentPath={activeTab.currentPath}
           onNavigate={navigateTo}
           onTogglePin={path => void handleTogglePin(path)}
+          onReorderPins={(ordered, previous) => void handleReorderPins(ordered, previous)}
+          onPinAt={(path, index) => void handlePinAt(path, index)}
+          getDraggingFolderPath={getDraggingFolderPath}
           onRefreshNetwork={() => void loadNetwork(true)}
         />
 
@@ -431,6 +466,7 @@ export function FileExplorer() {
             onSortClick={handleSortClick}
             onContextMenu={handleEntryContextMenu}
             onEntryKeyDown={handleEntryKeyDown}
+            onStartDrag={startEntryDrag}
             onReload={handleReload}
             onNavigate={navigateTo}
           />

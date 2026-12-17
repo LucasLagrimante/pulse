@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  canDragEntryOut,
   entryTypeLabel,
   folderTitleFromPath,
   formatErrorMessage,
   formatExplorerSize,
   isPathPinned,
+  movePinByOffset,
   parseNetworkAuthRequest,
   pathsEqual,
+  reorderPinsList,
   sortExplorerEntries,
 } from "./model";
 import type { ExplorerEntry } from "./types";
@@ -147,5 +150,47 @@ describe("parseNetworkAuthRequest", () => {
     expect(parseNetworkAuthRequest("Permissão negada ao listar '/x'.")).toBeNull();
     expect(parseNetworkAuthRequest("PULSE_SMB_AUTH:{quebrado")).toBeNull();
     expect(parseNetworkAuthRequest(new Error("PULSE_SMB_AUTH:{}"))).toBeNull();
+  });
+});
+
+describe("explorer model — reorderPinsList, movePinByOffset e canDragEntryOut", () => {
+  const pins = [
+    { name: "Alpha", path: "C:\\Alpha", pinnedAtUnixMs: 1 },
+    { name: "Beta", path: "C:\\Beta", pinnedAtUnixMs: 2 },
+    { name: "Gamma", path: "C:\\Gamma", pinnedAtUnixMs: 3 },
+  ];
+
+  it("reordena favoritos antes e depois do alvo sem mutar a lista original", () => {
+    const movedBefore = reorderPinsList(pins, "C:\\Gamma", "C:\\Alpha", "before");
+    expect(movedBefore.map(p => p.name)).toEqual(["Gamma", "Alpha", "Beta"]);
+    expect(pins.map(p => p.name)).toEqual(["Alpha", "Beta", "Gamma"]);
+
+    const movedAfter = reorderPinsList(pins, "C:\\Alpha", "C:\\Beta", "after");
+    expect(movedAfter.map(p => p.name)).toEqual(["Beta", "Alpha", "Gamma"]);
+
+    // Sem mudança real retorna a mesma referência
+    expect(reorderPinsList(pins, "C:\\Alpha", "C:\\Beta", "before")).toBe(pins);
+  });
+
+  it("move favorito por deslocamento de teclado respeitando limites", () => {
+    expect(movePinByOffset(pins, "C:\\Alpha", -1)).toBe(pins);
+    expect(movePinByOffset(pins, "C:\\Gamma", 1)).toBe(pins);
+    expect(movePinByOffset(pins, "C:\\Beta", -1).map(p => p.name)).toEqual([
+      "Beta",
+      "Alpha",
+      "Gamma",
+    ]);
+    expect(movePinByOffset(pins, "C:\\Beta", 1).map(p => p.name)).toEqual([
+      "Alpha",
+      "Gamma",
+      "Beta",
+    ]);
+  });
+
+  it("permite arrastar itens locais e bloqueia locais virtuais smb://", () => {
+    expect(canDragEntryOut(makeEntry({ path: "C:\\Users\\dev\\foto.png" }))).toBe(true);
+    expect(canDragEntryOut(makeEntry({ path: "\\\\servidor\\share\\doc.pdf" }))).toBe(true);
+    expect(canDragEntryOut(makeEntry({ path: "smb://servidor/share" }))).toBe(false);
+    expect(canDragEntryOut(makeEntry({ path: "   " }))).toBe(false);
   });
 });
