@@ -2,11 +2,13 @@
 /**
  * Bancada de memória e CPU do Pulse instalado (P2-1, sem telemetria).
  *
- * Amostra a ÁRVORE de processos do app (o executável principal + os
- * descendentes que ele cria, incluindo o WebView2) e resume WorkingSet, memória
- * privada e tempo de CPU acumulado durante N segundos. O WebView2 é dono de
- * boa parte da memória: somar só `pulse-windows` subestima o consumo pela
- * metade ou mais, e é isso que classifica o app como leve/moderado/pesado.
+ * Amostra a FAMÍLIA de processos do app (o executável principal, o
+ * `pulse-assistant-host` e o WebView2 descendente — não os apps que o usuário
+ * abre pelo launcher, que também ficam filhos do processo principal) e resume
+ * WorkingSet, memória privada e tempo de CPU acumulado durante N segundos. O
+ * WebView2 é dono de boa parte da memória: somar só `pulse-windows` subestima
+ * o consumo pela metade ou mais, e é isso que classifica o app como
+ * leve/moderado/pesado. A regra de quais nomes entram em `familyNames`.
  *
  * Uso:
  *   node scripts/mem-baseline.mjs --seconds 30 --label idle
@@ -30,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import {
   BenchError,
   describe,
+  familyNames,
   parseArgs,
   parseRows,
   sampleCount,
@@ -72,11 +75,14 @@ if (!shell) {
 
 // `$name` e os números já passaram por validação (regex do executável e
 // Number), então dá para interpolar sem escapar nada na string do PowerShell.
+const family = familyNames(processName);
+const familyList = family.map((name) => `'${name}'`).join(",");
 const script = `
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $name = '${processName}'
 $exe = $name + '.exe'
+$family = @(${familyList})
 $count = ${samples}
 $interval = ${intervalMs}
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -95,7 +101,10 @@ function Get-AppTree([string]$exeName) {
   while ($queue.Count -gt 0) {
     $current = $queue.Dequeue()
     foreach ($item in $all) {
-      if ([int]$item.ParentProcessId -eq $current -and $seen.Add([int]$item.ProcessId)) {
+      $childName = ([string]$item.Name).ToLowerInvariant()
+      if ([int]$item.ParentProcessId -ne $current) { continue }
+      if (-not $family.Contains($childName)) { continue }
+      if ($seen.Add([int]$item.ProcessId)) {
         $queue.Enqueue([int]$item.ProcessId)
       }
     }
