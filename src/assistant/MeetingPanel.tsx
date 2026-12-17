@@ -466,6 +466,21 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
                       >
                         {copiedName === m.name ? "Copiado" : "Copiar"}
                       </button>
+                      {(() => {
+                        const audio = m.files
+                          .filter(f => f.toLowerCase().endsWith(".wav"))
+                          .sort((a, b) => a.localeCompare(b))[0];
+                        return audio ? (
+                          <button
+                            type="button"
+                            className="dm-btn dm-btn-sm"
+                            title={`Abrir a gravação de áudio (${audio})`}
+                            onClick={() => void assistantApi.meetingOpenFile(m.name, audio)}
+                          >
+                            Áudio
+                          </button>
+                        ) : null;
+                      })()}
                       <button
                         type="button"
                         className="dm-btn dm-btn-sm"

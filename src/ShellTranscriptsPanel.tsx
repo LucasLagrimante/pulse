@@ -1,7 +1,7 @@
 // Popup "Transcrições" da Barra Superior do Shell: últimos ditados e reuniões
 // com cópia em um clique. Os dados vêm dos mesmos comandos do módulo Assistente.
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Copy, ExternalLink, FileText, FolderOpen, Mic, RefreshCw, Users } from "lucide-react";
+import { Check, Copy, ExternalLink, FileText, FolderOpen, Mic, RefreshCw, Users, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { assistantApi, type DictationEntry, type MeetingInfo } from "./assistant/assistantApi";
 import "./ShellTranscriptsPanel.css";
@@ -57,6 +57,15 @@ export function formatDuration(secs: number): string | null {
   if (minutes < 1) return `${Math.round(secs)} s`;
   if (minutes < 60) return `${minutes} min`;
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`;
+}
+
+/** Primeiro arquivo de áudio gravado da reunião (ex.: `eu-001.wav`). */
+export function meetingAudioFile(files: unknown): string | null {
+  if (!Array.isArray(files)) return null;
+  const wavs = files
+    .filter((f): f is string => typeof f === "string" && f.toLowerCase().endsWith(".wav"))
+    .sort((a, b) => a.localeCompare(b));
+  return wavs[0] ?? null;
 }
 
 const errorText = (error: unknown) =>
@@ -131,8 +140,30 @@ export function ShellTranscriptsPanel({ isForeground }: { isForeground: boolean 
   };
 
   const openMeetingFolder = (name: string) => {
+    setMessage(null);
     assistantApi.meetingOpenFolder(name).catch(error => {
       setMessage(typeof error === "string" && error.trim() ? error : "Não foi possível abrir a pasta da reunião.");
+    });
+  };
+
+  const openMeetingAudio = (name: string, file: string) => {
+    setMessage(null);
+    assistantApi.meetingOpenFile(name, file).catch(error => {
+      setMessage(typeof error === "string" && error.trim() ? error : "Não foi possível abrir o áudio da reunião.");
+    });
+  };
+
+  const openDictationFolder = (id?: number) => {
+    setMessage(null);
+    assistantApi.dictationOpenFolder(id).catch(error => {
+      setMessage(typeof error === "string" && error.trim() ? error : "Não foi possível abrir a pasta dos ditados.");
+    });
+  };
+
+  const openDictationAudio = (id: number) => {
+    setMessage(null);
+    assistantApi.dictationOpenAudio(id).catch(error => {
+      setMessage(typeof error === "string" && error.trim() ? error : "Não foi possível abrir o áudio do ditado.");
     });
   };
 
@@ -162,16 +193,27 @@ export function ShellTranscriptsPanel({ isForeground }: { isForeground: boolean 
     <section className="shell-transcripts" aria-label="Transcrições recentes">
       <div className="flyout-section-title">
         <span>DITADOS</span>
-        <button
-          type="button"
-          className="shell-transcripts-icon-btn"
-          title="Atualizar"
-          aria-label="Atualizar transcrições"
-          disabled={loading}
-          onClick={load}
-        >
-          <RefreshCw size={12} aria-hidden="true" className={loading ? "is-spinning" : undefined} />
-        </button>
+        <div className="shell-transcripts-header-actions">
+          <button
+            type="button"
+            className="shell-transcripts-icon-btn"
+            title="Abrir pasta dos ditados"
+            aria-label="Abrir pasta dos ditados"
+            onClick={() => openDictationFolder()}
+          >
+            <FolderOpen size={12} aria-hidden="true" />
+          </button>
+          <button
+            type="button"
+            className="shell-transcripts-icon-btn"
+            title="Atualizar"
+            aria-label="Atualizar transcrições"
+            disabled={loading}
+            onClick={load}
+          >
+            <RefreshCw size={12} aria-hidden="true" className={loading ? "is-spinning" : undefined} />
+          </button>
+        </div>
       </div>
       {data.dictationError ? (
         <p className="shell-transcripts-muted">Histórico de ditado indisponível: {data.dictationError}</p>
@@ -183,7 +225,7 @@ export function ShellTranscriptsPanel({ isForeground }: { isForeground: boolean 
             const key = `d:${entry.id}`;
             const text = dictationText(entry);
             return (
-              <li key={key}>
+              <li key={key} className="shell-transcripts-meeting">
                 <button
                   type="button"
                   className={`shell-transcripts-row${copiedKey === key ? " is-copied" : ""}`}
@@ -199,6 +241,28 @@ export function ShellTranscriptsPanel({ isForeground }: { isForeground: boolean 
                     {copyIcon(key)}
                   </span>
                 </button>
+                {entry.hasAudio && (
+                  <div className="shell-transcripts-meeting-actions">
+                    <button
+                      type="button"
+                      className="shell-transcripts-summary"
+                      title="Abrir a gravação de áudio original deste ditado"
+                      onClick={() => openDictationAudio(entry.id)}
+                    >
+                      <Volume2 size={11} aria-hidden="true" />
+                      Abrir áudio
+                    </button>
+                    <button
+                      type="button"
+                      className="shell-transcripts-summary"
+                      title="Mostrar o arquivo de áudio deste ditado na pasta"
+                      onClick={() => openDictationFolder(entry.id)}
+                    >
+                      <FolderOpen size={11} aria-hidden="true" />
+                      Abrir pasta
+                    </button>
+                  </div>
+                )}
               </li>
             );
           })}
@@ -219,6 +283,7 @@ export function ShellTranscriptsPanel({ isForeground }: { isForeground: boolean 
             const summaryKey = `s:${meeting.name}`;
             const duration = formatDuration(meeting.durationSecs);
             const hasSummary = meeting.state === "summarized";
+            const audioFile = meetingAudioFile(meeting.files);
             return (
               <li key={key} className="shell-transcripts-meeting">
                 <button
@@ -242,6 +307,17 @@ export function ShellTranscriptsPanel({ isForeground }: { isForeground: boolean 
                   </span>
                 </button>
                 <div className="shell-transcripts-meeting-actions">
+                  {audioFile && (
+                    <button
+                      type="button"
+                      className="shell-transcripts-summary"
+                      title={`Abrir a gravação de áudio (${audioFile})`}
+                      onClick={() => openMeetingAudio(meeting.name, audioFile)}
+                    >
+                      <Volume2 size={11} aria-hidden="true" />
+                      Abrir áudio
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="shell-transcripts-summary"

@@ -101,6 +101,8 @@ export type DictationEntry = {
   sttModel?: string | null;
   /** Já lido pelo aprendizado de palavras. */
   vocabReviewed?: boolean;
+  /** `true` quando o arquivo de áudio original existe na pasta de ditados. */
+  hasAudio?: boolean;
 };
 
 export const VOCABULARY_PROGRESS_EVENT = "pulse://vocabulary-progress";
@@ -716,6 +718,8 @@ export const assistantApi = {
   dictationDeleteEntry: (id: number) => invoke<void>("dictation_delete_entry", { id }),
   dictationClearHistory: () => invoke<void>("dictation_clear_history"),
   dictationReprocessEntry: (id: number) => invoke<DictationEntry>("dictation_reprocess_entry", { id }),
+  dictationOpenAudio: (id: number) => invoke<void>("dictation_open_audio", { id }),
+  dictationOpenFolder: (id?: number) => invoke<void>("dictation_open_folder", { id: id ?? null }),
   // Palavras aprendidas do ditado
   vocabularyLearn: () => invoke<LearnReport>("vocabulary_learn"),
   vocabularyStatus: () => invoke<LearnStatus>("vocabulary_status"),

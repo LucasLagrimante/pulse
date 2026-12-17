@@ -69,21 +69,109 @@ fn emit(event: &Event) {
     let _ = out.flush();
 }
 
-/// Grava o áudio do ditado (PCM f32 little-endian, 16 kHz) para o aprendizado
-/// de palavras. Falha aqui não atrapalha o ditado: o Pulse só deixa de ter o
-/// áudio daquela entrada.
-fn save_pcm(path: &Path, samples: &[f32]) {
-    let mut bytes = Vec::with_capacity(samples.len() * 4);
-    for s in samples {
-        bytes.extend_from_slice(&s.to_le_bytes());
-    }
+/// Grava o áudio do ditado em `.wav` (16 kHz mono 16-bit PCM, reproduzível no SO)
+/// ou `.pcm` (f32 little-endian). Falha aqui não atrapalha o ditado.
+fn save_audio(path: &Path, samples: &[f32]) {
+    let is_wav = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("wav"));
+    let bytes = if is_wav {
+        encode_wav_i16(samples, SAMPLE_RATE as u32)
+    } else {
+        let mut raw = Vec::with_capacity(samples.len() * 4);
+        for s in samples {
+            raw.extend_from_slice(&s.to_le_bytes());
+        }
+        raw
+    };
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let tmp = path.with_extension("pcm.tmp");
+    let tmp = path.with_extension(if is_wav { "wav.tmp" } else { "pcm.tmp" });
     if std::fs::write(&tmp, &bytes).is_ok() {
         let _ = std::fs::rename(&tmp, path);
     }
+}
+
+/// Codifica samples f32 [-1.0, 1.0] em WAV mono 16-bit PCM.
+fn encode_wav_i16(samples: &[f32], sample_rate: u32) -> Vec<u8> {
+    let data_bytes = (samples.len() * 2).min(u32::MAX as usize - 44) as u32;
+    let riff_size = data_bytes.saturating_add(36);
+    let byte_rate = sample_rate * 2;
+    let mut out = Vec::with_capacity(44 + data_bytes as usize);
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&riff_size.to_le_bytes());
+    out.extend_from_slice(b"WAVE");
+    out.extend_from_slice(b"fmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&sample_rate.to_le_bytes());
+    out.extend_from_slice(&byte_rate.to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes()); // block_align
+    out.extend_from_slice(&16u16.to_le_bytes()); // bits_per_sample
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&data_bytes.to_le_bytes());
+    for &s in samples.iter().take((data_bytes / 2) as usize) {
+        let i = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+        out.extend_from_slice(&i.to_le_bytes());
+    }
+    out
+}
+
+/// Decodifica WAV (16-bit PCM ou 32-bit float) ou PCM f32 little-endian cru.
+fn decode_audio_bytes(bytes: &[u8]) -> Result<Vec<f32>, &'static str> {
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WAVE" {
+        let mut offset = 12;
+        let mut audio_format: u16 = 1;
+        let mut bits_per_sample: u16 = 16;
+        while offset + 8 <= bytes.len() {
+            let chunk_id = &bytes[offset..offset + 4];
+            let chunk_size = u32::from_le_bytes([
+                bytes[offset + 4],
+                bytes[offset + 5],
+                bytes[offset + 6],
+                bytes[offset + 7],
+            ]) as usize;
+            let data_start = offset + 8;
+            let data_end = data_start.saturating_add(chunk_size).min(bytes.len());
+            if chunk_id == b"fmt " && data_end - data_start >= 16 {
+                audio_format = u16::from_le_bytes([bytes[data_start], bytes[data_start + 1]]);
+                bits_per_sample =
+                    u16::from_le_bytes([bytes[data_start + 14], bytes[data_start + 15]]);
+            } else if chunk_id == b"data" {
+                let payload = &bytes[data_start..data_end];
+                return match (audio_format, bits_per_sample) {
+                    (1, 16) => Ok(payload
+                        .as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|&c| i16::from_le_bytes(c) as f32 / i16::MAX as f32)
+                        .collect()),
+                    (3, 32) => Ok(payload
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .map(|&c| f32::from_le_bytes(c))
+                        .collect()),
+                    _ => Err("Formato WAV não suportado."),
+                };
+            }
+            // Chunks WAV têm alinhamento par (padding de 1 byte quando ímpar).
+            offset = data_end + (chunk_size & 1);
+        }
+        return Err("Arquivo WAV sem dados de áudio.");
+    }
+    if bytes.len() < 4 || bytes.len() % 4 != 0 {
+        return Err("Arquivo PCM inválido.");
+    }
+    Ok(bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| f32::from_le_bytes(c))
+        .collect())
 }
 
 fn emit_error(stage: &str, message: impl Into<String>, id: Option<u64>) {
@@ -1131,7 +1219,7 @@ impl Engine {
                     let audio_ms = (seg.len() as u64 * 1000) / SAMPLE_RATE as u64;
                     if let Some(path) = self.save_audio.take() {
                         if seg.len() >= SAMPLE_RATE as usize / 6 {
-                            save_pcm(Path::new(&path), &seg);
+                            save_audio(Path::new(&path), &seg);
                         }
                     }
                     if seg.len() >= SAMPLE_RATE as usize / 6 {
@@ -1170,14 +1258,17 @@ impl Engine {
                         return true;
                     }
                 };
-                if bytes.len() < 4 || bytes.len() % 4 != 0 {
-                    emit_error("transcribe", "Arquivo PCM inválido.", Some(id));
-                    return true;
-                }
-                let mut samples: Vec<f32> = bytes
-                    .chunks_exact(4)
-                    .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-                    .collect();
+                let mut samples = match decode_audio_bytes(&bytes) {
+                    Ok(s) if !s.is_empty() => s,
+                    Ok(_) => {
+                        emit_error("transcribe", "Arquivo de áudio vazio.", Some(id));
+                        return true;
+                    }
+                    Err(msg) => {
+                        emit_error("transcribe", msg, Some(id));
+                        return true;
+                    }
+                };
                 if sample_rate > 0 && sample_rate as i32 != SAMPLE_RATE {
                     if let Some(resampler) =
                         sherpa_onnx::LinearResampler::create(sample_rate as i32, SAMPLE_RATE)

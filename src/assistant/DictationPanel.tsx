@@ -410,15 +410,24 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
       <section className="dm-card" aria-label="Histórico de ditados">
         <div className="dm-row-between">
           <h4>Histórico ({history.length})</h4>
-          {history.length > 0 && (
+          <div className="dm-actions">
             <button
               type="button"
               className="dm-btn dm-btn-sm"
-              onClick={() => void assistantApi.dictationClearHistory().then(loadHistory)}
+              onClick={() => void assistantApi.dictationOpenFolder()}
             >
-              Limpar histórico
+              Abrir pasta
             </button>
-          )}
+            {history.length > 0 && (
+              <button
+                type="button"
+                className="dm-btn dm-btn-sm"
+                onClick={() => void assistantApi.dictationClearHistory().then(loadHistory)}
+              >
+                Limpar histórico
+              </button>
+            )}
+          </div>
         </div>
 
         {history.length === 0 ? (
@@ -444,6 +453,26 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
                     >
                       {copiedId === item.id ? "Copiado" : "Copiar"}
                     </button>
+                    {item.hasAudio && (
+                      <>
+                        <button
+                          type="button"
+                          className="dm-btn dm-btn-sm"
+                          title="Abrir a gravação de áudio original"
+                          onClick={() => void assistantApi.dictationOpenAudio(item.id)}
+                        >
+                          Abrir áudio
+                        </button>
+                        <button
+                          type="button"
+                          className="dm-btn dm-btn-sm"
+                          title="Mostrar o arquivo de áudio deste ditado na pasta"
+                          onClick={() => void assistantApi.dictationOpenFolder(item.id)}
+                        >
+                          Abrir pasta
+                        </button>
+                      </>
+                    )}
                     {status.keyConfigured && (
                       <button
                         type="button"
