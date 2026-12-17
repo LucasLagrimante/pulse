@@ -98,7 +98,7 @@ pub fn load_high_res_icon(
         }
 
         // 2. Executável Win32 / Electron (inclui fallback para versões atualizadas tipo Discord\app-1.0.xxxx)
-        let resolved_exe = resolve_existing_exe_path(src);
+        let resolved_exe = super::dock_window::resolve_existing_exe_path(src);
         let exe_to_use = resolved_exe.as_deref().unwrap_or(src);
         let is_windows_app = exe_to_use.to_ascii_lowercase().contains("\\windowsapps\\");
         if !is_windows_app
@@ -128,7 +128,7 @@ pub fn load_high_res_icon(
     }
 
     if let Some(src) = source {
-        let resolved_exe = resolve_existing_exe_path(src);
+        let resolved_exe = super::dock_window::resolve_existing_exe_path(src);
         let exe_to_use = resolved_exe.as_deref().unwrap_or(src);
         if let Some((icon, owned)) = extract_shgetfileinfo_hicon(exe_to_use) {
             let guard = owned.then_some(OwnedIcon(icon));
@@ -141,37 +141,6 @@ pub fn load_high_res_icon(
     }
 
     None
-}
-
-/// Se um `.exe` dentro de uma pasta versionada (`...\Discord\app-1.0.9268\Discord.exe`)
-/// deixou de existir após auto-update, procura a pasta `app-*` mais recente com o mesmo binário.
-fn resolve_existing_exe_path(src: &str) -> Option<String> {
-    let path = Path::new(src);
-    if path.is_file() {
-        return None;
-    }
-    let file_name = path.file_name()?;
-    let parent = path.parent()?;
-    let parent_name = parent.file_name()?.to_str()?;
-    if !parent_name.to_ascii_lowercase().starts_with("app-") {
-        return None;
-    }
-    let grand_parent = parent.parent()?;
-    let entries = std::fs::read_dir(grand_parent).ok()?;
-    let mut candidates: Vec<std::path::PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            p.is_dir()
-                && p.file_name()
-                    .and_then(|n| n.to_str())
-                    .is_some_and(|n| n.to_ascii_lowercase().starts_with("app-"))
-        })
-        .map(|p| p.join(file_name))
-        .filter(|p| p.is_file())
-        .collect();
-    candidates.sort();
-    candidates.pop().map(|p| p.to_string_lossy().into_owned())
 }
 
 fn extract_exe_icon_shdef(path: &str, size: u32) -> Option<IconImage> {

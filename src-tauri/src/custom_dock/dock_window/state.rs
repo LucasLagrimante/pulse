@@ -399,8 +399,7 @@ impl DockState {
         // Caminho fixado que ficou numa pasta de versão antiga (Electron
         // `app-<versão>`, pacote MSIX): migra uma vez para o caminho vivo, senão
         // abrir/desafixar continuariam apontando para uma pasta que não existe.
-        let stale: Vec<(String, String)> = self
-            .items
+        let stale: Vec<(String, String)> = items
             .iter()
             .filter(|it| it.pinned && !it.is_pulse_files && !it.split)
             .filter_map(|it| {
