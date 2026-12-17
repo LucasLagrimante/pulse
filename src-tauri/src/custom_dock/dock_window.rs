@@ -1664,23 +1664,23 @@ mod tests {
     fn generic_runtime_exe_prefers_window_title_over_interpreter_name() {
         assert!(is_generic_runtime_exe(r"C:\Proj\.venv\Scripts\pythonw.exe"));
         assert!(is_generic_runtime_exe(r"C:\Python314\python3.14.exe"));
-        assert!(is_generic_runtime_exe(r"C:\Program Files\Java\bin\javaw.exe"));
+        assert!(is_generic_runtime_exe(
+            r"C:\Program Files\Java\bin\javaw.exe"
+        ));
         assert!(is_generic_runtime_exe(r"C:\app\electron.exe"));
-        assert!(!is_generic_runtime_exe(r"C:\Program Files\JetBrains\pycharm64.exe"));
+        assert!(!is_generic_runtime_exe(
+            r"C:\Program Files\JetBrains\pycharm64.exe"
+        ));
         assert!(!is_generic_runtime_exe(r"C:\Apps\Discord.exe"));
 
         assert_eq!(
-            display_name_from_source_with_title(
-                r"C:\Proj\.venv\Scripts\pythonw.exe",
-                "FramePilot"
-            ),
+            display_name_from_source_with_title(r"C:\Proj\.venv\Scripts\pythonw.exe", "FramePilot"),
             "FramePilot"
         );
         // Sem título de janela, mantém o fallback do executável.
-        assert!(!display_name_from_source_with_title(
-            r"C:\Proj\.venv\Scripts\pythonw.exe",
-            ""
-        )
-        .is_empty());
+        assert!(
+            !display_name_from_source_with_title(r"C:\Proj\.venv\Scripts\pythonw.exe", "")
+                .is_empty()
+        );
     }
 }
