@@ -1,19 +1,22 @@
 # Memória e CPU do app instalado (P2-1)
 
 Baseline de consumo do Pulse com o app instalado: repouso e cada módulo aberto.
-O alvo é a **árvore** de processos do app — `pulse-windows` e todos os
-descendentes que ele cria (o WebView2 é dono de boa parte da memória). Medir só
-o executável principal subestima o consumo em ~4x neste app.
+O alvo é a **família** de processos do app — `pulse-windows`, seus ajudantes
+(`pulse-assistant-host`) e o WebView2 descendente (dono de boa parte da
+memória). Medir só o executável principal subestima o consumo em ~4x neste app;
+medir todo descendente, por outro lado, inclui os aplicativos que o usuário abre
+pelo launcher (ver 2026-12-17).
 
 ## Método
 
-`scripts/mem-baseline.mjs` amostra a árvore a cada 3,5 s e resume a janela. A
-árvore é montada pelo parent chain (`Get-CimInstance Win32_Process` →
+`scripts/mem-baseline.mjs` amostra a família a cada 3,5 s e resume a janela. A
+família é montada pelo parent chain (`Get-CimInstance Win32_Process` →
 `ParentProcessId`), a partir dos processos cujo nome é o executável: raízes +
-BFS dos descendentes, a mesma ideia do `trim_working_set_tree` do backend. Só
-lê contadores do sistema (`Get-Process`): não abre janela, não altera
-configuração e não conversa com o app. Roda no Windows e no WSL (usa o
-`powershell.exe` de `/mnt/c`).
+BFS dos descendentes que são da família (`familyNames`: executável,
+`pulse-assistant-host.exe`, `msedgewebview2.exe`), a mesma ideia do
+`trim_working_set_tree` do backend. Só lê contadores do sistema (`Get-Process`):
+não abre janela, não altera configuração e não conversa com o app. Roda no
+Windows e no WSL (usa o `powershell.exe` de `/mnt/c`).
 
 ```bash
 node scripts/mem-baseline.mjs --seconds 30 --label idle
@@ -116,6 +119,57 @@ Leitura:
 - O resumo agrega a árvore e esconde quem pesa; para atribuir, repita o snapshot
   por PID (`Get-Process -Id`) e tire o delta de `TotalProcessorTime` — mesma
   janela de 30 s, mesmo intervalo mínimo de 3,5 s.
+
+### Amostra 2026-12-17 (v1.12.4, host de voz carregado) — a árvore crua media o usuário
+
+A primeira tentativa com a mesma bancada devolveu **68 processos, 8.231 MB
+privados e 3,55% de CPU** (85% de um núcleo). Não era o Pulse: o app é pai dos
+aplicativos que o usuário abre pelo launcher/dock, e a subárvore deles entrou na
+soma — 18 processos de VS Code (2.627 MB privados), 4 do Hermes (629 MB), mais
+`wsl`/`pwsh`/`python`. `pulse-windows` (4 processos) somava 156 MB privados e
+724 MB eram do WebView2.
+
+A sondagem por PID mostrou parentesco real (não reciclagem de PID): `Code.exe`
+tem `ParentProcessId` do `pulse-windows` principal e `CreationDate` 8 min depois
+do arranque do app. Ou seja, "toda a árvore" transformava "quais apps o usuário
+abriu hoje" em baseline de memória.
+
+**Correção:** a caminhada (BFS do parent chain) só desce por processos da
+família — executável, `pulse-assistant-host.exe` e `msedgewebview2.exe`
+(`familyNames` em `scripts/lib/mem-baseline-summary.mjs`, com teste que recusa
+`code.exe`/`hermes.exe`/`pwsh`). Nó fora da família não é enfileirado, então a
+subárvore dele nunca é visitada.
+
+Amostra corrigida (15 processos: 4 raiz + 11 descendentes, 29,9 s):
+
+| métrica | valor |
+| --- | --- |
+| WorkingSet (soma) | 511,6 MB (508,0–518,0) |
+| memória privada (soma) | 4.827,1 MB (4.822,9–4.835,6) |
+| CPU | 1,70% de 24 núcleos · 40,8% de um núcleo |
+
+| processo | pid | privada | WorkingSet | CPU na janela |
+| --- | --- | --- | --- | --- |
+| `pulse-assistant-host` | 24972 | 3.944,1 MB | 35,8 MB | 0,00 s |
+| `msedgewebview2` (renderer) | 9052 | 255,4 MB | 35,5 MB | 2,61 s |
+| `msedgewebview2` (renderer) | 19556 | 185,1 MB | 107,2 MB | 3,42 s |
+| `pulse-windows` (principal) | 26084 | 149,3 MB | 117,9 MB | 8,36 s |
+| demais 11 (WebView2 browser/GPU + 3 filhos) | — | 293 MB | 214 MB | 0,05 s |
+
+Leitura:
+
+- **WorkingSet estável entre versões.** 496,5 MB (v1.11.6) → 511,6 MB (v1.12.4)
+  com o mesmo conjunto de processos (host de voz carregado), variação de 3%.
+- **A privada subiu 1,29 GB pelo host de voz**, não pelo backend: 3.944 MB do
+  `pulse-assistant-host` (2.828 MB na amostra anterior — modelo diferente
+  carregado) contra 156 MB do executável principal e 724 MB do WebView2.
+- **A CPU veio do processo principal, não dos renderers** (8,36 s de 14,44 s),
+  ao contrário de 2026-12-12 (0,23 s do principal, renderers dominando). A
+  coleta foi com o app **em uso** durante a janela; não vale como repouso puro,
+  só como estado real — o `note` da linha registra isso.
+- **Comparar exige o mesmo conjunto de processos**: a família agora é fixa
+  (executável + host + WebView2), então o que muda entre amostras é o estado do
+  app, não os aplicativos abertos pelo usuário.
 
 ## Por módulo
 
