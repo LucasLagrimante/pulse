@@ -824,17 +824,10 @@ pub fn save_pins_to(file: &Path, pins: &[PinnedFolder]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn toggle_pin_in(file: &Path, raw_path: &str) -> Result<Vec<PinnedFolder>, String> {
+fn build_pinned_folder(raw_path: &str) -> Result<PinnedFolder, String> {
     let clean = normalize_input_path(raw_path);
     if clean.is_empty() {
         return Err("O caminho da pasta não pode ficar vazio.".to_string());
-    }
-
-    let mut pins = load_pins_from(file);
-    if let Some(pos) = pins.iter().position(|p| same_path(&p.path, &clean)) {
-        pins.remove(pos);
-        save_pins_to(file, &pins)?;
-        return Ok(pins);
     }
 
     if crate::explorer_network::is_network_uri(raw_path) {
@@ -847,13 +840,11 @@ pub fn toggle_pin_in(file: &Path, raw_path: &str) -> Result<Vec<PinnedFolder>, S
             .or(uri.share.clone())
             .or(uri.host.clone())
             .unwrap_or_else(|| crate::explorer_network::NETWORK_ROOT_LABEL.to_string());
-        pins.push(PinnedFolder {
+        return Ok(PinnedFolder {
             name,
             path: raw_path.trim().to_string(),
             pinned_at_unix_ms: now_unix_ms(),
         });
-        save_pins_to(file, &pins)?;
-        return Ok(pins);
     }
 
     let target = Path::new(&clean);
@@ -868,11 +859,79 @@ pub fn toggle_pin_in(file: &Path, raw_path: &str) -> Result<Vec<PinnedFolder>, S
         .map(|n| crate::explorer_network::friendly_share_name(&n).unwrap_or(n))
         .unwrap_or_else(|| clean.clone());
 
-    pins.push(PinnedFolder {
+    Ok(PinnedFolder {
         name,
         path: clean,
         pinned_at_unix_ms: now_unix_ms(),
-    });
+    })
+}
+
+pub fn toggle_pin_in(file: &Path, raw_path: &str) -> Result<Vec<PinnedFolder>, String> {
+    let clean = normalize_input_path(raw_path);
+    if clean.is_empty() {
+        return Err("O caminho da pasta não pode ficar vazio.".to_string());
+    }
+
+    let mut pins = load_pins_from(file);
+    if let Some(pos) = pins.iter().position(|p| same_path(&p.path, &clean)) {
+        pins.remove(pos);
+        save_pins_to(file, &pins)?;
+        return Ok(pins);
+    }
+
+    pins.push(build_pinned_folder(raw_path)?);
+    save_pins_to(file, &pins)?;
+    Ok(pins)
+}
+
+/// Reordena os favoritos fixados conforme a lista de caminhos recebida.
+/// Caminhos desconhecidos ou duplicados são ignorados; pins existentes omitidos
+/// por concorrência são preservados ao final.
+pub fn reorder_pins_in(file: &Path, ordered_paths: &[String]) -> Result<Vec<PinnedFolder>, String> {
+    let mut existing = load_pins_from(file);
+    if existing.len() <= 1 {
+        return Ok(existing);
+    }
+
+    let mut reordered = Vec::with_capacity(existing.len());
+    for raw in ordered_paths {
+        let clean = normalize_input_path(raw);
+        if clean.is_empty() {
+            continue;
+        }
+        if let Some(pos) = existing.iter().position(|p| same_path(&p.path, &clean)) {
+            reordered.push(existing.remove(pos));
+        }
+    }
+    reordered.append(&mut existing);
+    save_pins_to(file, &reordered)?;
+    Ok(reordered)
+}
+
+/// Fixa uma pasta em uma posição específica (ou move o favorito existente para
+/// essa posição).
+pub fn pin_at_in(
+    file: &Path,
+    raw_path: &str,
+    index: Option<usize>,
+) -> Result<Vec<PinnedFolder>, String> {
+    let clean = normalize_input_path(raw_path);
+    if clean.is_empty() {
+        return Err("O caminho da pasta não pode ficar vazio.".to_string());
+    }
+
+    let mut pins = load_pins_from(file);
+    let item = if let Some(pos) = pins.iter().position(|p| same_path(&p.path, &clean)) {
+        pins.remove(pos)
+    } else {
+        build_pinned_folder(raw_path)?
+    };
+
+    let target_idx = match index {
+        Some(idx) => idx.min(pins.len()),
+        None => pins.len(),
+    };
+    pins.insert(target_idx, item);
     save_pins_to(file, &pins)?;
     Ok(pins)
 }
@@ -2162,6 +2221,43 @@ pub async fn explorer_toggle_pin(path: String) -> Result<Vec<PinnedFolder>, Stri
     result
 }
 
+#[tauri::command]
+pub async fn explorer_reorder_pins(paths: Vec<String>) -> Result<Vec<PinnedFolder>, String> {
+    let started = Instant::now();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || reorder_pins_in(&pins_file_path(), &paths))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|inner| inner);
+    crate::debug::record_result(
+        "file_explorer_reorder_pins",
+        started.elapsed().as_millis(),
+        &result,
+        "Falha ao reordenar pastas fixadas",
+    );
+    result
+}
+
+#[tauri::command]
+pub async fn explorer_pin_at(
+    path: String,
+    index: Option<usize>,
+) -> Result<Vec<PinnedFolder>, String> {
+    let started = Instant::now();
+    let result =
+        tauri::async_runtime::spawn_blocking(move || pin_at_in(&pins_file_path(), &path, index))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|inner| inner);
+    crate::debug::record_result(
+        "file_explorer_pin_at",
+        started.elapsed().as_millis(),
+        &result,
+        "Falha ao fixar pasta na posição escolhida",
+    );
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2390,6 +2486,46 @@ mod tests {
         assert_eq!(pinned[0].name, "Documentos");
         let unpinned = toggle_pin_in(&pins_file, &created.path).unwrap();
         assert!(unpinned.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn reorder_and_pin_at_preserve_order_and_existing_entries() {
+        let root = temp_workspace("pins_order");
+        let dir_a = create_folder_sync(&root.to_string_lossy(), "Alpha").unwrap();
+        let dir_b = create_folder_sync(&root.to_string_lossy(), "Beta").unwrap();
+        let dir_c = create_folder_sync(&root.to_string_lossy(), "Gamma").unwrap();
+        let pins_file = root.join("pins.json");
+
+        toggle_pin_in(&pins_file, &dir_a.path).unwrap();
+        toggle_pin_in(&pins_file, &dir_b.path).unwrap();
+        toggle_pin_in(&pins_file, &dir_c.path).unwrap();
+
+        // Reordena C, A, B e ignora caminhos desconhecidos/duplicados
+        let reordered = reorder_pins_in(
+            &pins_file,
+            &[
+                dir_c.path.clone(),
+                "/nao/existe".to_string(),
+                dir_a.path.clone(),
+                dir_c.path.clone(),
+            ],
+        )
+        .unwrap();
+        let names: Vec<&str> = reordered.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["Gamma", "Alpha", "Beta"]);
+
+        // Move Beta para o topo via pin_at
+        let moved = pin_at_in(&pins_file, &dir_b.path, Some(0)).unwrap();
+        let names: Vec<&str> = moved.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["Beta", "Gamma", "Alpha"]);
+
+        // Fixa nova pasta no índice 1
+        let dir_d = create_folder_sync(&root.to_string_lossy(), "Delta").unwrap();
+        let inserted = pin_at_in(&pins_file, &dir_d.path, Some(1)).unwrap();
+        let names: Vec<&str> = inserted.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names, vec!["Beta", "Delta", "Gamma", "Alpha"]);
 
         let _ = fs::remove_dir_all(&root);
     }

@@ -64,5 +64,65 @@ export function useExplorerActions({ navigateTo, onBanner, onPinsUpdated }: Opti
     }
   };
 
-  return { handleOpenEntry, handleOpenInTerminal, handleCopyPath, handleTogglePin };
+  const handleReorderPins = useCallback(
+    async (orderedPins: PinnedFolder[], previousPins: PinnedFolder[]) => {
+      // Atualização otimista para resposta instantânea ao soltar o item.
+      onPinsUpdated(prev => (prev ? { ...prev, pins: orderedPins } : prev));
+      try {
+        const persisted = await invoke<PinnedFolder[]>("explorer_reorder_pins", {
+          paths: orderedPins.map(p => p.path),
+        });
+        onPinsUpdated(prev => (prev ? { ...prev, pins: persisted } : prev));
+      } catch (err) {
+        onPinsUpdated(prev => (prev ? { ...prev, pins: previousPins } : prev));
+        onBanner({
+          tone: "error",
+          text: formatErrorMessage(err, "Não foi possível reordenar os favoritos."),
+        });
+      }
+    },
+    [onBanner, onPinsUpdated],
+  );
+
+  const handlePinAt = useCallback(
+    async (path: string, index?: number) => {
+      try {
+        const updatedPins = await invoke<PinnedFolder[]>("explorer_pin_at", {
+          path,
+          index: index ?? null,
+        });
+        onPinsUpdated(prev => (prev ? { ...prev, pins: updatedPins } : prev));
+      } catch (err) {
+        onBanner({
+          tone: "error",
+          text: formatErrorMessage(err, "Não foi possível fixar a pasta nesta posição."),
+        });
+      }
+    },
+    [onBanner, onPinsUpdated],
+  );
+
+  const handleStartDrag = useCallback(
+    async (entry: ExplorerEntry) => {
+      try {
+        await invoke("explorer_start_drag", { paths: [entry.path] });
+      } catch (err) {
+        onBanner({
+          tone: "error",
+          text: formatErrorMessage(err, `Não foi possível arrastar '${entry.name}'.`),
+        });
+      }
+    },
+    [onBanner],
+  );
+
+  return {
+    handleOpenEntry,
+    handleOpenInTerminal,
+    handleCopyPath,
+    handleTogglePin,
+    handleReorderPins,
+    handlePinAt,
+    handleStartDrag,
+  };
 }
