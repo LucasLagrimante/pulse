@@ -347,6 +347,8 @@ pub fn run() {
             assistant::dictation_delete_entry,
             assistant::dictation_clear_history,
             assistant::dictation_reprocess_entry,
+            assistant::dictation_open_audio,
+            assistant::dictation_open_folder,
             assistant::vocabulary_learn,
             assistant::vocabulary_status,
             assistant::vocabulary_cancel,

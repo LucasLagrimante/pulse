@@ -16,6 +16,12 @@
   justify-content: space-between;
 }
 
+.shell-transcripts-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .shell-transcripts-section {
   margin-top: 6px;
 }
