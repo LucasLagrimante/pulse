@@ -1151,9 +1151,37 @@ fn display_name_from_source(source: &str) -> String {
     crate::process_identity::choose_display_name(stem, official.as_deref(), friendly)
 }
 
-/// Usa o título da janela quando o executável não fornece um nome oficial
-/// (jogos com anti-cheat costumam ter só o nome técnico no recurso de versão).
+/// Identifica executáveis de runtime/interpretador genérico (Python, Java, Electron, Node...)
+/// cuja identidade visual e nome pertencem à janela do aplicativo hospedado, não ao binário host.
+pub(super) fn is_generic_runtime_exe(source: &str) -> bool {
+    let Some(stem) = Path::new(source).file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let lower = stem.to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "python"
+            | "pythonw"
+            | "py"
+            | "pyw"
+            | "java"
+            | "javaw"
+            | "electron"
+            | "node"
+            | "deno"
+            | "bun"
+    ) || lower.strip_prefix("python").is_some_and(|rest| {
+        let rest = rest.strip_suffix('w').unwrap_or(rest);
+        !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit() || c == '.')
+    })
+}
+
+/// Usa o título da janela quando o executável é um runtime genérico ou não fornece
+/// um nome oficial (jogos com anti-cheat costumam ter só o nome técnico no PE).
 fn display_name_from_source_with_title(source: &str, window_title: &str) -> String {
+    if is_generic_runtime_exe(source) && !window_title.is_empty() {
+        return window_title.chars().take(28).collect();
+    }
     let resolved = display_name_from_source(source);
     let stem = Path::new(source)
         .file_stem()
@@ -1630,5 +1658,29 @@ mod tests {
             Some(v_new.join("Discord.exe").display().to_string())
         );
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn generic_runtime_exe_prefers_window_title_over_interpreter_name() {
+        assert!(is_generic_runtime_exe(r"C:\Proj\.venv\Scripts\pythonw.exe"));
+        assert!(is_generic_runtime_exe(r"C:\Python314\python3.14.exe"));
+        assert!(is_generic_runtime_exe(r"C:\Program Files\Java\bin\javaw.exe"));
+        assert!(is_generic_runtime_exe(r"C:\app\electron.exe"));
+        assert!(!is_generic_runtime_exe(r"C:\Program Files\JetBrains\pycharm64.exe"));
+        assert!(!is_generic_runtime_exe(r"C:\Apps\Discord.exe"));
+
+        assert_eq!(
+            display_name_from_source_with_title(
+                r"C:\Proj\.venv\Scripts\pythonw.exe",
+                "FramePilot"
+            ),
+            "FramePilot"
+        );
+        // Sem título de janela, mantém o fallback do executável.
+        assert!(!display_name_from_source_with_title(
+            r"C:\Proj\.venv\Scripts\pythonw.exe",
+            ""
+        )
+        .is_empty());
     }
 }
