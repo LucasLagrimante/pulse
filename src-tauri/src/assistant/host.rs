@@ -306,13 +306,17 @@ pub fn embed(texts: Vec<String>) -> Result<Vec<Vec<f32>>, String> {
     }
 }
 
-/// Transcreve um arquivo PCM `f32` (16 kHz) já gravado, com o modelo da pasta
-/// `asr_dir` carregado à parte (`None` = modelo configurado). Bloqueante, até
-/// 180 s: a primeira chamada pode carregar o modelo de referência.
+/// Transcreve um arquivo WAV/PCM já gravado, com o modelo da pasta
+/// `asr_dir` carregado à parte (`None` = modelo configurado). Bloqueante; o
+/// prazo escala com o tamanho do áudio (mínimo 180 s, teto 1800 s).
 pub fn transcribe_pcm_file(
     path: &std::path::Path,
     asr_dir: Option<String>,
 ) -> Result<String, String> {
+    let est_audio_secs = std::fs::metadata(path)
+        .map(|m| m.len() / 32_000)
+        .unwrap_or(0);
+    let timeout = Duration::from_secs(180u64.saturating_add(est_audio_secs).min(1800));
     let id = next_id();
     let (tx, rx) = mpsc::channel();
     pending_transcriptions()
@@ -328,7 +332,7 @@ pub fn transcribe_pcm_file(
         let _ = pending_transcriptions().lock().map(|mut p| p.remove(&id));
         return Err(e);
     }
-    match rx.recv_timeout(Duration::from_secs(180)) {
+    match rx.recv_timeout(timeout) {
         Ok(r) => r.map(|(text, _)| text),
         Err(_) => {
             let _ = pending_transcriptions().lock().map(|mut p| p.remove(&id));
