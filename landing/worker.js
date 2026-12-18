@@ -130,7 +130,7 @@ async function route(request, env) {
 
     // Negociação de conteúdo: cliente que aceita Markdown recebe o index.md na raiz.
     if (url.pathname === "/" && MARKDOWN_ACCEPT.test(accept)) {
-      const markdownResponse = await env.ASSETS.fetch(new Request(`${SITE}/index.md`, request));
+      const markdownResponse = await env.ASSETS.fetch(new Request(`${SITE}/index.md`, { method: "GET", headers: request.headers }));
       if (markdownResponse.ok) {
         const headers = new Headers(markdownResponse.headers);
         Object.entries(markdownHeaders()).forEach(([key, value]) => headers.set(key, value));
