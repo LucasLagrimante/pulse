@@ -2,6 +2,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  getFolderSort,
+  loadFolderSortCache,
+  saveFolderSortCache,
+  setFolderSort,
+  type FolderSortCache,
+} from "./folderSortCache";
+import {
   folderTitleFromPath,
   formatErrorMessage,
   matchesSearchQuery,
@@ -89,8 +96,9 @@ export function useExplorerTabs({
   const [activeTabId, setActiveTabId] = useState<string>("tab-1");
   const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [showHidden, setShowHidden] = useState(false);
-  const [sortCol, setSortCol] = useState<SortColumn>("name");
-  const [sortDir, setSortDir] = useState<SortDirection>("asc");
+  const [folderSortCache, setFolderSortCache] = useState<FolderSortCache>(() =>
+    loadFolderSortCache(),
+  );
   const [filterQuery, setFilterQuery] = useState("");
   const [searchScope, setSearchScope] = useState<SearchScope>("deep");
   const searchSeqRef = useRef(0);
@@ -98,6 +106,11 @@ export function useExplorerTabs({
   const activeTab = useMemo(
     () => tabs.find(t => t.id === activeTabId) ?? tabs[0],
     [tabs, activeTabId],
+  );
+
+  const { col: sortCol, dir: sortDir } = useMemo(
+    () => getFolderSort(folderSortCache, activeTab.currentPath),
+    [folderSortCache, activeTab.currentPath],
   );
 
   const updateTab = useCallback((tabId: string, updater: (prev: ExplorerTab) => ExplorerTab) => {
@@ -193,7 +206,7 @@ export function useExplorerTabs({
     [activeTab.id, loadDirectoryIntoTab, onResetTransient],
   );
 
-  const handleBack = () => {
+  const handleBack = useCallback(() => {
     if (activeTab.historyIndex <= 0) return;
     const nextIndex = activeTab.historyIndex - 1;
     const target = activeTab.history[nextIndex];
@@ -201,9 +214,16 @@ export function useExplorerTabs({
     setFilterQuery("");
     onResetTransient();
     void loadDirectoryIntoTab(activeTab.id, target, { pushHistory: false, selectPath: null });
-  };
+  }, [
+    activeTab.history,
+    activeTab.historyIndex,
+    activeTab.id,
+    loadDirectoryIntoTab,
+    onResetTransient,
+    updateTab,
+  ]);
 
-  const handleForward = () => {
+  const handleForward = useCallback(() => {
     if (activeTab.historyIndex >= activeTab.history.length - 1) return;
     const nextIndex = activeTab.historyIndex + 1;
     const target = activeTab.history[nextIndex];
@@ -211,7 +231,14 @@ export function useExplorerTabs({
     setFilterQuery("");
     onResetTransient();
     void loadDirectoryIntoTab(activeTab.id, target, { pushHistory: false, selectPath: null });
-  };
+  }, [
+    activeTab.history,
+    activeTab.historyIndex,
+    activeTab.id,
+    loadDirectoryIntoTab,
+    onResetTransient,
+    updateTab,
+  ]);
 
   const handleUp = () => {
     const parent = activeTab.listing?.parentPath;
@@ -355,12 +382,20 @@ export function useExplorerTabs({
   };
 
   const handleSortClick = (column: SortColumn) => {
-    if (sortCol === column) {
-      setSortDir(prev => (prev === "asc" ? "desc" : "asc"));
-    } else {
-      setSortCol(column);
-      setSortDir(column === "modified" || column === "size" ? "desc" : "asc");
-    }
+    const nextDir: SortDirection =
+      sortCol === column
+        ? sortDir === "asc"
+          ? "desc"
+          : "asc"
+        : column === "modified" || column === "size"
+          ? "desc"
+          : "asc";
+    const targetPath = activeTab.currentPath;
+    setFolderSortCache(prev => {
+      const next = setFolderSort(prev, targetPath, { col: column, dir: nextDir });
+      saveFolderSortCache(next);
+      return next;
+    });
   };
 
   // Resultados recursivos (ou a pasta atual) refinados na hora pelo texto digitado:
