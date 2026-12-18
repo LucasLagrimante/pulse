@@ -7,7 +7,7 @@ import {
   dockReserveHeight,
   dockWindowHeight,
   fallbackTile,
-  dockPillHeight,
+  dockPillWidth,
   magnifiedSizes,
   magnifyScale,
   missingIconIds,
@@ -222,27 +222,30 @@ describe("settleLaunchBounces", () => {
   });
 });
 
-describe("dockPillHeight", () => {
-  it("acompanha o maior ícone ampliado e nunca fica abaixo do base", () => {
+describe("dockPillWidth", () => {
+  it("sem ponteiro, é a mesma largura de repouso de computeDockLayout", () => {
+    const slots = buildDockSlots([item("a"), item("b")], ["clock", "trash"]);
+    const rest = magnifiedSizes(slots, 48, null, true);
+    expect(dockPillWidth(slots, rest, 48)).toBe(computeDockLayout(slots, 48, true).pillWidth);
+  });
+
+  it("cresce para os lados só pelo que os ícones ampliaram", () => {
     const slots: DockSlot[] = [
       { kind: "files" },
       { kind: "item", index: 0 },
       { kind: "item", index: 1 },
     ];
-    expect(dockPillHeight(slots, [48, 48, 48], 48)).toBe(64);
-    expect(dockPillHeight(slots, [48, 77, 52], 48)).toBe(93);
-    expect(dockPillHeight([], [], 48)).toBe(64);
+    const rest = dockPillWidth(slots, [48, 48, 48], 48);
+    expect(dockPillWidth(slots, [48, 77, 52], 48)).toBe(rest + 29 + 4);
+    expect(dockPillWidth([], [], 48)).toBe(20);
   });
 
-  it("ignora a largura de widgets e separadores, que nunca ampliam", () => {
-    const soWidgets = buildDockSlots([], ["clock", "trash"]);
-    expect(dockPillHeight(soWidgets, magnifiedSizes(soWidgets, 48, null, true), 48)).toBe(64);
-
-    const comIcone = buildDockSlots([item("clock")], ["clock"]);
-    const semHover = magnifiedSizes(comIcone, 48, null, true);
-    expect(dockPillHeight(comIcone, semHover, 48)).toBe(64);
-
-    const noIcone = magnifiedSizes(comIcone, 48, slotCenters(comIcone, 48)[2], true);
-    expect(dockPillHeight(comIcone, noIcone, 48)).toBe(93);
+  it("cabe na folga lateral da janela no zoom máximo", () => {
+    const slots = buildDockSlots([item("a"), item("b"), item("c"), item("d"), item("e")], ["clock"]);
+    const layout = computeDockLayout(slots, 48, true);
+    const centers = slotCenters(slots, 48);
+    centers.forEach(center => {
+      expect(dockPillWidth(slots, magnifiedSizes(slots, 48, center, true), 48)).toBeLessThanOrEqual(layout.width);
+    });
   });
 });
