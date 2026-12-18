@@ -88,6 +88,12 @@ function normalizeComparePath(raw: string): { key: string; caseInsensitive: bool
   return { key: clean, caseInsensitive: false };
 }
 
+/** Chave normalizada para indexar preferências por pasta (Windows sem caixa, POSIX com caixa). */
+export function normalizeFolderKey(raw: string | null | undefined): string {
+  if (!raw || raw.trim() === "") return "";
+  return normalizeComparePath(raw).key;
+}
+
 export function pathsEqual(a: string | null | undefined, b: string | null | undefined): boolean {
   if (!a || !b) return false;
   const na = normalizeComparePath(a);
