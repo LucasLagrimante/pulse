@@ -10,6 +10,7 @@
 
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
 const dirArg = args.find(a => a.startsWith("--dir="))?.split("=")[1] ?? "dist";
@@ -22,7 +23,7 @@ const check = (cond, msg) => (cond ? oks.push(msg) : problems.push(msg));
 const dir = join(process.cwd(), dirArg);
 
 // 1. Arquivos canônicos presentes
-for (const f of ["robots.txt", "llms.txt", "sitemap.xml", "index.md", "release.json", "og-image.png", "favicon.svg", "404.html"]) {
+for (const f of ["robots.txt", "llms.txt", "sitemap.xml", "index.md", "release.json", "og-image.png", "favicon.svg", "404.html", "theme-init.js"]) {
   check(existsSync(join(dir, f)), `arquivo canônico presente: ${f}`);
 }
 
@@ -80,6 +81,7 @@ const mustContain = [
   ['lang="pt-BR"', "idioma pt-BR"],
   ['rel="alternate" type="text/markdown"', "descoberta da variante markdown"],
   ['data-theme-toggle', "alternância de tema"],
+  ['/theme-init.js', "tema aplicado por script externo (CSP sem inline)"],
   ['data-sim-tab="overview"', "simulador interativo de módulos"],
   ['data-sim-surface-btn="tray"', "simulador do tray flyout e mixer"],
   ['data-release-sha256', "verificação de integridade SHA-256"],
@@ -159,6 +161,76 @@ check(robots.includes("Sitemap:"), "robots.txt referencia o sitemap");
 // 10. sitemap bem formado
 const sitemap = readFileSync(join(dir, "sitemap.xml"), "utf8");
 check(sitemap.includes("<loc>https://pulse.lagrimante.com.br/</loc>"), "sitemap aponta para a home");
+
+// 11. Cabeçalhos de segurança no Worker e HTML sem script inline executável
+const workerPath = join(dir, "..", "worker.js");
+check(existsSync(workerPath), "worker.js presente ao lado do build");
+if (existsSync(workerPath)) {
+  const { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } = await import(pathToFileURL(workerPath).href);
+  for (const header of [
+    "Content-Security-Policy",
+    "Strict-Transport-Security",
+    "X-Content-Type-Options",
+    "X-Frame-Options",
+    "Referrer-Policy",
+    "Permissions-Policy",
+  ]) {
+    check(typeof SECURITY_HEADERS?.[header] === "string" && SECURITY_HEADERS[header].length > 0, `worker.js aplica ${header}`);
+  }
+  const directives = new Map(
+    CONTENT_SECURITY_POLICY.split(";").map(part => {
+      const [name, ...sources] = part.trim().split(/\s+/);
+      return [name, sources];
+    }),
+  );
+  const sourceHosts = name =>
+    (directives.get(name) ?? [])
+      .filter(token => token.startsWith("http"))
+      .map(token => {
+        try {
+          return new URL(token).hostname;
+        } catch {
+          return null;
+        }
+      });
+  check(directives.get("default-src")?.join(" ") === "'self'", "CSP restringe default-src a 'self'");
+  check(directives.get("object-src")?.join(" ") === "'none'", "CSP bloqueia plugins (object-src)");
+  check(directives.get("frame-ancestors")?.join(" ") === "'none'", "CSP bloqueia enquadramento");
+  for (const name of ["script-src", "style-src", "img-src", "connect-src"]) {
+    const hosts = sourceHosts(name);
+    check(hosts.length > 0 && hosts.every(host => host === "lagrimante.com.br"), `CSP ${name} libera só o componente de assinatura`);
+  }
+}
+// Conta scripts inline executáveis sem regex de HTML (CodeQL js/bad-tag-filter):
+// varredura por índice sobre o HTML em minúsculas, aceitando </SCRIPT > e
+// atributos em qualquer caixa. Blocos JSON-LD são dados, não executam.
+function countInlineScripts(markup) {
+  const lower = markup.toLowerCase();
+  let count = 0;
+  let cursor = 0;
+  for (;;) {
+    const start = lower.indexOf("<script", cursor);
+    if (start === -1) break;
+    const openEnd = lower.indexOf(">", start);
+    if (openEnd === -1) break;
+    const attrs = lower.slice(start + "<script".length, openEnd).trim();
+    const closeStart = lower.indexOf("</script", openEnd);
+    if (closeStart === -1) {
+      cursor = openEnd + 1;
+      continue;
+    }
+    const closeEnd = lower.indexOf(">", closeStart);
+    const body = closeEnd === -1 ? "" : lower.slice(openEnd + 1, closeStart);
+    const tokens = attrs.length === 0 ? [] : attrs.split(/\s+/);
+    const hasSrc = tokens.some(token => token.startsWith("src="));
+    const isJsonLd = attrs.includes("application/ld+json");
+    if (!hasSrc && !isJsonLd && body.trim().length > 0) count += 1;
+    cursor = closeEnd === -1 ? lower.length : closeEnd + 1;
+  }
+  return count;
+}
+const inlineScripts = countInlineScripts(html);
+check(inlineScripts === 0, `nenhum script inline executável (achado ${inlineScripts})`);
 
 console.log(`\nVerificação de ${dir} — ${oks.length} ok, ${problems.length} problema(s)\n`);
 for (const p of problems) console.log(`  ✗ ${p}`);
