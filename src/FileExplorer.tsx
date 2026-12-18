@@ -220,6 +220,68 @@ export function FileExplorer() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  // Botões laterais do mouse (Mouse 4 = Voltar, Mouse 5 = Avançar) e atalhos nativos de histórico.
+  useEffect(() => {
+    const modalOpen = authRequest !== null || dialogs.dialog !== null;
+
+    const onMouseDown = (e: globalThis.MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+      }
+    };
+
+    const onMouseUp = (e: globalThis.MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      if (modalOpen) return;
+      if (e.button === 3) {
+        handleBack();
+      } else {
+        handleForward();
+      }
+    };
+
+    const onAuxClick = (e: globalThis.MouseEvent) => {
+      if (e.button === 3 || e.button === 4) {
+        e.preventDefault();
+      }
+    };
+
+    const onHistoryKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "BrowserBack" || e.key === "BrowserForward") {
+        e.preventDefault();
+        if (modalOpen) return;
+        if (e.key === "BrowserBack") handleBack();
+        else handleForward();
+        return;
+      }
+
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const target = e.target as HTMLElement | null;
+      const typing =
+        !!target &&
+        (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable);
+      if (typing) return;
+
+      e.preventDefault();
+      if (modalOpen) return;
+      if (e.key === "ArrowLeft") handleBack();
+      else handleForward();
+    };
+
+    window.addEventListener("mousedown", onMouseDown, { capture: true });
+    window.addEventListener("mouseup", onMouseUp, { capture: true });
+    window.addEventListener("auxclick", onAuxClick, { capture: true });
+    window.addEventListener("keydown", onHistoryKeyDown);
+    return () => {
+      window.removeEventListener("mousedown", onMouseDown, { capture: true });
+      window.removeEventListener("mouseup", onMouseUp, { capture: true });
+      window.removeEventListener("auxclick", onAuxClick, { capture: true });
+      window.removeEventListener("keydown", onHistoryKeyDown);
+    };
+  }, [authRequest, dialogs.dialog, handleBack, handleForward]);
+
   // Foca e seleciona input de caminho ao entrar em modo de edição
   useEffect(() => {
     if (editingPath) {
