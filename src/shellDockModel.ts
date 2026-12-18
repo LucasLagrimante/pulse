@@ -248,22 +248,18 @@ export function magnifiedSizes(
 }
 
 /**
- * Altura da pílula: acompanha o maior ícone ampliado (nunca menor que o tamanho base).
- * Separadores e widgets ficam fora: só ícones (`files`/`item`) ampliam, e o número que
- * `magnifiedSizes` devolve para widget é a largura dele, não altura.
+ * Largura da pílula com a ampliação: soma das posições já ampliadas, como a Dock do
+ * Windows (`dock_window::state`). A altura fica fixa e o ícone ampliado sobe acima da
+ * moldura; a pílula só cresce para os lados. Sem ponteiro, igual a `computeDockLayout`.
  */
-export function dockPillHeight(
-  slots: readonly DockSlot[],
-  sizes: readonly number[],
-  iconSize: number,
-): number {
-  let tallest = iconSize;
+export function dockPillWidth(slots: readonly DockSlot[], sizes: readonly number[], iconSize: number): number {
+  let width = 0;
   slots.forEach((slot, index) => {
-    if (slot.kind !== "files" && slot.kind !== "item") return;
     const size = sizes[index];
-    if (Number.isFinite(size) && size > tallest) tallest = size;
+    width += Number.isFinite(size) && size > 0 ? size : slotWidth(slot, iconSize);
+    if (index > 0) width += DOCK_GAP;
   });
-  return tallest + 2 * DOCK_PILL_PAD;
+  return Math.ceil(width + 2 * DOCK_SIDE_PAD);
 }
 
 /** Ícones que ainda não estão no cache, sem repetir e sem os já pedidos. */

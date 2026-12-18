@@ -1,8 +1,9 @@
 /* ==========================================================================
    Pulse Shell — Dock webview (Linux)
    Janela transparente do tamanho do conteúdo + folga para a ampliação e o
-   rótulo. A pílula fica colada na base (margem de 8px); os ícones crescem
-   para cima no hover, como na Dock do macOS.
+   rótulo. A pílula fica colada na base (margem de 8px) com altura fixa; no
+   hover ela alarga para os lados e os ícones ampliados sobem acima dela,
+   como na Dock do Windows.
    ========================================================================== */
 
 html[data-window="shell-dock"],
@@ -57,7 +58,7 @@ html[data-window="shell-dock"] {
   transform: translateX(-50%);
   box-sizing: border-box;
   border-radius: 18px;
-  transition: height 70ms ease-out;
+  transition: width 70ms ease-out;
   background: var(--dock-pill-bg);
   border: 1px solid var(--dock-pill-border);
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
