@@ -22,7 +22,7 @@ const check = (cond, msg) => (cond ? oks.push(msg) : problems.push(msg));
 const dir = join(process.cwd(), dirArg);
 
 // 1. Arquivos canônicos presentes
-for (const f of ["robots.txt", "llms.txt", "sitemap.xml", "index.md", "release.json", "og-image.png", "favicon.svg", "404.html"]) {
+for (const f of ["robots.txt", "llms.txt", "sitemap.xml", "index.md", "release.json", "og-image.png", "favicon.svg", "404.html", "theme-init.js"]) {
   check(existsSync(join(dir, f)), `arquivo canônico presente: ${f}`);
 }
 
@@ -80,6 +80,7 @@ const mustContain = [
   ['lang="pt-BR"', "idioma pt-BR"],
   ['rel="alternate" type="text/markdown"', "descoberta da variante markdown"],
   ['data-theme-toggle', "alternância de tema"],
+  ['/theme-init.js', "tema aplicado por script externo (CSP sem inline)"],
   ['data-sim-tab="overview"', "simulador interativo de módulos"],
   ['data-sim-surface-btn="tray"', "simulador do tray flyout e mixer"],
   ['data-release-sha256', "verificação de integridade SHA-256"],
@@ -159,6 +160,30 @@ check(robots.includes("Sitemap:"), "robots.txt referencia o sitemap");
 // 10. sitemap bem formado
 const sitemap = readFileSync(join(dir, "sitemap.xml"), "utf8");
 check(sitemap.includes("<loc>https://pulse.lagrimante.com.br/</loc>"), "sitemap aponta para a home");
+
+// 11. Cabeçalhos de segurança no Worker e HTML sem script inline executável
+const workerPath = join(dir, "..", "worker.js");
+check(existsSync(workerPath), "worker.js presente ao lado do build");
+if (existsSync(workerPath)) {
+  const worker = readFileSync(workerPath, "utf8");
+  for (const header of [
+    "Content-Security-Policy",
+    "Strict-Transport-Security",
+    "X-Content-Type-Options",
+    "X-Frame-Options",
+    "Referrer-Policy",
+    "Permissions-Policy",
+  ]) {
+    check(worker.includes(header), `worker.js define ${header}`);
+  }
+  check(worker.includes("default-src 'self'"), "CSP restringe default-src a 'self'");
+  check(worker.includes("https://lagrimante.com.br"), "CSP libera o componente de assinatura (ticker)");
+  check(worker.includes("frame-ancestors 'none'"), "CSP bloqueia enquadramento");
+}
+const inlineScripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].filter(
+  ([, attrs, body]) => !/\bsrc=/.test(attrs) && !/type="application\/ld\+json"/.test(attrs) && body.trim().length > 0,
+);
+check(inlineScripts.length === 0, `nenhum script inline executável (achado ${inlineScripts.length})`);
 
 console.log(`\nVerificação de ${dir} — ${oks.length} ok, ${problems.length} problema(s)\n`);
 for (const p of problems) console.log(`  ✗ ${p}`);

@@ -15,6 +15,47 @@ const MARKDOWN_ACCEPT = /(?:^|,)\s*text\/markdown(?:\s*[;,][^,]*)?/i;
 const SITE = "https://pulse.lagrimante.com.br";
 const RELEASES_URL = "https://github.com/LucasLagrimante/pulse/releases";
 
+// Cabeçalhos de segurança aplicados a toda resposta do Worker (o
+// `run_worker_first` cobre "/*", então 200, 302, 404 e a variante Markdown
+// saem todos com eles). A CSP permite só o próprio domínio e o componente de
+// assinatura em lagrimante.com.br (CSS/JS/marcas do ticker); script inline não
+// existe mais — o tema é aplicado por `/theme-init.js`.
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "img-src 'self' data: https://lagrimante.com.br",
+  "script-src 'self' https://lagrimante.com.br",
+  "style-src 'self' 'unsafe-inline' https://lagrimante.com.br",
+  "font-src 'self'",
+  "connect-src 'self' https://lagrimante.com.br",
+  "manifest-src 'self'",
+  "upgrade-insecure-requests",
+].join("; ");
+
+export const SECURITY_HEADERS = Object.freeze({
+  "Content-Security-Policy": CONTENT_SECURITY_POLICY,
+  "Strict-Transport-Security": "max-age=31536000",
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Permissions-Policy":
+    "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+});
+
+const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
+
+// Copia a resposta preservando o que o ASSETS devolveu (Content-Type,
+// Cache-Control, ETag, Link, Vary) e sobrescreve só os cabeçalhos de segurança.
+export function withSecurityHeaders(response) {
+  const headers = new Headers(response.headers);
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) headers.set(name, value);
+  const body = NULL_BODY_STATUS.has(response.status) ? null : response.body;
+  return new Response(body, { status: response.status, statusText: response.statusText, headers });
+}
+
 const NOT_FOUND_MARKDOWN = `# Pulse
 
 ## 404 — página não encontrada
@@ -79,6 +120,11 @@ function markdownHeaders() {
 
 export default {
   async fetch(request, env) {
+    return withSecurityHeaders(await route(request, env));
+  },
+};
+
+async function route(request, env) {
     const url = new URL(request.url);
     const accept = request.headers.get("Accept") || "";
 
@@ -119,5 +165,4 @@ export default {
     }
 
     return response;
-  },
-};
+}

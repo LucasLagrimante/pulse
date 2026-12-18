@@ -179,20 +179,8 @@
     }
     </script>
 
-    <script>
-      // Tema aplicado antes do primeiro paint: evita piscada ao carregar.
-      (function () {
-        try {
-          var saved = localStorage.getItem("pulse-theme");
-          if (saved !== "light" && saved !== "dark") {
-            saved = window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-          }
-          document.documentElement.setAttribute("data-theme", saved);
-        } catch (e) {
-          document.documentElement.setAttribute("data-theme", "dark");
-        }
-      })();
-    </script>
+    <!-- Tema antes do primeiro paint (externo para caber em CSP sem inline). -->
+    <script src="/theme-init.js"></script>
     <!-- Assinatura de projetos (pacote canonico em lagrimante.com.br) -->
   <link rel="stylesheet" href="https://lagrimante.com.br/lagrimante/lagrimante-ticker-v2.css" />
   <script src="https://lagrimante.com.br/lagrimante/lagrimante-ticker-v2.js" defer></script>
