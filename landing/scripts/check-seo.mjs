@@ -10,6 +10,7 @@
 
 import { readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const args = process.argv.slice(2);
 const dirArg = args.find(a => a.startsWith("--dir="))?.split("=")[1] ?? "dist";
@@ -165,7 +166,7 @@ check(sitemap.includes("<loc>https://pulse.lagrimante.com.br/</loc>"), "sitemap 
 const workerPath = join(dir, "..", "worker.js");
 check(existsSync(workerPath), "worker.js presente ao lado do build");
 if (existsSync(workerPath)) {
-  const worker = readFileSync(workerPath, "utf8");
+  const { CONTENT_SECURITY_POLICY, SECURITY_HEADERS } = await import(pathToFileURL(workerPath).href);
   for (const header of [
     "Content-Security-Policy",
     "Strict-Transport-Security",
@@ -174,14 +175,34 @@ if (existsSync(workerPath)) {
     "Referrer-Policy",
     "Permissions-Policy",
   ]) {
-    check(worker.includes(header), `worker.js define ${header}`);
+    check(typeof SECURITY_HEADERS?.[header] === "string" && SECURITY_HEADERS[header].length > 0, `worker.js aplica ${header}`);
   }
-  check(worker.includes("default-src 'self'"), "CSP restringe default-src a 'self'");
-  check(worker.includes("https://lagrimante.com.br"), "CSP libera o componente de assinatura (ticker)");
-  check(worker.includes("frame-ancestors 'none'"), "CSP bloqueia enquadramento");
+  const directives = new Map(
+    CONTENT_SECURITY_POLICY.split(";").map(part => {
+      const [name, ...sources] = part.trim().split(/\s+/);
+      return [name, sources];
+    }),
+  );
+  const sourceHosts = name =>
+    (directives.get(name) ?? [])
+      .filter(token => token.startsWith("http"))
+      .map(token => {
+        try {
+          return new URL(token).hostname;
+        } catch {
+          return null;
+        }
+      });
+  check(directives.get("default-src")?.join(" ") === "'self'", "CSP restringe default-src a 'self'");
+  check(directives.get("object-src")?.join(" ") === "'none'", "CSP bloqueia plugins (object-src)");
+  check(directives.get("frame-ancestors")?.join(" ") === "'none'", "CSP bloqueia enquadramento");
+  for (const name of ["script-src", "style-src", "img-src", "connect-src"]) {
+    const hosts = sourceHosts(name);
+    check(hosts.length > 0 && hosts.every(host => host === "lagrimante.com.br"), `CSP ${name} libera só o componente de assinatura`);
+  }
 }
-const inlineScripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)].filter(
-  ([, attrs, body]) => !/\bsrc=/.test(attrs) && !/type="application\/ld\+json"/.test(attrs) && body.trim().length > 0,
+const inlineScripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)].filter(
+  ([, attrs, body]) => !/\bsrc=/i.test(attrs) && !/type="application\/ld\+json"/i.test(attrs) && body.trim().length > 0,
 );
 check(inlineScripts.length === 0, `nenhum script inline executável (achado ${inlineScripts.length})`);
 
