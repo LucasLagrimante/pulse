@@ -201,10 +201,36 @@ if (existsSync(workerPath)) {
     check(hosts.length > 0 && hosts.every(host => host === "lagrimante.com.br"), `CSP ${name} libera só o componente de assinatura`);
   }
 }
-const inlineScripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/gi)].filter(
-  ([, attrs, body]) => !/\bsrc=/i.test(attrs) && !/type="application\/ld\+json"/i.test(attrs) && body.trim().length > 0,
-);
-check(inlineScripts.length === 0, `nenhum script inline executável (achado ${inlineScripts.length})`);
+// Conta scripts inline executáveis sem regex de HTML (CodeQL js/bad-tag-filter):
+// varredura por índice sobre o HTML em minúsculas, aceitando </SCRIPT > e
+// atributos em qualquer caixa. Blocos JSON-LD são dados, não executam.
+function countInlineScripts(markup) {
+  const lower = markup.toLowerCase();
+  let count = 0;
+  let cursor = 0;
+  for (;;) {
+    const start = lower.indexOf("<script", cursor);
+    if (start === -1) break;
+    const openEnd = lower.indexOf(">", start);
+    if (openEnd === -1) break;
+    const attrs = lower.slice(start + "<script".length, openEnd).trim();
+    const closeStart = lower.indexOf("</script", openEnd);
+    if (closeStart === -1) {
+      cursor = openEnd + 1;
+      continue;
+    }
+    const closeEnd = lower.indexOf(">", closeStart);
+    const body = closeEnd === -1 ? "" : lower.slice(openEnd + 1, closeStart);
+    const tokens = attrs.length === 0 ? [] : attrs.split(/\s+/);
+    const hasSrc = tokens.some(token => token.startsWith("src="));
+    const isJsonLd = attrs.includes("application/ld+json");
+    if (!hasSrc && !isJsonLd && body.trim().length > 0) count += 1;
+    cursor = closeEnd === -1 ? lower.length : closeEnd + 1;
+  }
+  return count;
+}
+const inlineScripts = countInlineScripts(html);
+check(inlineScripts === 0, `nenhum script inline executável (achado ${inlineScripts})`);
 
 console.log(`\nVerificação de ${dir} — ${oks.length} ok, ${problems.length} problema(s)\n`);
 for (const p of problems) console.log(`  ✗ ${p}`);
