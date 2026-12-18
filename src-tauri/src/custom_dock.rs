@@ -287,7 +287,7 @@ pub fn trigger_emergency_restore_from_shell() {
 
 /// Retângulo do monitor em pixels físicos, independente da API do SO.
 #[cfg(any(windows, target_os = "linux"))]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PopupMonitor {
     pub left: i32,
     pub top: i32,
@@ -318,15 +318,47 @@ pub fn toggle_quick_panel_at(
 }
 
 #[cfg(any(windows, target_os = "linux"))]
+const POPUP_MARGIN_LOGICAL: f64 = 8.0;
+
+#[cfg(any(windows, target_os = "linux"))]
 fn popup_mode_slot() -> &'static Mutex<String> {
     static LAST_POPUP_MODE: OnceLock<Mutex<String>> = OnceLock::new();
     LAST_POPUP_MODE.get_or_init(|| Mutex::new(String::new()))
+}
+
+/// Âncora do último popup aberto pelo Shell (Barra Superior ou Dock), usada por
+/// `resize_tray_flyout` para manter o popup acima da Dock (ou abaixo da barra)
+/// quando o conteúdo muda de altura após a abertura.
+#[cfg(any(windows, target_os = "linux"))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PopupAnchor {
+    pub edge: PopupEdge,
+    pub monitor: PopupMonitor,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn popup_anchor_slot() -> &'static Mutex<Option<PopupAnchor>> {
+    static LAST_POPUP_ANCHOR: OnceLock<Mutex<Option<PopupAnchor>>> = OnceLock::new();
+    LAST_POPUP_ANCHOR.get_or_init(|| Mutex::new(None))
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn current_popup_anchor() -> Option<PopupAnchor> {
+    popup_anchor_slot().lock().ok().and_then(|g| *g)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn clear_popup_anchor() {
+    if let Ok(mut g) = popup_anchor_slot().lock() {
+        *g = None;
+    }
 }
 
 /// Fecha o popup da Barra Superior, se estiver aberto. Usado pelo duplo clique
 /// nos widgets de recurso, que abre o Desempenho no lugar do painel.
 #[cfg(any(windows, target_os = "linux"))]
 pub fn hide_shell_popup() {
+    clear_popup_anchor();
     if let Some(app) = clone_app_handle() {
         tauri::async_runtime::spawn(async move {
             if let Some(flyout) = app.get_webview_window("tray-flyout") {
@@ -397,6 +429,26 @@ fn popup_y(edge: PopupEdge, flyout_h: i32, margin: i32, monitor: PopupMonitor) -
     }
 }
 
+/// Posição vertical (px físicos) para um popup ancorado em `anchor` com altura `logical_h`.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn popup_y_for_anchor(anchor: PopupAnchor, logical_h: f64, scale: f64) -> i32 {
+    let margin = (POPUP_MARGIN_LOGICAL * scale).round() as i32;
+    let flyout_h = (logical_h * scale).round() as i32;
+    popup_y(anchor.edge, flyout_h, margin, anchor.monitor)
+}
+
+/// Altura lógica máxima disponível entre a borda da âncora e o limite do monitor,
+/// evitando que o popup cresça sobre a Dock ou saia da tela.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn popup_max_logical_height(anchor: PopupAnchor, scale: f64) -> f64 {
+    let margin = (POPUP_MARGIN_LOGICAL * scale).round() as i32;
+    let available_phys = match anchor.edge {
+        PopupEdge::Above(top_y) => top_y - anchor.monitor.top - margin * 2,
+        PopupEdge::Below(bar_bottom_y) => anchor.monitor.bottom - bar_bottom_y - margin * 2,
+    };
+    (f64::from(available_phys) / scale).clamp(240.0, 740.0)
+}
+
 /// Modos aceitos pelo popup do Shell (`TrayFlyout` ouve `pulse://flyout-mode`).
 #[cfg(any(windows, target_os = "linux"))]
 pub fn popup_mode(raw: &str) -> Option<&'static str> {
@@ -441,6 +493,7 @@ fn toggle_shell_popup(
             .unwrap_or(false);
 
         if was_visible && same_mode {
+            clear_popup_anchor();
             let _ = flyout.emit("pulse://foreground-changed", false);
             let _ = flyout.hide();
             return;
@@ -448,12 +501,15 @@ fn toggle_shell_popup(
         if let Ok(mut g) = mode_slot.lock() {
             *g = mode.to_owned();
         }
+        if let Ok(mut g) = popup_anchor_slot().lock() {
+            *g = Some(PopupAnchor { edge, monitor });
+        }
 
         let (logical_w, logical_h) = match mode {
             "audio" => (360.0, 380.0),
             "media" => (360.0, 320.0),
             "quotas" => (360.0, 350.0),
-            "clock" => (340.0, 420.0),
+            "clock" => (340.0, 540.0),
             "peripherals" => (360.0, 320.0),
             // Painéis por recurso: 10 linhas + cabeçalho e rodapé.
             "cpu" | "ram" | "gpu" | "network" => (400.0, 560.0),
@@ -471,12 +527,11 @@ fn toggle_shell_popup(
             1.0
         };
         let flyout_w = (logical_w * s).round() as i32;
-        let flyout_h = (logical_h * s).round() as i32;
-        let margin = (8.0 * s).round() as i32;
+        let margin = (POPUP_MARGIN_LOGICAL * s).round() as i32;
         let min_x = monitor.left + margin;
         let max_x = (monitor.right - flyout_w - margin).max(min_x);
         let pos_x = (anchor_center_x - flyout_w / 2).clamp(min_x, max_x);
-        let pos_y = popup_y(edge, flyout_h, margin, monitor);
+        let pos_y = popup_y_for_anchor(PopupAnchor { edge, monitor }, logical_h, s);
 
         crate::webview_memory::on_window_shown(&flyout);
         let _ = flyout.emit("pulse://flyout-mode", mode);
@@ -1207,5 +1262,71 @@ pub async fn shell_tray_click(key: String, button: String, anchor_x: f64) -> Res
     {
         let _ = (key, button, anchor_x);
         Err("A bandeja do Shell existe só no Linux.".to_owned())
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "linux")))]
+mod popup_anchor_tests {
+    use super::*;
+
+    const MONITOR_1080P: PopupMonitor = PopupMonitor {
+        left: 0,
+        top: 0,
+        right: 1920,
+        bottom: 1080,
+    };
+
+    #[test]
+    fn above_dock_keeps_bottom_above_pill_when_height_grows() {
+        // Dock ocupa os últimos 74px físicos (topo da pílula em y = 1006).
+        let anchor = PopupAnchor {
+            edge: PopupEdge::Above(1006),
+            monitor: MONITOR_1080P,
+        };
+        let scale = 1.25;
+        let margin = (POPUP_MARGIN_LOGICAL * scale).round() as i32; // 10px
+
+        for logical_h in [420.0_f64, 540.0, 585.0] {
+            let y = popup_y_for_anchor(anchor, logical_h, scale);
+            let phys_h = (logical_h * scale).round() as i32;
+            assert_eq!(
+                y + phys_h,
+                1006 - margin,
+                "borda inferior do popup (altura lógica {logical_h}) invadiu a Dock"
+            );
+            assert!(y >= MONITOR_1080P.top + margin);
+        }
+    }
+
+    #[test]
+    fn above_dock_caps_height_to_space_above_dock() {
+        // Monitor compacto (720px) com Dock no topo em y = 640.
+        let monitor = PopupMonitor {
+            left: 0,
+            top: 0,
+            right: 1280,
+            bottom: 720,
+        };
+        let anchor = PopupAnchor {
+            edge: PopupEdge::Above(640),
+            monitor,
+        };
+        let max_h = popup_max_logical_height(anchor, 1.0);
+        // 640 - 0 - 16 = 624px disponíveis acima da Dock.
+        assert_eq!(max_h, 624.0);
+        let y = popup_y_for_anchor(anchor, max_h, 1.0);
+        assert_eq!(y, 8);
+        assert_eq!(y + max_h as i32, 632);
+    }
+
+    #[test]
+    fn below_topbar_stays_below_bar_and_inside_monitor() {
+        let anchor = PopupAnchor {
+            edge: PopupEdge::Below(32),
+            monitor: MONITOR_1080P,
+        };
+        let y = popup_y_for_anchor(anchor, 560.0, 1.0);
+        assert_eq!(y, 40);
+        assert_eq!(popup_max_logical_height(anchor, 1.0), 740.0);
     }
 }
