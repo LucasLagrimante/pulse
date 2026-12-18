@@ -73,6 +73,21 @@ pub fn load_high_res_icon(
 ) -> Option<IconImage> {
     let size = target_px.clamp(48, 128);
 
+    // 0. Runtimes genéricos (pythonw.exe, javaw.exe, electron.exe...):
+    // prioriza o ícone próprio da janela (WM_GETICON) antes do ícone do interpretador.
+    if source.is_some_and(super::dock_window::is_generic_runtime_exe) {
+        if let Some(target) = hwnd {
+            if let Some((icon, owned)) = extract_window_hicon(target) {
+                let guard = owned.then_some(OwnedIcon(icon));
+                let img = hicon_to_icon_image(icon);
+                drop(guard);
+                if let Some(img) = img {
+                    return Some(trim_and_pad_square(img));
+                }
+            }
+        }
+    }
+
     if let Some(src) = source {
         // 1. Apps da Microsoft Store / MSIX (ex.: WhatsApp.Root.exe em WindowsApps):
         // usa shell:AppsFolder\<AUMID> antes de SHDefExtractIconW.

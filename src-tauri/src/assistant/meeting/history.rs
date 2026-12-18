@@ -204,7 +204,49 @@ pub fn open_path_in_os(path: &Path) -> Result<(), String> {
             .map_err(|e| e.to_string())?;
         Ok(())
     }
-    #[cfg(not(any(windows, target_os = "linux")))]
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = path;
+        Err("Abertura de pasta indisponível nesta plataforma.".into())
+    }
+}
+
+/// Abre o gerenciador de arquivos destacando `path` quando for um arquivo.
+pub fn reveal_path_in_os(path: &Path) -> Result<(), String> {
+    if path.is_dir() {
+        return open_path_in_os(path);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+
+        let mut command = crate::process::hidden_command("explorer.exe");
+        command.raw_arg(format!(r#"/select,"{}""#, path.display()));
+        command.spawn().map(|_| ()).map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(path)
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let target = path.parent().unwrap_or(path);
+        open_path_in_os(target)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     {
         let _ = path;
         Err("Abertura de pasta indisponível nesta plataforma.".into())

@@ -18,8 +18,8 @@ pub const DICTATION_CHANGED_EVENT: &str = "pulse://dictation-changed";
 pub const DICTATION_STATE_EVENT: &str = "pulse://dictation-state";
 
 const MAX_HISTORY_ENTRIES: usize = 200;
-/// Áudios guardados para o aprendizado de palavras: só os dos ditados mais
-/// recentes ainda não lidos. Um ditado lido perde o áudio na hora.
+/// Áudios guardados dos ditados mais recentes (reprodução, abertura na pasta
+/// e aprendizado de palavras).
 const MAX_AUDIO_FILES: usize = 40;
 
 #[derive(Debug, Clone, Serialize)]
@@ -39,6 +39,8 @@ pub struct DictationEntry {
     pub stt_model: Option<String>,
     /// Já lido pelo aprendizado de palavras.
     pub vocab_reviewed: bool,
+    /// `true` quando o arquivo de áudio original existe no disco.
+    pub has_audio: bool,
 }
 
 /// Ditado ainda não lido pelo aprendizado de palavras.
@@ -169,11 +171,11 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     }
     // Cancela qualquer escuta anterior do assistente antes de assumir o microfone.
     super::session::cancel_for_external();
-    // O áudio só é guardado para as palavras aprendidas reler depois.
-    let audio_file = cfg
-        .dictation
-        .learned_words_enabled
-        .then(|| format!("dictation-{}.pcm", chrono::Utc::now().timestamp_millis()));
+    // Guarda o áudio em WAV (16 kHz mono 16-bit) para abrir depois ou reler no aprendizado.
+    let audio_file = Some(format!(
+        "dictation-{}.wav",
+        chrono::Utc::now().timestamp_millis()
+    ));
     let save_audio = audio_file
         .as_ref()
         .map(|f| audio_dir().join(f).to_string_lossy().into_owned());
@@ -439,6 +441,7 @@ fn finish_dictation(raw_text: String, audio_ms: u64, stt_ms: u64) {
         pasted,
         stt_model,
         vocab_reviewed: false,
+        has_audio: audio_file.is_some(),
     };
     if insert_history_with_audio(&entry, audio_file.as_deref()).is_err() {
         if let Some(f) = &audio_file {
@@ -1442,27 +1445,46 @@ fn with_db<T>(f: impl FnOnce(&Connection) -> Result<T, String>) -> Result<T, Str
     f(guard.as_ref().expect("conexão aberta"))
 }
 
-/// Pasta dos áudios guardados para o aprendizado de palavras.
+/// Pasta dos áudios guardados dos ditados.
 pub fn audio_dir() -> PathBuf {
     crate::storage::paths::pulse_local_dir()
         .join("assistant")
         .join("dictation-audio")
 }
 
+fn is_safe_audio_name(name: &str) -> bool {
+    !name.is_empty() && !name.contains(['/', '\\']) && !name.contains("..")
+}
+
+fn resolve_audio_path_in(dir: &std::path::Path, name: &str) -> Option<PathBuf> {
+    if !is_safe_audio_name(name) {
+        return None;
+    }
+    let path = dir.join(name);
+    path.is_file().then_some(path)
+}
+
 fn remove_audio_files(files: &[String]) {
     let dir = audio_dir();
     for f in files {
-        // Só nomes simples gerados pelo Pulse; nunca um caminho.
-        if !f.contains(['/', '\\']) && !f.is_empty() {
+        if is_safe_audio_name(f) {
             let _ = std::fs::remove_file(dir.join(f));
         }
     }
 }
 
 const ENTRY_COLUMNS: &str = "id, created_at_ms, raw_text, final_text, post_processed,
-    prompt_name, model, audio_ms, stt_ms, pasted, stt_model, vocab_reviewed";
+    prompt_name, model, audio_ms, stt_ms, pasted, stt_model, vocab_reviewed, audio_file";
 
-fn entry_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DictationEntry> {
+fn entry_from_row_in(
+    r: &rusqlite::Row<'_>,
+    dir: &std::path::Path,
+) -> rusqlite::Result<DictationEntry> {
+    let audio_file: Option<String> = r.get(12)?;
+    let has_audio = audio_file
+        .as_deref()
+        .and_then(|f| resolve_audio_path_in(dir, f))
+        .is_some();
     Ok(DictationEntry {
         id: r.get(0)?,
         created_at_ms: r.get(1)?,
@@ -1476,7 +1498,12 @@ fn entry_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DictationEntry> {
         pasted: r.get::<_, i64>(9)? != 0,
         stt_model: r.get(10)?,
         vocab_reviewed: r.get::<_, Option<i64>>(11)?.is_some_and(|v| v != 0),
+        has_audio,
     })
+}
+
+fn entry_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<DictationEntry> {
+    entry_from_row_in(r, &audio_dir())
 }
 
 /// Grava a entrada e devolve o id junto com os áudios que deixaram de ser
@@ -1611,7 +1638,7 @@ fn pending_vocabulary_in(conn: &Connection, limit: usize) -> Result<Vec<Vocabula
         .prepare(
             "SELECT id, stt_model, raw_text, final_text, post_processed, audio_file
              FROM dictation_history
-             WHERE vocab_reviewed IS NULL AND trim(raw_text) <> ''
+             WHERE COALESCE(vocab_reviewed, 0) = 0 AND trim(raw_text) <> ''
              ORDER BY created_at_ms DESC
              LIMIT ?1",
         )
@@ -1644,7 +1671,7 @@ pub fn entries_pending_vocabulary(limit: usize) -> Result<Vec<VocabularySample>,
 pub fn count_pending_vocabulary() -> Result<u32, String> {
     with_db(|conn| {
         conn.query_row(
-            "SELECT COUNT(*) FROM dictation_history WHERE vocab_reviewed IS NULL AND trim(raw_text) <> ''",
+            "SELECT COUNT(*) FROM dictation_history WHERE COALESCE(vocab_reviewed, 0) = 0 AND trim(raw_text) <> ''",
             [],
             |r| r.get::<_, i64>(0),
         )
@@ -1653,28 +1680,128 @@ pub fn count_pending_vocabulary() -> Result<u32, String> {
     })
 }
 
-fn mark_reviewed_in(conn: &Connection, ids: &[i64]) -> Result<Vec<String>, String> {
-    let mut files = Vec::new();
+fn mark_reviewed_in(conn: &Connection, ids: &[i64]) -> Result<(), String> {
     for id in ids {
-        files.extend(audio_files_where(conn, "AND id = ?1", Some(*id)));
         conn.execute(
-            "UPDATE dictation_history SET vocab_reviewed = 1, audio_file = NULL WHERE id = ?1",
+            "UPDATE dictation_history SET vocab_reviewed = 1 WHERE id = ?1",
             params![id],
         )
         .map_err(|e| e.to_string())?;
     }
-    Ok(files)
+    Ok(())
 }
 
-/// Marca os ditados como lidos e apaga o áudio deles: não serve mais.
+/// Marca os ditados como lidos pelo aprendizado de palavras (preserva o áudio
+/// no disco até o limite `MAX_AUDIO_FILES` para o usuário poder ouvir/abrir).
 pub fn mark_vocabulary_reviewed(ids: &[i64]) -> Result<(), String> {
     if ids.is_empty() {
         return Ok(());
     }
-    let files = with_db(|conn| mark_reviewed_in(conn, ids))?;
-    remove_audio_files(&files);
+    with_db(|conn| mark_reviewed_in(conn, ids))?;
     emit_changed();
     Ok(())
+}
+
+/// Converte um `.pcm` legado (f32 16 kHz) em `.wav` (16-bit PCM) reproduzível no SO.
+fn convert_legacy_pcm_to_wav(pcm_path: &std::path::Path) -> Result<PathBuf, String> {
+    let bytes = std::fs::read(pcm_path).map_err(|e| format!("Falha ao ler áudio: {e}"))?;
+    if bytes.len() < 4 || bytes.len() % 4 != 0 {
+        return Err("Arquivo de áudio inválido.".into());
+    }
+    let samples: Vec<f32> = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&c| f32::from_le_bytes(c))
+        .collect();
+    let sample_rate: u32 = 16_000;
+    let data_bytes = (samples.len() * 2).min(u32::MAX as usize - 44) as u32;
+    let riff_size = data_bytes.saturating_add(36);
+    let byte_rate = sample_rate * 2;
+    let mut wav = Vec::with_capacity(44 + data_bytes as usize);
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&riff_size.to_le_bytes());
+    wav.extend_from_slice(b"WAVE");
+    wav.extend_from_slice(b"fmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes());
+    wav.extend_from_slice(&sample_rate.to_le_bytes());
+    wav.extend_from_slice(&byte_rate.to_le_bytes());
+    wav.extend_from_slice(&2u16.to_le_bytes());
+    wav.extend_from_slice(&16u16.to_le_bytes());
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&data_bytes.to_le_bytes());
+    for &s in samples.iter().take((data_bytes / 2) as usize) {
+        let i = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+        wav.extend_from_slice(&i.to_le_bytes());
+    }
+    let wav_path = pcm_path.with_extension("wav");
+    std::fs::write(&wav_path, &wav).map_err(|e| format!("Falha ao preparar WAV: {e}"))?;
+    Ok(wav_path)
+}
+
+fn audio_file_for_id(id: i64) -> Result<Option<String>, String> {
+    with_db(|conn| {
+        let mut stmt = conn
+            .prepare("SELECT audio_file FROM dictation_history WHERE id = ?1")
+            .map_err(|e| e.to_string())?;
+        let mut rows = stmt.query(params![id]).map_err(|e| e.to_string())?;
+        let Some(row) = rows.next().map_err(|e| e.to_string())? else {
+            return Err("Ditado não encontrado.".into());
+        };
+        row.get::<_, Option<String>>(0).map_err(|e| e.to_string())
+    })
+}
+
+/// Garante que o áudio do ditado existe e está em `.wav` (migra `.pcm` antigo se preciso).
+fn ensure_playable_audio(id: i64) -> Result<PathBuf, String> {
+    let name = audio_file_for_id(id)?
+        .filter(|f| is_safe_audio_name(f))
+        .ok_or_else(|| "Este ditado não tem gravação de áudio disponível.".to_owned())?;
+    let dir = audio_dir();
+    let path = dir.join(&name);
+    if !path.is_file() {
+        return Err("O arquivo de áudio deste ditado não está mais na pasta.".into());
+    }
+    let is_pcm = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("pcm"));
+    if is_pcm {
+        let wav_path = convert_legacy_pcm_to_wav(&path)?;
+        if let Some(wav_name) = wav_path.file_name().and_then(|n| n.to_str()) {
+            let _ = with_db(|conn| {
+                conn.execute(
+                    "UPDATE dictation_history SET audio_file = ?1 WHERE id = ?2",
+                    params![wav_name, id],
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(())
+            });
+        }
+        let _ = std::fs::remove_file(&path);
+        return Ok(wav_path);
+    }
+    Ok(path)
+}
+
+/// Abre o arquivo de áudio original do ditado no reprodutor padrão do sistema.
+pub fn open_audio(id: i64) -> Result<(), String> {
+    let path = ensure_playable_audio(id)?;
+    super::meeting::history::open_path_in_os(&path)
+}
+
+/// Abre a pasta de áudios dos ditados; quando `id` tem arquivo salvo, destaca esse arquivo.
+pub fn open_folder(id: Option<i64>) -> Result<(), String> {
+    let dir = audio_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    if let Some(id) = id {
+        if let Ok(path) = ensure_playable_audio(id) {
+            return super::meeting::history::reveal_path_in_os(&path);
+        }
+    }
+    super::meeting::history::open_path_in_os(&dir)
 }
 
 /// Reprocessa uma entrada do histórico usando o prompt/modelo OpenRouter configurado.
@@ -1784,8 +1911,9 @@ mod tests {
                 pasted: true,
                 stt_model: Some("parakeet-ultra-int8".into()),
                 vocab_reviewed: false,
+                has_audio: false,
             },
-            Some("dictation-1.pcm"),
+            Some("dictation-1.wav"),
         )
         .unwrap();
         assert!(id > 0);
@@ -1811,28 +1939,51 @@ mod tests {
             pasted: false,
             stt_model: Some("parakeet-ultra-int8".into()),
             vocab_reviewed: false,
+            has_audio: false,
         }
     }
 
     #[test]
-    fn aprendizado_le_pendentes_e_marca_lidos_soltando_o_audio() {
+    fn aprendizado_le_pendentes_e_marca_lidos_preservando_o_audio() {
         let conn = open_db_at(None).unwrap();
         let (a, _) =
-            insert_history_in(&conn, &entry(1, "abre o jay que grid"), Some("a.pcm")).unwrap();
+            insert_history_in(&conn, &entry(1, "abre o jay que grid"), Some("a.wav")).unwrap();
         let (b, _) = insert_history_in(&conn, &entry(2, "   "), None).unwrap();
         let (c, _) = insert_history_in(&conn, &entry(3, "o sisplan caiu"), None).unwrap();
         let pending = pending_vocabulary_in(&conn, 10).unwrap();
         // Vazio fica de fora; mais novo primeiro.
         assert_eq!(pending.iter().map(|p| p.id).collect::<Vec<_>>(), vec![c, a]);
-        assert!(pending[1].audio_path.as_ref().unwrap().ends_with("a.pcm"));
+        assert!(pending[1].audio_path.as_ref().unwrap().ends_with("a.wav"));
         assert!(pending[0].audio_path.is_none());
         assert!(pending[0].post_processed.is_none());
 
-        let files = mark_reviewed_in(&conn, &[a]).unwrap();
-        assert_eq!(files, vec!["a.pcm".to_owned()]);
+        mark_reviewed_in(&conn, &[a]).unwrap();
+        // O áudio continua associado no banco após o aprendizado.
+        assert_eq!(
+            audio_files_where(&conn, "AND id = ?1", Some(a)),
+            vec!["a.wav".to_owned()]
+        );
         let pending = pending_vocabulary_in(&conn, 10).unwrap();
         assert_eq!(pending.iter().map(|p| p.id).collect::<Vec<_>>(), vec![c]);
         let _ = b;
+    }
+
+    #[test]
+    fn converte_pcm_legado_para_wav_valido() {
+        let dir = std::env::temp_dir().join(format!("pulse-dictation-wav-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let pcm = dir.join("legacy.pcm");
+        let mut raw = Vec::new();
+        for s in [0.0_f32, 0.5, -0.5, 1.0] {
+            raw.extend_from_slice(&s.to_le_bytes());
+        }
+        std::fs::write(&pcm, &raw).unwrap();
+        let wav = convert_legacy_pcm_to_wav(&pcm).unwrap();
+        let bytes = std::fs::read(&wav).unwrap();
+        assert_eq!(&bytes[0..4], b"RIFF");
+        assert_eq!(&bytes[8..12], b"WAVE");
+        assert_eq!(bytes.len(), 44 + 4 * 2);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

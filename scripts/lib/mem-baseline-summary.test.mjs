@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MIN_INTERVAL_MS,
   BenchError,
+  familyNames,
   parseArgs,
   parseRows,
   sampleCount,
@@ -40,6 +41,18 @@ describe("mem-baseline-summary", () => {
     expect(sampleCount(30, 3500)).toBe(9);
     expect(sampleCount(15, 3500)).toBe(5);
     expect(sampleCount(1, 3500)).toBe(2);
+  });
+
+  it("limita a árvore à família do Pulse, sem os apps abertos pelo launcher", () => {
+    const family = familyNames("pulse-windows");
+    expect(family).toEqual(["pulse-windows.exe", "pulse-assistant-host.exe", "msedgewebview2.exe"]);
+    // Apps que o usuário abre pelo launcher também são filhos do processo
+    // principal: incluí-los transforma "quem o usuário abriu" em baseline.
+    expect(family).not.toContain("code.exe");
+    expect(family).not.toContain("hermes.exe");
+    expect(family).not.toContain("pwsh.exe");
+    expect(familyNames("Pulse-Windows")).toContain("pulse-windows.exe");
+    expect(() => familyNames("pulse windows")).toThrow(BenchError);
   });
 
   it("ignora ruído e linhas fora do JSON", () => {

@@ -205,6 +205,11 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   como moderado, contra o `heavy` real (>260 MB em `self_memory.rs`). Falta a coluna por módulo, que
   exige dirigir a UI do app instalado — segue para sessão manual, agora com um comando por tela.
   Método, regras e ressalvas em `docs/evolution/memory-baseline.md`.
+  **Progresso (2026-12-17):** amostra nova em v1.12.4 (app em uso, host de voz carregado): 15
+  processos, WorkingSet 511,6 MB, privada 4.827,1 MB, CPU 1,70% de 24 núcleos (40,8% de um núcleo).
+  A bancada foi corrigida no mesmo dia: a BFS somava os apps abertos pelo launcher (68 processos /
+  8,2 GB na primeira leitura) e agora só desce pela família do Pulse (`familyNames`). Coluna por
+  módulo segue pendente: exige UI dirigida, sessão manual.
   **Progresso (2026-12-12):** amostra nova em v1.11.6 com o host de voz carregado — 13 processos,
   WorkingSet 496,5 MB, privada **3.540,3 MB**, CPU 1,67% de 24 núcleos (40,0% de um núcleo). A
   privada 6,5x maior que a de 2026-12-08 não é regressão: 2.828 MB são do `pulse-assistant-host`

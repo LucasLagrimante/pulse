@@ -919,6 +919,20 @@ pub async fn dictation_reprocess_entry(id: i64) -> Result<dictation::DictationEn
         .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+pub async fn dictation_open_audio(id: i64) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || dictation::open_audio(id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn dictation_open_folder(id: Option<i64>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || dictation::open_folder(id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 // ---------------------------------------------------------------------------
 // Comandos Tauri — Palavras aprendidas do ditado
 // ---------------------------------------------------------------------------

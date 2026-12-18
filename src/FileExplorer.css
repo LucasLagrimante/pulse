@@ -8,22 +8,32 @@
   flex: 1;
   min-height: 0;
   height: 100%;
-  gap: 10px;
+  gap: 6px;
   overflow: hidden;
   color: var(--neu-text-primary);
 }
 
 /* ==========================================================================
-   Barra de Abas (Multi-tab)
+   Linha 1: Barra de Abas + Ações de Visualização
    ========================================================================== */
+
+.fe-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-shrink: 0;
+  min-width: 0;
+}
 
 .fe-tabs-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
   overflow-x: auto;
-  padding: 2px 2px 4px;
+  padding: 2px 2px 3px;
 }
 
 .fe-tab-group {
@@ -50,12 +60,12 @@
 .fe-tab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 10px;
+  gap: 6px;
+  padding: 5px 9px;
   border: 0;
   background: transparent;
   color: var(--neu-text-secondary);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 500;
   cursor: pointer;
   min-width: 0;
@@ -98,9 +108,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
   border: var(--neu-border);
   background: var(--neu-surface);
   box-shadow: var(--neu-shadow-raised-xs);
@@ -115,17 +125,17 @@
 }
 
 /* ==========================================================================
-   Barra de Navegação e Ferramentas
+   Linha 2: Navegação, Caminho e Busca unificados
    ========================================================================== */
 
 .fe-toolbar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
-  padding: 9px 12px;
-  border-radius: 14px;
+  padding: 6px 8px;
+  border-radius: 12px;
   background: var(--neu-surface);
   border: var(--neu-border);
   box-shadow: var(--neu-shadow-raised-sm);
@@ -134,7 +144,7 @@
 .fe-nav-buttons {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-shrink: 0;
 }
 
@@ -142,10 +152,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
+  width: 30px;
+  height: 30px;
   padding: 0;
-  border-radius: 10px;
+  border-radius: 9px;
   border: var(--neu-border);
   background: var(--neu-surface);
   box-shadow: var(--neu-shadow-raised-xs);
@@ -169,14 +179,14 @@
 }
 
 .fe-path-bar {
-  flex: 1 1 250px;
-  min-width: 180px;
-  min-height: 34px;
+  flex: 1 1 220px;
+  min-width: 170px;
+  min-height: 32px;
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 8px;
-  border-radius: 10px;
+  padding: 2px 8px;
+  border-radius: 9px;
   background: var(--neu-surface-sunken);
   box-shadow: var(--neu-shadow-inset-xs);
   border: 1px solid var(--neu-divider);
@@ -278,33 +288,28 @@
 }
 
 /* ==========================================================================
-   Barra de Busca em destaque (linha própria, largura total)
+   Barra de Busca integrada na linha de navegação (larga e compacta)
    ========================================================================== */
 
 .fe-searchbar {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  flex-shrink: 0;
-  padding: 8px 10px;
-  border-radius: 14px;
-  background: var(--neu-surface);
-  border: var(--neu-border);
-  box-shadow: var(--neu-shadow-raised-sm);
+  flex: 1.45 1 380px;
+  min-width: 280px;
+  gap: 6px;
 }
 
 .fe-searchbar-field {
-  flex: 1 1 360px;
+  flex: 1 1 220px;
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 42px;
-  padding: 0 12px 0 14px;
-  border-radius: 12px;
+  gap: 7px;
+  min-height: 32px;
+  padding: 0 8px 0 10px;
+  border-radius: 9px;
   background: var(--neu-surface-sunken);
-  box-shadow: var(--neu-shadow-inset-sm);
+  box-shadow: var(--neu-shadow-inset-xs);
   border: 1px solid var(--neu-divider);
   color: var(--neu-text-muted);
   cursor: text;
@@ -318,7 +323,7 @@
 /* A cápsula inteira reage ao foco do input, como no DataTable. */
 .fe-searchbar-field:focus-within {
   border-color: var(--neu-accent);
-  box-shadow: var(--neu-shadow-inset-sm), 0 0 0 3px var(--neu-accent-soft);
+  box-shadow: var(--neu-shadow-inset-xs), 0 0 0 2px var(--neu-accent-soft);
 }
 
 .fe-searchbar-field:focus-within .fe-searchbar-icon,
@@ -337,7 +342,7 @@
   border: 0;
   background: transparent;
   color: var(--neu-text-title);
-  font-size: 0.92rem;
+  font-size: 0.82rem;
   font-weight: 500;
   outline: none;
 }
@@ -404,21 +409,21 @@
 
 .fe-search-scope {
   flex-shrink: 0;
-  height: 42px;
-  padding: 3px;
+  height: 32px;
+  padding: 2px;
 }
 
 .fe-scope-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   height: 100%;
-  padding: 0 12px;
+  padding: 0 9px;
   border: 0;
-  border-radius: 9px;
+  border-radius: 7px;
   background: transparent;
   color: var(--neu-text-muted);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -458,15 +463,15 @@
 .fe-pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 11px;
-  border-radius: 10px;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
   border: var(--neu-border);
   background: var(--neu-surface);
   box-shadow: var(--neu-shadow-raised-xs);
   color: var(--neu-text-primary);
-  font-size: 0.73rem;
+  font-size: 0.72rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -679,10 +684,68 @@
   white-space: nowrap;
 }
 
+.fe-pins-section {
+  border-radius: 10px;
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.fe-pins-section.is-drop-target {
+  background: var(--neu-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--neu-accent);
+}
+
 .fe-pin-row {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
+  border-radius: 10px;
+  transition: opacity 120ms ease;
+}
+
+.fe-pin-row.is-dragging {
+  opacity: 0.45;
+}
+
+.fe-pin-row.is-drop-before::before,
+.fe-pin-row.is-drop-after::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--neu-accent);
+  pointer-events: none;
+}
+
+.fe-pin-row.is-drop-before::before {
+  top: -1px;
+}
+
+.fe-pin-row.is-drop-after::after {
+  bottom: -1px;
+}
+
+.fe-pin-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  color: var(--neu-text-muted);
+  opacity: 0.45;
+  cursor: grab;
+  flex-shrink: 0;
+  transition: opacity 120ms ease, color 120ms ease;
+}
+
+.fe-pin-row:hover .fe-pin-grip {
+  opacity: 0.9;
+  color: var(--neu-text-secondary);
+}
+
+.fe-pin-row:active .fe-pin-grip {
+  cursor: grabbing;
 }
 
 .fe-pin-row .fe-side-item {

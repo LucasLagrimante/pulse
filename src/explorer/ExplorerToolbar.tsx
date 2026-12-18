@@ -13,18 +13,100 @@ import {
   Pencil,
   RefreshCw,
 } from "lucide-react";
-import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 
 import type { ExplorerTab, ViewMode } from "./types";
 
-type Props = {
+type ViewActionsProps = {
   activeTab: ExplorerTab;
   viewMode: ViewMode;
   showHidden: boolean;
   previewOpen: boolean;
+  onViewMode: (mode: ViewMode) => void;
+  onToggleHidden: () => void;
+  onNewFolder: () => void;
+  onTogglePreview: () => void;
+};
+
+export function ExplorerViewActions({
+  activeTab,
+  viewMode,
+  showHidden,
+  previewOpen,
+  onViewMode,
+  onToggleHidden,
+  onNewFolder,
+  onTogglePreview,
+}: ViewActionsProps) {
+  return (
+    <div className="fe-toolbar-actions">
+      <div className="fe-segmented" role="group" aria-label="Modo de visualização">
+        <button
+          type="button"
+          className={`fe-seg-btn${viewMode === "list" ? " is-active" : ""}`}
+          aria-label="Visualização em lista"
+          aria-pressed={viewMode === "list"}
+          title="Lista"
+          onClick={() => onViewMode("list")}
+        >
+          <List size={14} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className={`fe-seg-btn${viewMode === "grid" ? " is-active" : ""}`}
+          aria-label="Visualização em grade"
+          aria-pressed={viewMode === "grid"}
+          title="Grade"
+          onClick={() => onViewMode("grid")}
+        >
+          <LayoutGrid size={14} aria-hidden="true" />
+        </button>
+      </div>
+
+      <button
+        type="button"
+        className={`fe-pill-btn${showHidden ? " is-active" : ""}`}
+        aria-pressed={showHidden}
+        onClick={onToggleHidden}
+      >
+        {showHidden ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
+        <span>Ocultos</span>
+      </button>
+
+      <button
+        type="button"
+        className="fe-pill-btn"
+        disabled={!activeTab.currentPath || activeTab.loading || activeTab.listing?.isVirtual === true}
+        onClick={onNewFolder}
+      >
+        <FolderPlus size={13} aria-hidden="true" />
+        <span>Nova pasta</span>
+      </button>
+
+      <button
+        type="button"
+        className={`fe-icon-btn${previewOpen ? " is-active" : ""}`}
+        aria-label={previewOpen ? "Ocultar pré-visualização" : "Mostrar pré-visualização"}
+        aria-pressed={previewOpen}
+        title="Painel de pré-visualização"
+        onClick={onTogglePreview}
+      >
+        {previewOpen ? (
+          <PanelRightClose size={15} aria-hidden="true" />
+        ) : (
+          <PanelRightOpen size={15} aria-hidden="true" />
+        )}
+      </button>
+    </div>
+  );
+}
+
+type Props = {
+  activeTab: ExplorerTab;
   editingPath: boolean;
   pathDraft: string;
   pathInputRef: RefObject<HTMLInputElement | null>;
+  searchSlot?: ReactNode;
   onBack: () => void;
   onForward: () => void;
   onUp: () => void;
@@ -34,21 +116,15 @@ type Props = {
   onPathKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
   onCancelPathEdit: () => void;
   onNavigate: (path: string) => void;
-  onViewMode: (mode: ViewMode) => void;
-  onToggleHidden: () => void;
-  onNewFolder: () => void;
-  onTogglePreview: () => void;
 };
 
 export function ExplorerToolbar(props: Props) {
   const {
     activeTab,
-    viewMode,
-    showHidden,
-    previewOpen,
     editingPath,
     pathDraft,
     pathInputRef,
+    searchSlot,
     onBack,
     onForward,
     onUp,
@@ -58,10 +134,6 @@ export function ExplorerToolbar(props: Props) {
     onPathKeyDown,
     onCancelPathEdit,
     onNavigate,
-    onViewMode,
-    onToggleHidden,
-    onNewFolder,
-    onTogglePreview,
   } = props;
 
   return (
@@ -166,62 +238,7 @@ export function ExplorerToolbar(props: Props) {
           )}
         </div>
 
-        {/* Alternadores de visualização e ações da pasta */}
-        <div className="fe-toolbar-actions">
-          <div className="fe-segmented" role="group" aria-label="Modo de visualização">
-            <button
-              type="button"
-              className={`fe-seg-btn${viewMode === "list" ? " is-active" : ""}`}
-              aria-label="Visualização em lista"
-              aria-pressed={viewMode === "list"}
-              title="Lista"
-              onClick={() => onViewMode("list")}
-            >
-              <List size={14} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className={`fe-seg-btn${viewMode === "grid" ? " is-active" : ""}`}
-              aria-label="Visualização em grade"
-              aria-pressed={viewMode === "grid"}
-              title="Grade"
-              onClick={() => onViewMode("grid")}
-            >
-              <LayoutGrid size={14} aria-hidden="true" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            className={`fe-pill-btn${showHidden ? " is-active" : ""}`}
-            aria-pressed={showHidden}
-            onClick={onToggleHidden}
-          >
-            {showHidden ? <Eye size={13} aria-hidden="true" /> : <EyeOff size={13} aria-hidden="true" />}
-            <span>Ocultos</span>
-          </button>
-
-          <button
-            type="button"
-            className="fe-pill-btn"
-            disabled={!activeTab.currentPath || activeTab.loading || activeTab.listing?.isVirtual === true}
-            onClick={onNewFolder}
-          >
-            <FolderPlus size={13} aria-hidden="true" />
-            <span>Nova pasta</span>
-          </button>
-
-          <button
-            type="button"
-            className={`fe-icon-btn${previewOpen ? " is-active" : ""}`}
-            aria-label={previewOpen ? "Ocultar pré-visualização" : "Mostrar pré-visualização"}
-            aria-pressed={previewOpen}
-            title="Painel de pré-visualização"
-            onClick={onTogglePreview}
-          >
-            {previewOpen ? <PanelRightClose size={15} aria-hidden="true" /> : <PanelRightOpen size={15} aria-hidden="true" />}
-          </button>
-        </div>
+        {searchSlot}
       </header>
   );
 }

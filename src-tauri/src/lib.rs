@@ -14,6 +14,7 @@ pub mod disk_cleanup;
 pub mod domain;
 pub mod explorer_network;
 pub mod file_explorer;
+pub mod file_explorer_drag;
 pub mod hardware_telemetry;
 pub mod launcher;
 pub mod network_security;
@@ -346,6 +347,8 @@ pub fn run() {
             assistant::dictation_delete_entry,
             assistant::dictation_clear_history,
             assistant::dictation_reprocess_entry,
+            assistant::dictation_open_audio,
+            assistant::dictation_open_folder,
             assistant::vocabulary_learn,
             assistant::vocabulary_status,
             assistant::vocabulary_cancel,
@@ -415,6 +418,9 @@ pub fn run() {
             file_explorer::explorer_rename_entry,
             file_explorer::explorer_trash_entry,
             file_explorer::explorer_toggle_pin,
+            file_explorer::explorer_reorder_pins,
+            file_explorer::explorer_pin_at,
+            file_explorer_drag::explorer_start_drag,
             // Comandos reexportados em `uninstall::mod` nao podem ser
             // registrados: o `#[tauri::command]` gera itens ocultos
             // (`__cmd__*`) no modulo de origem, e o handler so os encontra no

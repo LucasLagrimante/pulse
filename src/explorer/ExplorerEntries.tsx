@@ -1,9 +1,13 @@
 import { ArrowUpDown, Folder } from "lucide-react";
-import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+  MouseEvent as ReactMouseEvent,
+} from "react";
 
 import { StatePanel } from "../ui/StatePanel";
 import { EntryGlyph } from "./icons";
-import { entryTypeLabel, formatExplorerDate, formatExplorerSize } from "./model";
+import { canDragEntryOut, entryTypeLabel, formatExplorerDate, formatExplorerSize } from "./model";
 import type { ExplorerEntry, ExplorerTab, SortColumn, SortDirection, ViewMode } from "./types";
 
 type Props = {
@@ -19,6 +23,7 @@ type Props = {
   onSortClick: (column: SortColumn) => void;
   onContextMenu: (event: ReactMouseEvent, entry: ExplorerEntry) => void;
   onEntryKeyDown: (event: ReactKeyboardEvent, entry: ExplorerEntry) => void;
+  onStartDrag?: (entry: ExplorerEntry) => void;
   onReload: () => void;
   onNavigate: (path: string) => void;
 };
@@ -37,9 +42,21 @@ export function ExplorerEntries(props: Props) {
     onSortClick,
     onContextMenu,
     onEntryKeyDown,
+    onStartDrag,
     onReload,
     onNavigate,
   } = props;
+
+  const handleDragStart = (event: ReactDragEvent, entry: ExplorerEntry) => {
+    if (!canDragEntryOut(entry)) {
+      event.preventDefault();
+      return;
+    }
+    // Cancela o drag HTML5 padrão do WebView para delegar ao drag nativo do SO
+    // (OLE CF_HDROP no Windows / text/uri-list GTK no Linux).
+    event.preventDefault();
+    onStartDrag?.(entry);
+  };
 
   return (
           <div className="fe-entries-scroll">
@@ -128,10 +145,12 @@ export function ExplorerEntries(props: Props) {
                 <tbody>
                   {visibleEntries.map(entry => {
                     const selected = activeTab.selectedPath === entry.path;
+                    const draggable = canDragEntryOut(entry);
                     return (
                       <tr
                         key={entry.path}
                         tabIndex={0}
+                        draggable={draggable}
                         aria-selected={selected}
                         className={`fe-row${selected ? " is-selected" : ""}${entry.isHidden ? " is-hidden-entry" : ""}`}
                         onClick={() =>
@@ -140,6 +159,7 @@ export function ExplorerEntries(props: Props) {
                         onDoubleClick={() => void onOpenEntry(entry)}
                         onContextMenu={e => onContextMenu(e, entry)}
                         onKeyDown={e => onEntryKeyDown(e, entry)}
+                        onDragStart={e => handleDragStart(e, entry)}
                       >
                         <td>
                           <div className="fe-cell-name">
@@ -168,11 +188,13 @@ export function ExplorerEntries(props: Props) {
               <div className="fe-grid" role="list">
                 {visibleEntries.map(entry => {
                   const selected = activeTab.selectedPath === entry.path;
+                  const draggable = canDragEntryOut(entry);
                   return (
                     <button
                       key={entry.path}
                       type="button"
                       role="listitem"
+                      draggable={draggable}
                       aria-pressed={selected}
                       className={`fe-card${selected ? " is-selected" : ""}${entry.isHidden ? " is-hidden-entry" : ""}`}
                       onClick={() =>
@@ -181,6 +203,7 @@ export function ExplorerEntries(props: Props) {
                       onDoubleClick={() => void onOpenEntry(entry)}
                       onContextMenu={e => onContextMenu(e, entry)}
                       onKeyDown={e => onEntryKeyDown(e, entry)}
+                      onDragStart={e => handleDragStart(e, entry)}
                     >
                       <EntryGlyph entry={entry} size={28} />
                       <span className="fe-card-name" title={entry.name}>

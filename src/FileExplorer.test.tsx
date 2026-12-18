@@ -721,4 +721,49 @@ describe("FileExplorer network locations", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByText(/senha ficou guardada no cofre/)).toBeInTheDocument();
   });
+
+  it("initiates native drag-out for files and reorders pinned folders", async () => {
+    const listings = makeListings();
+    const initialPins = [
+      { name: "Alpha", path: "C:\\Alpha", pinnedAtUnixMs: 1 },
+      { name: "Beta", path: "C:\\Beta", pinnedAtUnixMs: 2 },
+    ];
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "explorer_get_quick_access") {
+        return Promise.resolve({ ...makeQuickAccess(), pins: initialPins }) as never;
+      }
+      if (command === "explorer_list_directory") {
+        const { path } = args as { path: string };
+        return Promise.resolve(listings[path] ?? listings["C:\\Users\\dev"]) as never;
+      }
+      if (command === "explorer_start_drag") {
+        return Promise.resolve({ effect: "copy" }) as never;
+      }
+      if (command === "explorer_reorder_pins") {
+        const { paths } = args as { paths: string[] };
+        const byPath = new Map(initialPins.map(p => [p.path, p]));
+        return Promise.resolve(paths.map(p => byPath.get(p)!)) as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+
+    render(<FileExplorer />);
+    const fileRow = (await screen.findByText("notas.md")).closest("tr")!;
+    fireEvent.dragStart(fileRow);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("explorer_start_drag", {
+        paths: ["C:\\Users\\dev\\notas.md"],
+      });
+    });
+
+    const alphaBtn = screen.getByRole("button", { name: "Alpha" });
+    fireEvent.keyDown(alphaBtn, { key: "ArrowDown", altKey: true });
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("explorer_reorder_pins", {
+        paths: ["C:\\Beta", "C:\\Alpha"],
+      });
+    });
+  });
 });

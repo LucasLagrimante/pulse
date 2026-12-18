@@ -99,6 +99,56 @@ export function isPathPinned(pins: PinnedFolder[], path: string): boolean {
   return pins.some(pin => pathsEqual(pin.path, path));
 }
 
+/**
+ * Calcula a nova ordem dos favoritos ao arrastar `fromPath` para antes ou
+ * depois de `targetPath`. Retorna a mesma referência se não houver mudança.
+ */
+export function reorderPinsList(
+  pins: PinnedFolder[],
+  fromPath: string,
+  targetPath: string,
+  position: "before" | "after",
+): PinnedFolder[] {
+  const fromIdx = pins.findIndex(p => pathsEqual(p.path, fromPath));
+  const targetIdx = pins.findIndex(p => pathsEqual(p.path, targetPath));
+  if (fromIdx === -1 || targetIdx === -1 || fromIdx === targetIdx) {
+    return pins;
+  }
+
+  const next = [...pins];
+  const [moved] = next.splice(fromIdx, 1);
+  let insertIdx = next.findIndex(p => pathsEqual(p.path, targetPath));
+  if (insertIdx === -1) return pins;
+  if (position === "after") {
+    insertIdx += 1;
+  }
+  next.splice(insertIdx, 0, moved);
+
+  const unchanged = next.every((pin, idx) => pathsEqual(pin.path, pins[idx].path));
+  return unchanged ? pins : next;
+}
+
+/** Move um favorito uma posição acima (`-1`) ou abaixo (`1`). */
+export function movePinByOffset(
+  pins: PinnedFolder[],
+  path: string,
+  delta: -1 | 1,
+): PinnedFolder[] {
+  const idx = pins.findIndex(p => pathsEqual(p.path, path));
+  if (idx === -1) return pins;
+  const targetIdx = idx + delta;
+  if (targetIdx < 0 || targetIdx >= pins.length) return pins;
+  const next = [...pins];
+  const [moved] = next.splice(idx, 1);
+  next.splice(targetIdx, 0, moved);
+  return next;
+}
+
+/** Itens locais (não virtuais `smb://`) podem ser arrastados para outros apps. */
+export function canDragEntryOut(entry: ExplorerEntry): boolean {
+  return entry.path.trim() !== "" && !isNetworkPath(entry.path);
+}
+
 export function folderTitleFromPath(path: string): string {
   const trimmed = path.trim();
   if (!trimmed) return "Explorador";

@@ -138,4 +138,27 @@ describe("ExplorerEntries — lista e grade", () => {
     fireEvent.click(screen.getByRole("button", { name: /Tamanho/ }));
     expect(handlers.onSortClick).toHaveBeenCalledWith("size");
   });
+
+  it("permite arrastar itens locais para fora e ignora locais virtuais smb://", () => {
+    const onStartDrag = vi.fn();
+    const virtualShare = makeEntry({
+      name: "Servidor",
+      path: "smb://servidor/share",
+      isDir: true,
+      extension: null,
+      sizeBytes: null,
+    });
+    renderEntries({ visibleEntries: [file, virtualShare], onStartDrag });
+
+    const fileRow = screen.getByText("notas.md").closest("tr")!;
+    expect(fileRow).toHaveAttribute("draggable", "true");
+    fireEvent.dragStart(fileRow);
+    expect(onStartDrag).toHaveBeenCalledWith(file);
+
+    onStartDrag.mockClear();
+    const virtualRow = screen.getByText("Servidor").closest("tr")!;
+    expect(virtualRow).toHaveAttribute("draggable", "false");
+    fireEvent.dragStart(virtualRow);
+    expect(onStartDrag).not.toHaveBeenCalled();
+  });
 });
