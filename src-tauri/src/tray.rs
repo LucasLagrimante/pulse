@@ -830,6 +830,9 @@ fn show_main_internal(app: &AppHandle) -> Result<(), String> {
 
 fn toggle_flyout_internal(app: &AppHandle) -> Result<(), String> {
     if let Some(flyout) = app.get_webview_window("tray-flyout") {
+        // Abertura/fechamento pela bandeja do sistema não usa a âncora do Pulse Shell.
+        #[cfg(any(windows, target_os = "linux"))]
+        crate::custom_dock::clear_popup_anchor();
         let is_visible = flyout.is_visible().unwrap_or(false);
         if is_visible {
             let _ = flyout.emit("pulse://foreground-changed", false);
@@ -984,6 +987,21 @@ pub fn resize_tray_flyout(app: AppHandle, logical_height: f64) -> Result<(), Str
     } else {
         1.0
     };
+    #[cfg(any(windows, target_os = "linux"))]
+    let anchor = crate::custom_dock::current_popup_anchor();
+
+    #[cfg(any(windows, target_os = "linux"))]
+    let max_logical_h = if let Some(anchor) = anchor {
+        crate::custom_dock::popup_max_logical_height(anchor, scale)
+    } else {
+        flyout
+            .current_monitor()
+            .ok()
+            .flatten()
+            .map(|m| (f64::from(m.work_area().size.height) / scale - 24.0).clamp(240.0, 740.0))
+            .unwrap_or(700.0)
+    };
+    #[cfg(not(any(windows, target_os = "linux")))]
     let max_logical_h = flyout
         .current_monitor()
         .ok()
@@ -1002,7 +1020,20 @@ pub fn resize_tray_flyout(app: AppHandle, logical_height: f64) -> Result<(), Str
         .set_size(tauri::Size::Logical(tauri::LogicalSize::new(
             current_w, target_h,
         )))
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Some(anchor) = anchor {
+        // Recalcula Y para manter popups ancorados acima da Dock (ou abaixo da barra)
+        // colados à borda certa quando a altura real do conteúdo diverge da estimativa.
+        let pos_y = crate::custom_dock::popup_y_for_anchor(anchor, target_h, scale);
+        crate::window_shape::apply_rounded(&flyout, 20.0);
+        if let Ok(pos) = flyout.outer_position() {
+            let _ = flyout.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
+                pos.x, pos_y,
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Abre ou foca a janela independente do Explorador de Arquivos do Pulse (`"files"`).
