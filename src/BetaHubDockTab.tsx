@@ -60,6 +60,8 @@ export type BetaHubDockTabProps = {
   config: BetaFeaturesConfig;
   busyKey: string | null;
   candidates: DockAppCandidate[];
+  /** Falha da varredura de candidatos; a lista vazia nesse caso não é "nada disponível". */
+  candidatesError: string | null;
   displayedWidgets: DockWidget[];
   inactiveWidgets: DockWidget[];
   activeWidgetIds: TopBarWidgetId[];
@@ -96,6 +98,7 @@ export function BetaHubDockTab({
   config,
   busyKey,
   candidates,
+  candidatesError,
   displayedWidgets,
   inactiveWidgets,
   activeWidgetIds,
@@ -916,7 +919,11 @@ export function BetaHubDockTab({
                               {isLinux ? "Aplicativos disponíveis para fixar" : "Janelas abertas disponíveis para fixar"}
                             </h4>
                           </div>
-                          {unpinnedCandidates.length === 0 ? (
+                          {candidatesError ? (
+                            <p className="beta-unavailable" role="alert">
+                              {candidatesError}
+                            </p>
+                          ) : unpinnedCandidates.length === 0 ? (
                             <p className="beta-unavailable">
                               {candidates.length === 0
                                 ? "Nenhuma janela elegível encontrada agora. Abra um aplicativo ou clique em Atualizar lista."
