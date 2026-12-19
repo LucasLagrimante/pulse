@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  actionPinProblems,
   guardProblems,
   jobBlocks,
   jobCondition,
@@ -345,5 +346,57 @@ describe("trava da corrida na main (#81)", () => {
       "  build-linux:\n    if: false\n    needs: publicar\n"
     );
     expect(guardProblems(yaml)).toEqual([]);
+  });
+});
+
+describe("pinagem das actions por SHA (issue #113)", () => {
+  const SHA = "11d5960a326750d5838078e36cf38b85af677262";
+
+  it("aceita action pinada por SHA com a versão só no comentário", () => {
+    const yaml = [
+      "jobs:",
+      "  build:",
+      "    steps:",
+      `      - uses: actions/checkout@${SHA} # v4.4.0`,
+      "      - uses: ./.github/actions/local",
+      "      - uses: docker://alpine:3.20",
+      "",
+    ].join("\n");
+    expect(actionPinProblems(yaml)).toEqual([]);
+  });
+
+  it("acusa tag móvel e uses sem ref", () => {
+    const yaml = [
+      "jobs:",
+      "  build:",
+      "    steps:",
+      "      - uses: actions/checkout@v4",
+      "      - uses: Swatinem/rust-cache@v2 # v2.9.3",
+      "      - uses: actions/setup-node",
+      "",
+    ].join("\n");
+    expect(actionPinProblems(yaml)).toEqual([
+      "actions/checkout@v4: não está pinada por SHA de 40 hex",
+      "Swatinem/rust-cache@v2: não está pinada por SHA de 40 hex",
+      "actions/setup-node: uses sem ref (use @<sha> de 40 hex)",
+    ]);
+  });
+
+  it("todo workflow real pina as actions por SHA de 40 hex", () => {
+    const dir = join(cwd(), ".github", "workflows");
+    const files = readdirSync(dir).filter(
+      name => name.endsWith(".yml") || name.endsWith(".yaml")
+    );
+    expect(files.length).toBeGreaterThanOrEqual(3);
+    for (const name of files) {
+      expect(actionPinProblems(readFileSync(join(dir, name), "utf8"))).toEqual([]);
+    }
+  });
+
+  it("o controle negativo pega o release.yml sem pinagem", () => {
+    const dir = join(cwd(), ".github", "workflows");
+    const text = readFileSync(join(dir, "release.yml"), "utf8");
+    const unpinned = text.replace(/@[0-9a-f]{40}/g, "@v4");
+    expect(actionPinProblems(unpinned).length).toBeGreaterThan(0);
   });
 });

@@ -287,3 +287,32 @@ export function guardProblems(text) {
   problems.push(...landingSyncMirrorProblems(text));
   return problems;
 }
+
+// Actions de terceiro rodam com o que o repositório delas entregar: `@v4` é
+// uma tag móvel e um comprometimento da action executa no job com
+// `contents: write` e `SIGNPATH_API_TOKEN` (issue #113). Pinagem por SHA de
+// commit de 40 hex; a versão legível viaja só no comentário, que a leitura
+// descarta. Action local (`./`) e `docker://` não têm ref de git para pinar.
+const COMMIT_SHA = /^[0-9a-f]{40}$/;
+
+/** Problemas de pinagem de actions; vazio = todo `uses:` externo está em SHA. */
+export function actionPinProblems(text) {
+  const problems = [];
+  for (const line of stripYamlComments(text).split(/\r?\n/)) {
+    const match = line.match(/^\s*(?:-\s+)?uses:\s*["']?([^\s"']+)["']?\s*$/);
+    if (!match) continue;
+    const ref = match[1];
+    if (ref.startsWith("./") || ref.startsWith("docker://")) continue;
+    const at = ref.lastIndexOf("@");
+    if (at === -1) {
+      problems.push(`${ref}: uses sem ref (use @<sha> de 40 hex)`);
+      continue;
+    }
+    const action = ref.slice(0, at);
+    const pin = ref.slice(at + 1);
+    if (!COMMIT_SHA.test(pin)) {
+      problems.push(`${action}@${pin}: não está pinada por SHA de 40 hex`);
+    }
+  }
+  return problems;
+}
