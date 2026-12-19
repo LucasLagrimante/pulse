@@ -124,13 +124,23 @@ pub fn collect(widgets: &[String]) -> ShellDockWidgetsSnapshot {
 
 /// Leituras dos widgets ligados na configuração salva.
 #[tauri::command]
-pub async fn get_shell_dock_widgets() -> ShellDockWidgetsSnapshot {
-    tauri::async_runtime::spawn_blocking(|| {
+pub async fn get_shell_dock_widgets() -> Result<ShellDockWidgetsSnapshot, String> {
+    let started = Instant::now();
+    let result = tauri::async_runtime::spawn_blocking(|| {
         let config = crate::beta_features::load();
         collect(&config.dock_widgets)
     })
     .await
-    .unwrap_or_default()
+    .map_err(|cause| format!("A leitura dos widgets da Dock falhou: {cause}"));
+    if result.is_err() {
+        crate::debug::record_result(
+            "shell_dock_widgets",
+            started.elapsed().as_millis(),
+            &result,
+            "Não foi possível ler os widgets da Dock",
+        );
+    }
+    result
 }
 
 /// Abre uma pasta no gerenciador de arquivos sem esperar por ele.

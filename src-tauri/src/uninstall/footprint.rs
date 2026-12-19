@@ -860,10 +860,22 @@ pub fn measure_apps(app_ids: &[String]) -> Vec<AppFootprint> {
 
 /// Mede programa + dados de até `BATCH_MAX_APPS` apps no modo rápido.
 #[tauri::command]
-pub async fn measure_installed_app_sizes(app_ids: Vec<String>) -> Vec<AppFootprint> {
-    tauri::async_runtime::spawn_blocking(move || measure_apps(&app_ids))
+pub async fn measure_installed_app_sizes(
+    app_ids: Vec<String>,
+) -> Result<Vec<AppFootprint>, String> {
+    // Panic no worker não pode virar `[]`: o front tentaria de novo até desistir e
+    // cairia na estimativa do instalador como se a medição não existisse.
+    let started = Instant::now();
+    let result = tauri::async_runtime::spawn_blocking(move || measure_apps(&app_ids))
         .await
-        .unwrap_or_default()
+        .map_err(|cause| format!("A medição dos aplicativos instalados falhou: {cause}"));
+    crate::debug::record_result(
+        "measure_installed_app_sizes",
+        started.elapsed().as_millis(),
+        &result,
+        "Não foi possível medir o tamanho dos aplicativos instalados",
+    );
+    result
 }
 
 /// Libera a trava do modo completo mesmo se a medição entrar em pânico.
