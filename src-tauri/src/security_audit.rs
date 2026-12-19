@@ -1173,14 +1173,39 @@ pub async fn run_remote_access_audit() -> RemoteAccessAudit {
 }
 
 // ---------------------------------------------------------------------------
+// Combinação das famílias TCP (IPv4 + IPv6)
+// ---------------------------------------------------------------------------
+
+/// Combina a coleta TCP das duas famílias sem esconder cobertura parcial.
+/// Falha do IPv4 deixa a tabela inteira indisponível; falha do IPv6 preserva as
+/// linhas IPv4 já coletadas, mas marca a coleta como parcial para o relatório não
+/// exibir conexões incompletas como se fossem completas.
+#[cfg(any(test, windows, target_os = "linux"))]
+fn combine_tcp_families(
+    ipv4: Result<Vec<RawTcpSocket>, String>,
+    ipv6: Result<Vec<RawTcpSocket>, String>,
+) -> (Option<Vec<RawTcpSocket>>, Option<String>) {
+    match ipv4 {
+        Err(err) => (None, Some(err)),
+        Ok(mut rows) => match ipv6 {
+            Ok(more) => {
+                rows.extend(more);
+                (Some(rows), None)
+            }
+            Err(err) => (Some(rows), Some(format!("Coleta parcial: TCP IPv6: {err}"))),
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Coleta Windows (100% Win32 nativo + qwinsta oculto)
 // ---------------------------------------------------------------------------
 
 #[cfg(windows)]
 mod platform {
     use super::{
-        build_audit_report, parse_qwinsta_output, RawProcess, RawTcpSocket, RdpConfiguration,
-        RemoteAccessAudit, RemoteSessionEntry,
+        build_audit_report, combine_tcp_families, parse_qwinsta_output, RawProcess, RawTcpSocket,
+        RdpConfiguration, RemoteAccessAudit, RemoteSessionEntry,
     };
     use crate::process::hidden_command;
     use std::ffi::OsStr;
@@ -1220,10 +1245,7 @@ mod platform {
         let elevated = is_elevated();
         let rdp_config = read_rdp_config();
         let (sessions, sessions_err) = collect_sessions();
-        let (sockets, sockets_err) = match collect_tcp_sockets() {
-            Ok(list) => (Some(list), None),
-            Err(err) => (None, Some(err)),
-        };
+        let (sockets, sockets_err) = collect_tcp_sockets();
         let (processes, processes_err) = match collect_processes() {
             Ok(list) => (Some(list), None),
             Err(err) => (None, Some(err)),
@@ -1404,14 +1426,12 @@ mod platform {
         }
     }
 
-    fn collect_tcp_sockets() -> Result<Vec<RawTcpSocket>, String> {
-        let mut out = Vec::new();
-        collect_tcp_family(AF_INET, &mut out)?;
-        let _ = collect_tcp_family(AF_INET6, &mut out);
-        Ok(out)
+    fn collect_tcp_sockets() -> (Option<Vec<RawTcpSocket>>, Option<String>) {
+        combine_tcp_families(collect_tcp_family(AF_INET), collect_tcp_family(AF_INET6))
     }
 
-    fn collect_tcp_family(af: u32, out: &mut Vec<RawTcpSocket>) -> Result<(), String> {
+    fn collect_tcp_family(af: u32) -> Result<Vec<RawTcpSocket>, String> {
+        let mut out = Vec::new();
         let mut size: u32 = 0;
         let first =
             unsafe { GetExtendedTcpTable(None, &mut size, false, af, TCP_TABLE_OWNER_PID_ALL, 0) };
@@ -1419,7 +1439,7 @@ mod platform {
             return Err(format!("GetExtendedTcpTable retornou {first}"));
         }
         if size == 0 {
-            return Ok(());
+            return Ok(out);
         }
 
         let mut buffer = vec![0u8; size as usize + TABLE_SLACK];
@@ -1501,7 +1521,7 @@ mod platform {
                 });
             }
         }
-        Ok(())
+        Ok(out)
     }
 
     fn collect_processes() -> Result<Vec<RawProcess>, String> {
@@ -1604,10 +1624,7 @@ mod platform {
 
         let rdp_config = read_linux_rdp_config(xrdp_pid);
         let (sessions, sessions_err) = collect_linux_sessions();
-        let (sockets, sockets_err) = match collect_proc_tcp() {
-            Ok(list) => (Some(list), None),
-            Err(err) => (None, Some(err)),
-        };
+        let (sockets, sockets_err) = collect_proc_tcp();
 
         build_audit_report(
             rdp_config,
@@ -1678,19 +1695,19 @@ mod platform {
         }
     }
 
-    fn collect_proc_tcp() -> Result<Vec<RawTcpSocket>, String> {
+    fn collect_proc_tcp() -> (Option<Vec<RawTcpSocket>>, Option<String>) {
         let inode_to_pid = map_socket_inodes();
-        let mut sockets = Vec::new();
-
-        if let Ok(v4) = fs::read_to_string("/proc/net/tcp") {
-            parse_proc_tcp_table(&v4, false, &inode_to_pid, &mut sockets);
-        } else {
-            return Err("Não foi possível ler /proc/net/tcp".to_string());
-        }
-        if let Ok(v6) = fs::read_to_string("/proc/net/tcp6") {
-            parse_proc_tcp_table(&v6, true, &inode_to_pid, &mut sockets);
-        }
-        Ok(sockets)
+        let collect = |path: &str, is_ipv6: bool| -> Result<Vec<RawTcpSocket>, String> {
+            let content =
+                fs::read_to_string(path).map_err(|_| format!("Não foi possível ler {path}"))?;
+            let mut sockets = Vec::new();
+            parse_proc_tcp_table(&content, is_ipv6, &inode_to_pid, &mut sockets);
+            Ok(sockets)
+        };
+        super::combine_tcp_families(
+            collect("/proc/net/tcp", false),
+            collect("/proc/net/tcp6", true),
+        )
     }
 
     fn map_socket_inodes() -> HashMap<u64, u32> {
@@ -2005,5 +2022,88 @@ mod tests {
 
         let custom = "[Globals]\n; comment\nport=tcp://:3395\n[Logging]\nport=9999\n";
         assert_eq!(parse_xrdp_ini_port(custom), Some(3395));
+    }
+
+    fn ipv4_listening_socket(pid: u32, local_port: u16) -> RawTcpSocket {
+        RawTcpSocket {
+            pid,
+            is_listening: true,
+            local_address: "0.0.0.0".to_string(),
+            local_port,
+            remote_address: None,
+            remote_port: None,
+        }
+    }
+
+    #[test]
+    fn ipv6_failure_keeps_ipv4_rows_and_marks_partial() {
+        let (rows, reason) = combine_tcp_families(
+            Ok(vec![ipv4_listening_socket(900, 3389)]),
+            Err("GetExtendedTcpTable retornou 50".to_string()),
+        );
+
+        let rows = rows.expect("linhas IPv4 devem ser preservadas");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].local_port, 3389);
+        assert_eq!(
+            reason.as_deref(),
+            Some("Coleta parcial: TCP IPv6: GetExtendedTcpTable retornou 50")
+        );
+    }
+
+    #[test]
+    fn ipv4_failure_keeps_table_unavailable() {
+        let (rows, reason) = combine_tcp_families(
+            Err("GetExtendedTcpTable retornou 87".to_string()),
+            Ok(vec![ipv4_listening_socket(900, 3389)]),
+        );
+
+        assert!(rows.is_none());
+        assert_eq!(reason.as_deref(), Some("GetExtendedTcpTable retornou 87"));
+    }
+
+    #[test]
+    fn both_tcp_families_ok_merge_without_partial_reason() {
+        let (rows, reason) = combine_tcp_families(
+            Ok(vec![ipv4_listening_socket(900, 3389)]),
+            Ok(vec![ipv4_listening_socket(901, 3390)]),
+        );
+
+        assert_eq!(rows.expect("duas linhas").len(), 2);
+        assert!(reason.is_none());
+    }
+
+    #[test]
+    fn partial_ipv6_failure_reaches_report_with_ipv4_connections() {
+        let (sockets, reason) = combine_tcp_families(
+            Ok(vec![ipv4_listening_socket(900, 3389)]),
+            Err("GetExtendedTcpTable retornou 50".to_string()),
+        );
+
+        let audit = build_audit_report(
+            disabled_rdp_cfg(3389),
+            Vec::new(),
+            None,
+            sockets,
+            reason,
+            Some(Vec::new()),
+            None,
+            false,
+        );
+
+        assert_eq!(
+            audit.connections_unavailable_reason.as_deref(),
+            Some("Coleta parcial: TCP IPv6: GetExtendedTcpTable retornou 50")
+        );
+        assert_eq!(audit.connections.len(), 1);
+        assert_eq!(audit.connections[0].local_port, 3389);
+        assert_ne!(audit.verdict, AuditVerdict::Clean);
+        let network = audit
+            .checks
+            .iter()
+            .find(|c| c.id == "network_rdp")
+            .expect("checagem de rede presente");
+        assert_eq!(network.status, CheckStatus::Unavailable);
+        assert!(network.summary.contains("Coleta parcial"));
     }
 }
