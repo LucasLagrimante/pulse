@@ -26,6 +26,8 @@ import "./ShellDock.css";
 
 const POLL_MS = 500;
 const ignore = () => undefined;
+/** Falha de IPC vira texto visível: o erro real do backend quando é string. */
+const errorText = (error: unknown) => (typeof error === "string" && error ? error : "Falha ao ler a Dock.");
 const MENU_ITEM_HEIGHT = 32;
 const MENU_PAD = 6;
 const MENU_WIDTH = 220;
@@ -100,8 +102,9 @@ function menuHeight(entries: readonly DockMenuEntry[]): number {
   );
 }
 
-function useDockSnapshot(): [ShellDockSnapshot | null, () => void] {
+function useDockSnapshot(): [ShellDockSnapshot | null, () => void, string | null] {
   const [snapshot, setSnapshot] = useState<ShellDockSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const disposed = useRef(false);
 
   const refresh = useCallback(() => {
@@ -110,8 +113,11 @@ function useDockSnapshot(): [ShellDockSnapshot | null, () => void] {
         if (disposed.current) return;
         const next = parseShellDockSnapshot(value);
         setSnapshot(prev => (sameShellDockSnapshot(prev, next) ? prev : next));
+        setError(null);
       })
-      .catch(ignore);
+      .catch(cause => {
+        if (!disposed.current) setError(errorText(cause));
+      });
   }, []);
 
   useEffect(() => {
@@ -128,7 +134,7 @@ function useDockSnapshot(): [ShellDockSnapshot | null, () => void] {
     };
   }, [refresh]);
 
-  return [snapshot, refresh];
+  return [snapshot, refresh, error];
 }
 
 function useDockIcons(items: readonly ShellDockItem[]): Record<string, string | null> {
@@ -169,7 +175,7 @@ function DockIcon({ item, src, size }: { item: ShellDockItem; src: string | null
 
 /** Dock do Pulse Shell renderizada em webview (Linux). */
 export function ShellDock() {
-  const [snapshot, refresh] = useDockSnapshot();
+  const [snapshot, refresh, snapshotError] = useDockSnapshot();
   const items = useMemo(() => snapshot?.items ?? [], [snapshot]);
   const icons = useDockIcons(items);
   const [pointerX, setPointerX] = useState<number | null>(null);
@@ -439,6 +445,11 @@ export function ShellDock() {
         style={{ width: pillWidth }}
         onMouseEnter={() => setInput("expanded")}
       >
+        {snapshot == null && snapshotError && (
+          <p className="shell-dock-error" role="alert" title={snapshotError}>
+            Dock indisponível
+          </p>
+        )}
         <div className="shell-dock-track">
           {slots.map((slot, slotIndex) => {
             if (slot.kind === "sep") {

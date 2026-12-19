@@ -227,6 +227,15 @@ html[data-window="shell-topbar"] #root {
   flex: none;
 }
 
+/* Falha de leitura de um widget: texto no lugar do valor, nunca espaço vazio. */
+.shell-topbar-alert {
+  color: var(--neu-danger);
+  max-width: 220px;
+  overflow: hidden;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 /* Bandeja do sistema (StatusNotifierItem). */
 .shell-topbar-tray-item {
   padding: 0 6px;

@@ -389,4 +389,33 @@ describe("ShellTopBar", () => {
     await screen.findByText("37%");
     expect(document.querySelector('button[data-widget="media"]')).toBeNull();
   });
+
+  it("mostra aviso quando a leitura da Barra Superior falha", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_topbar_snapshot") {
+        return Promise.reject("A leitura da Barra Superior falhou: panic no coletor") as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+    render(<ShellTopBar />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Barra Superior indisponível");
+    expect(alert).toHaveAttribute("title", expect.stringContaining("panic no coletor"));
+  });
+
+  it("mostra aviso na bandeja quando a leitura dos itens falha", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_topbar_snapshot") {
+        return Promise.resolve({ ...snapshot, widgets: ["cpu", "tray", "clock"] }) as never;
+      }
+      if (command === "get_shell_tray_items") {
+        return Promise.reject("A leitura da bandeja do sistema falhou: panic no host") as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+    render(<ShellTopBar />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Bandeja indisponível");
+    expect(alert).toHaveAttribute("title", expect.stringContaining("panic no host"));
+  });
 });

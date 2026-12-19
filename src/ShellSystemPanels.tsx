@@ -75,6 +75,7 @@ const errorText = (error: unknown) => (typeof error === "string" ? error : "Oper
 
 export function ShellNetworkPanel({ isForeground }: { isForeground: boolean | null }) {
   const [status, setStatus] = useState<ShellNetworkStatus | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [showAll, setShowAll] = useState(false);
@@ -83,9 +84,14 @@ export function ShellNetworkPanel({ isForeground }: { isForeground: boolean | nu
   const load = useCallback((rescan = false) => {
     return invoke<unknown>("get_shell_network_status", { rescan })
       .then(value => {
-        if (!disposed.current) setStatus(parseShellNetworkStatus(value));
+        if (disposed.current) return;
+        setStatus(parseShellNetworkStatus(value));
+        setLoadError(null);
       })
-      .catch(() => undefined);
+      .catch(error => {
+        // Falha de leitura não pode ficar em "Lendo conexões…": mostra o motivo.
+        if (!disposed.current) setLoadError(errorText(error));
+      });
   }, []);
 
   useEffect(() => {
@@ -129,7 +135,15 @@ export function ShellNetworkPanel({ isForeground }: { isForeground: boolean | nu
   };
 
   if (status == null) {
-    return <section className="shell-net" aria-label="Rede"><p className="shell-net-muted">Lendo conexões…</p></section>;
+    return (
+      <section className="shell-net" aria-label="Rede">
+        {loadError ? (
+          <p className="shell-net-muted" role="alert">{loadError}</p>
+        ) : (
+          <p className="shell-net-muted">Lendo conexões…</p>
+        )}
+      </section>
+    );
   }
 
   const networks = showAll ? status.networks : status.networks.slice(0, VISIBLE_NETWORKS);

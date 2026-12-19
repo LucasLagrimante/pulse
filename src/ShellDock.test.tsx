@@ -151,4 +151,17 @@ describe("ShellDock", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Abrir Pulse Arquivos" }));
     expect(invoke).toHaveBeenCalledWith("show_files_window", { initialPath: null });
   });
+
+  it("mostra o motivo quando a leitura da Dock falha em vez de uma pílula vazia", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_dock_snapshot") {
+        return Promise.reject("A leitura da Dock falhou: panic na coleta") as never;
+      }
+      return Promise.resolve(undefined) as never;
+    });
+    render(<ShellDock />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Dock indisponível");
+    expect(alert).toHaveAttribute("title", expect.stringContaining("panic na coleta"));
+  });
 });
