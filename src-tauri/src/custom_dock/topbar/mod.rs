@@ -2,6 +2,7 @@
 //!
 //! Renderizada com `ID2D1DCRenderTarget` + DIB 32-bit pré-multiplicada + `UpdateLayeredWindow`.
 
+mod bar_layout;
 mod events;
 mod input;
 mod layout;
