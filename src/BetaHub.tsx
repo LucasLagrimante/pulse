@@ -246,6 +246,7 @@ export function BetaHub({
   const [dockStatus, setDockStatus] = useState<DockStatus | null>(null);
   const [winKeyAdmin, setWinKeyAdmin] = useState<WinKeyAdminState>("unsupported");
   const [candidates, setCandidates] = useState<DockAppCandidate[]>([]);
+  const [candidatesError, setCandidatesError] = useState<string | null>(null);
   const [loadingCandidates, setLoadingCandidates] = useState(false);
   const [quotaOptions, setQuotaOptions] = useState<QuotaProviderOption[]>([]);
   const [peripheralOptions, setPeripheralOptions] = useState<{ id: string; name: string }[]>([]);
@@ -332,8 +333,11 @@ export function BetaHub({
     try {
       const list = await invoke<DockAppCandidate[]>("list_dock_candidates");
       if (Array.isArray(list)) setCandidates(list);
-    } catch {
-      // Ignora em plataformas não suportadas
+      setCandidatesError(null);
+    } catch (cause) {
+      // Falha de varredura não é lista vazia: a aba mostra o motivo em vez de
+      // "nenhuma janela elegível". Plataforma sem Dock devolve Ok([]) no backend.
+      setCandidatesError(String(cause));
     } finally {
       setLoadingCandidates(false);
     }
@@ -840,6 +844,7 @@ export function BetaHub({
           config={config}
           busyKey={busyKey}
           candidates={candidates}
+          candidatesError={candidatesError}
           displayedWidgets={displayedWidgets}
           inactiveWidgets={inactiveWidgets}
           activeWidgetIds={activeWidgetIds}

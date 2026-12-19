@@ -503,6 +503,21 @@ describe("lista de instalados", () => {
 describe("varredura em segundo plano", () => {
   const measured = (appId: string) => ({ appId, measuredBytes: 3 * 1024 ** 3, complete: true, fileCount: 40, installLocation: "C:\\Program Files\\Foto" });
 
+  it("mostra o motivo quando a medição em lote falha em vez de cair calada na estimativa", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "measure_installed_app_sizes") {
+        return Promise.reject("A medição dos aplicativos instalados falhou: panic na varredura");
+      }
+      return Promise.resolve(defaultInvoke(cmd));
+    });
+    render(<UninstallHub />);
+    expect(await screen.findByText("Foto Studio")).toBeInTheDocument();
+    const alert = await screen.findByText(/panic na varredura/);
+    expect(alert).toHaveAttribute("role", "alert");
+    // A linha segue com a estimativa do instalador, mas com origem explícita.
+    expect(screen.getByText("estimado")).toBeInTheDocument();
+  });
+
   it("segue medindo depois de trocar de módulo e não reinicia ao voltar", async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>(resolve => {

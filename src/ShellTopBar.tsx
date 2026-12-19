@@ -54,6 +54,8 @@ const POLL_MS = 2000;
 const CLICK_DELAY_MS = 220;
 
 const ignore = () => undefined;
+/** Falha de IPC vira texto visível: o erro real do backend quando é string. */
+const errorText = (error: unknown) => (typeof error === "string" && error ? error : "Falha ao ler a Barra Superior.");
 
 function useClock(): Date {
   const [now, setNow] = useState(() => new Date());
@@ -69,8 +71,13 @@ function useClock(): Date {
   return now;
 }
 
-function useTopbarSnapshot(): [ShellTopbarSnapshot | null, (opts?: { forceVolume?: boolean; forcePeripherals?: boolean }) => void] {
+function useTopbarSnapshot(): [
+  ShellTopbarSnapshot | null,
+  (opts?: { forceVolume?: boolean; forcePeripherals?: boolean }) => void,
+  string | null,
+] {
   const [snapshot, setSnapshot] = useState<ShellTopbarSnapshot | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const disposed = useRef(false);
 
   const refresh = useCallback((opts?: { forceVolume?: boolean; forcePeripherals?: boolean }) => {
@@ -79,9 +86,13 @@ function useTopbarSnapshot(): [ShellTopbarSnapshot | null, (opts?: { forceVolume
       forcePeripherals: opts?.forcePeripherals ?? false,
     })
       .then(value => {
-        if (!disposed.current) setSnapshot(parseShellTopbarSnapshot(value));
+        if (disposed.current) return;
+        setSnapshot(parseShellTopbarSnapshot(value));
+        setError(null);
       })
-      .catch(ignore);
+      .catch(cause => {
+        if (!disposed.current) setError(errorText(cause));
+      });
   }, []);
 
   useEffect(() => {
@@ -108,15 +119,17 @@ function useTopbarSnapshot(): [ShellTopbarSnapshot | null, (opts?: { forceVolume
     };
   }, [refresh]);
 
-  return [snapshot, refresh];
+  return [snapshot, refresh, error];
 }
 
 /** Ícones da bandeja do sistema (StatusNotifierItem); só consulta com o widget ativo. */
-function useTrayItems(enabled: boolean): ShellTrayItem[] {
+function useTrayItems(enabled: boolean): [ShellTrayItem[], string | null] {
   const [items, setItems] = useState<ShellTrayItem[]>([]);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (!enabled) {
       setItems([]);
+      setError(null);
       return undefined;
     }
     let disposed = false;
@@ -126,9 +139,12 @@ function useTrayItems(enabled: boolean): ShellTrayItem[] {
         .then(value => {
           if (disposed) return;
           const next = parseShellTrayItems(value);
+          setError(null);
           setItems(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
         })
-        .catch(ignore)
+        .catch(cause => {
+          if (!disposed) setError(errorText(cause));
+        })
         .finally(() => {
           if (!disposed) timer = window.setTimeout(loop, POLL_MS);
         });
@@ -139,7 +155,7 @@ function useTrayItems(enabled: boolean): ShellTrayItem[] {
       window.clearTimeout(timer);
     };
   }, [enabled]);
-  return items;
+  return [items, error];
 }
 
 type Chip = {
@@ -289,14 +305,14 @@ function chipsForWidget(id: TopBarWidgetId, snapshot: ShellTopbarSnapshot, clock
 export function ShellTopBar() {
   const platform = usePlatform();
   const clock = useClock();
-  const [snapshot, refresh] = useTopbarSnapshot();
+  const [snapshot, refresh, snapshotError] = useTopbarSnapshot();
   const [clickingWidget, setClickingWidget] = useState<TopBarWidgetId | null>(null);
   const [dragWidget, setDragWidget] = useState<TopBarWidgetId | null>(null);
   const [dragOverWidget, setDragOverWidget] = useState<TopBarWidgetId | null>(null);
   const clickTimer = useRef(0);
   const clickPulseTimer = useRef(0);
   const trayEnabled = snapshot ? visibleTopBarWidgets(snapshot.widgets, platform.os).includes("tray") : false;
-  const trayItems = useTrayItems(trayEnabled);
+  const [trayItems, trayError] = useTrayItems(trayEnabled);
 
   useEffect(() => () => {
     window.clearTimeout(clickTimer.current);
@@ -513,6 +529,16 @@ export function ShellTopBar() {
       </div>
       <div className="shell-topbar-right">
         {chipsBeforeTray.map(renderChip)}
+        {snapshotError && !snapshot && (
+          <span className="shell-topbar-item shell-topbar-alert" role="alert" title={snapshotError}>
+            Barra Superior indisponível
+          </span>
+        )}
+        {trayIndex >= 0 && trayError && (
+          <span className="shell-topbar-item shell-topbar-alert" role="alert" title={trayError}>
+            Bandeja indisponível
+          </span>
+        )}
         {trayIndex >= 0 &&
           trayItems.map(item => (
             <button

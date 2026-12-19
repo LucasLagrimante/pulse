@@ -69,6 +69,14 @@ describe("ShellNetworkPanel", () => {
     render(<ShellNetworkPanel isForeground />);
     expect(await screen.findByText(/nmcli/)).toBeInTheDocument();
   });
+
+  it("mostra o erro da leitura em vez de ficar em 'Lendo conexões…'", async () => {
+    vi.mocked(invoke).mockRejectedValue("A leitura das conexões de rede falhou: panic no monitor" as never);
+    render(<ShellNetworkPanel isForeground />);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("panic no monitor");
+    expect(screen.queryByText("Lendo conexões…")).not.toBeInTheDocument();
+  });
 });
 
 describe("ShellBrightnessPanel", () => {

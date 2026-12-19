@@ -64,6 +64,21 @@ html[data-window="shell-dock"] {
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.28);
 }
 
+.shell-dock-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0 14px;
+  color: var(--dock-dot);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .shell-dock-track {
   position: absolute;
   left: 0;

@@ -686,23 +686,29 @@ pub async fn restore_windows_taskbar(app: AppHandle) -> Result<DockStatus, Strin
 }
 
 #[tauri::command]
-pub async fn list_dock_candidates() -> Vec<DockAppCandidate> {
+pub async fn list_dock_candidates() -> Result<Vec<DockAppCandidate>, String> {
+    // Um panic no worker não pode virar `[]`: a aba da Dock mostraria "nenhum
+    // aplicativo" como se a varredura tivesse concluído sem nada.
+    let started = std::time::Instant::now();
     #[cfg(windows)]
-    {
-        tauri::async_runtime::spawn_blocking(windows::list_candidates)
-            .await
-            .unwrap_or_default()
-    }
+    let result = tauri::async_runtime::spawn_blocking(windows::list_candidates)
+        .await
+        .map_err(|cause| format!("Não foi possível listar os aplicativos da Dock: {cause}"));
     #[cfg(target_os = "linux")]
-    {
-        tauri::async_runtime::spawn_blocking(linux_dock::list_candidates)
-            .await
-            .unwrap_or_default()
-    }
+    let result = tauri::async_runtime::spawn_blocking(linux_dock::list_candidates)
+        .await
+        .map_err(|cause| format!("Não foi possível listar os aplicativos da Dock: {cause}"));
     #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        Vec::new()
+    let result: Result<Vec<DockAppCandidate>, String> = Ok(Vec::new());
+    if result.is_err() {
+        crate::debug::record_result(
+            "dock_list_candidates",
+            started.elapsed().as_millis(),
+            &result,
+            "Não foi possível listar os aplicativos da Dock",
+        );
     }
+    result
 }
 
 /// Telemetria dos widgets da Barra Superior webview (Linux). Em outras
@@ -711,21 +717,31 @@ pub async fn list_dock_candidates() -> Vec<DockAppCandidate> {
 pub async fn get_shell_topbar_snapshot(
     force_volume: Option<bool>,
     force_peripherals: Option<bool>,
-) -> ShellTopbarSnapshotPayload {
+) -> Result<ShellTopbarSnapshotPayload, String> {
     #[cfg(target_os = "linux")]
     {
+        let started = std::time::Instant::now();
         let force_volume = force_volume.unwrap_or(false);
         let force_peripherals = force_peripherals.unwrap_or(false);
-        tauri::async_runtime::spawn_blocking(move || {
+        let result = tauri::async_runtime::spawn_blocking(move || {
             linux_topbar::collect_snapshot(force_volume, force_peripherals)
         })
         .await
-        .unwrap_or_default()
+        .map_err(|cause| format!("A leitura da Barra Superior falhou: {cause}"));
+        if result.is_err() {
+            crate::debug::record_result(
+                "shell_topbar_snapshot",
+                started.elapsed().as_millis(),
+                &result,
+                "Não foi possível ler a Barra Superior",
+            );
+        }
+        result
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = (force_volume, force_peripherals);
-        ShellTopbarSnapshotPayload::default()
+        Ok(ShellTopbarSnapshotPayload::default())
     }
 }
 
@@ -778,16 +794,26 @@ pub struct ShellDockSnapshotPayload {
 
 /// Itens da Dock webview (Linux): janelas abertas agrupadas por app + fixados.
 #[tauri::command]
-pub async fn get_shell_dock_snapshot() -> ShellDockSnapshotPayload {
+pub async fn get_shell_dock_snapshot() -> Result<ShellDockSnapshotPayload, String> {
     #[cfg(target_os = "linux")]
     {
-        tauri::async_runtime::spawn_blocking(linux_dock::collect_snapshot)
+        let started = std::time::Instant::now();
+        let result = tauri::async_runtime::spawn_blocking(linux_dock::collect_snapshot)
             .await
-            .unwrap_or_default()
+            .map_err(|cause| format!("A leitura da Dock falhou: {cause}"));
+        if result.is_err() {
+            crate::debug::record_result(
+                "shell_dock_snapshot",
+                started.elapsed().as_millis(),
+                &result,
+                "Não foi possível ler a Dock",
+            );
+        }
+        result
     }
     #[cfg(not(target_os = "linux"))]
     {
-        ShellDockSnapshotPayload::default()
+        Ok(ShellDockSnapshotPayload::default())
     }
 }
 
@@ -795,17 +821,27 @@ pub async fn get_shell_dock_snapshot() -> ShellDockSnapshotPayload {
 #[tauri::command]
 pub async fn get_shell_dock_icons(
     ids: Vec<String>,
-) -> std::collections::HashMap<String, Option<String>> {
+) -> Result<std::collections::HashMap<String, Option<String>>, String> {
     #[cfg(target_os = "linux")]
     {
-        tauri::async_runtime::spawn_blocking(move || linux_dock::icons_for(ids))
+        let started = std::time::Instant::now();
+        let result = tauri::async_runtime::spawn_blocking(move || linux_dock::icons_for(ids))
             .await
-            .unwrap_or_default()
+            .map_err(|cause| format!("A leitura dos ícones da Dock falhou: {cause}"));
+        if result.is_err() {
+            crate::debug::record_result(
+                "shell_dock_icons",
+                started.elapsed().as_millis(),
+                &result,
+                "Não foi possível ler os ícones da Dock",
+            );
+        }
+        result
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = ids;
-        std::collections::HashMap::new()
+        Ok(std::collections::HashMap::new())
     }
 }
 
@@ -919,10 +955,11 @@ pub struct ShellTrayItem {
 }
 
 #[tauri::command]
-pub async fn get_shell_tray_items() -> ShellTrayPayload {
+pub async fn get_shell_tray_items() -> Result<ShellTrayPayload, String> {
     #[cfg(target_os = "linux")]
     {
-        tauri::async_runtime::spawn_blocking(|| {
+        let started = std::time::Instant::now();
+        let result = tauri::async_runtime::spawn_blocking(|| {
             let (items, error) = linux_tray::snapshot();
             ShellTrayPayload {
                 supported: true,
@@ -940,11 +977,20 @@ pub async fn get_shell_tray_items() -> ShellTrayPayload {
             }
         })
         .await
-        .unwrap_or_default()
+        .map_err(|cause| format!("A leitura da bandeja do sistema falhou: {cause}"));
+        if result.is_err() {
+            crate::debug::record_result(
+                "shell_tray_items",
+                started.elapsed().as_millis(),
+                &result,
+                "Não foi possível ler a bandeja do sistema",
+            );
+        }
+        result
     }
     #[cfg(not(target_os = "linux"))]
     {
-        ShellTrayPayload::default()
+        Ok(ShellTrayPayload::default())
     }
 }
 
@@ -1090,18 +1136,29 @@ const LINUX_ONLY: &str = "Disponível só na Barra Superior do Linux.";
 
 /// Conexões ativas e redes Wi-Fi para o popup de rede da Barra Superior.
 #[tauri::command]
-pub async fn get_shell_network_status(rescan: Option<bool>) -> ShellNetworkStatus {
+pub async fn get_shell_network_status(rescan: Option<bool>) -> Result<ShellNetworkStatus, String> {
     #[cfg(target_os = "linux")]
     {
+        let started = std::time::Instant::now();
         let rescan = rescan.unwrap_or(false);
-        tauri::async_runtime::spawn_blocking(move || linux_controls::network_status(rescan))
-            .await
-            .unwrap_or_default()
+        let result =
+            tauri::async_runtime::spawn_blocking(move || linux_controls::network_status(rescan))
+                .await
+                .map_err(|cause| format!("A leitura das conexões de rede falhou: {cause}"));
+        if result.is_err() {
+            crate::debug::record_result(
+                "shell_network_status",
+                started.elapsed().as_millis(),
+                &result,
+                "Não foi possível ler as conexões de rede",
+            );
+        }
+        result
     }
     #[cfg(not(target_os = "linux"))]
     {
         let _ = rescan;
-        ShellNetworkStatus::default()
+        Ok(ShellNetworkStatus::default())
     }
 }
 

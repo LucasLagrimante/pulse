@@ -398,7 +398,7 @@ export function canCleanRegistry(keys: RegistryKeyRef[], selected: Set<string>):
 export function UninstallHub() {
   const pc = usePlatformCopy();
   // Inventário e medição vivem fora do componente: seguem ao trocar de módulo e vêm do cache na reabertura.
-  const { snapshot, loadState, error, footprints, measuring, fullMeasuringId, cachedAt, settledCount } =
+  const { snapshot, loadState, error, measureError, footprints, measuring, fullMeasuringId, cachedAt, settledCount } =
     useUninstallScan();
   // Erro local (abrir sessão) é separado do erro da varredura, que pertence ao store.
   const [actionError, setActionError] = useState("");
@@ -721,7 +721,9 @@ export function UninstallHub() {
           </p>
         )}
 
-        {(actionError || error) && <p className="un-alert" role="alert">{actionError || error}</p>}
+        {(actionError || error || measureError) && (
+          <p className="un-alert" role="alert">{actionError || error || measureError}</p>
+        )}
 
         <div className="dt-table">
           <div className="dt-head">

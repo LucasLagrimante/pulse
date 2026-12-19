@@ -22,6 +22,8 @@ export type UninstallScanState = {
   footprints: Map<string, AppFootprint>;
   loadState: "idle" | "loading" | "ready";
   error: string;
+  /** Última falha do IPC de medição em lote; vazio quando o lote respondeu. */
+  measureError: string;
   measuring: boolean;
   fullMeasuringId: string | null;
   /** Momento da varredura exibida quando veio do cache em disco; `null` = já confirmada nesta sessão. */
@@ -41,6 +43,7 @@ const initialState = (): UninstallScanState => ({
   footprints: new Map(),
   loadState: "idle",
   error: "",
+  measureError: "",
   measuring: false,
   fullMeasuringId: null,
   cachedAt: null,
@@ -164,7 +167,11 @@ async function runWorker() {
       try {
         const result = await invoke<AppFootprint[]>("measure_installed_app_sizes", { appIds: ids });
         batch = Array.isArray(result) ? result : [];
-      } catch {
+        if (state.measureError) setState({ measureError: "" });
+      } catch (cause) {
+        // Rejeição do IPC (panic no worker) não é "nada a medir": sem o motivo a
+        // linha cai na estimativa do instalador como se a medição não existisse.
+        setState({ measureError: String(cause) });
         batch = [];
       }
       if (gen !== generation) return;
@@ -199,7 +206,7 @@ async function runWorker() {
 export function loadInstalledApps(forceRefresh: boolean): Promise<void> {
   if (inventoryInflight && !forceRefresh) return inventoryInflight;
   const gen = generation;
-  setState({ loadState: state.loadState === "ready" ? "ready" : "loading", error: "" });
+  setState({ loadState: state.loadState === "ready" ? "ready" : "loading", error: "", measureError: "" });
   const run = (async () => {
     try {
       const next = await invoke<InstalledAppsSnapshot>("list_installed_apps", { forceRefresh });

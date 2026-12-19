@@ -213,6 +213,35 @@ describe("BetaHub", () => {
     });
   });
 
+  it("avisa quando a lista de candidatos da Dock falha em vez de dizer que não há janelas", async () => {
+    const state: BetaFeaturesConfig = { ...DEFAULT_BETA_FEATURES, customDock: true };
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_dock_status") {
+        return Promise.resolve({
+          supported: true,
+          running: true,
+          nativeTaskbarHidden: false,
+          watchdogActive: false,
+          itemCount: 0,
+          engine: "Win32 + Direct2D (Shell)",
+          unavailableReason: null,
+          lastError: null,
+        }) as never;
+      }
+      if (command === "list_dock_candidates") {
+        return Promise.reject("Não foi possível listar os aplicativos da Dock: panic na varredura") as never;
+      }
+      return Promise.resolve({}) as never;
+    });
+
+    render(<BetaHub config={state} onConfigChange={vi.fn()} />);
+    selectTab(/PULSE SHELL/i);
+
+    const alert = await screen.findByText(/panic na varredura/);
+    expect(alert).toHaveAttribute("role", "alert");
+    expect(screen.queryByText(/Nenhuma janela elegível encontrada agora/)).not.toBeInTheDocument();
+  });
+
   it("allows toggling and reordering topBarWidgets including quotas and network", async () => {
     let state: BetaFeaturesConfig = {
       ...DEFAULT_BETA_FEATURES,
