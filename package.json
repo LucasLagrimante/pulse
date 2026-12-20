@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "build:native": "bash scripts/build-native.sh",
+    "build:clean": "bash scripts/clean-build-cache.sh",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run",

@@ -99,6 +99,9 @@ if ! flock -n 9; then
   exit 1
 fi
 
+# Poda automática do cache (no máximo 1x/7 dias ou imediata se disco < 20 GB).
+PULSE_BUILD_LOCK_HELD=1 bash scripts/clean-build-cache.sh --auto || true
+
 echo "==> espelhando src-tauri/ em $STAGING/src-tauri"
 mkdir -p "$STAGING/src-tauri" "$STAGING/dist"
 rsync -a --delete --exclude target/ src-tauri/ "$STAGING/src-tauri/"

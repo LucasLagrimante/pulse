@@ -121,6 +121,11 @@ gtk = "0.18"
 # Host StatusNotifierItem (bandeja na Barra Superior); mesma versão do Cargo.lock.
 zbus = "5.19"
 
+[profile.dev.package."*"]
+# Evita gerar .pdb gigantes para centenas de dependências no rust-check,
+# mantendo símbolos completos no crate pulse-windows e acelerando o link MSVC.
+debug = 0
+
 [profile.release]
 lto = "thin"
 opt-level = 3

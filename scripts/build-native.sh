@@ -97,6 +97,9 @@ STAGING="$(wslpath -u "$STAGING_WIN")"
 TARGET_DIR="$(wslpath -u "$TARGET_DIR_WIN")"
 export REPO_DIR="$PWD" STAGING
 
+# Poda automática do cache (no máximo 1x/7 dias ou imediata se disco < 20 GB).
+PULSE_BUILD_LOCK_HELD=1 bash scripts/clean-build-cache.sh --auto || true
+
 node scripts/kill-running-app.mjs
 
 if [ "$SKIP_FRONTEND" -eq 0 ]; then
