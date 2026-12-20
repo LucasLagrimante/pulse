@@ -171,6 +171,48 @@ Leitura:
   (executável + host + WebView2), então o que muda entre amostras é o estado do
   app, não os aplicativos abertos pelo usuário.
 
+### Amostra 2026-12-20 (v1.13.7, minimizado para a bandeja após auto-update)
+
+A versão 1.13.7 subiu por auto-update (1.13.6 → 1.13.7) e deixou o app
+**minimizado para a bandeja** (`--updated-relaunch --minimized-to-tray`): é o
+estado em que a maioria das instalações fica depois de uma atualização. Mesma
+bancada (14 processos: 4 raízes + 10 descendentes, 29,2 s):
+
+| métrica | valor |
+| --- | --- |
+| WorkingSet (soma) | 400,1 MB (350,6–450,4) |
+| memória privada (soma) | 1.815,4 MB (1.765,7–1.862,5) |
+| CPU | 1,82% de 24 núcleos · 43,7% de um núcleo |
+
+Atribuição por processo (privada / WorkingSet / CPU na janela de 30 s):
+
+| processo | pid | privada | WorkingSet | CPU na janela |
+| --- | --- | --- | --- | --- |
+| `pulse-assistant-host` | 33120 | 1.237,5 MB | 6,4 MB | 0,03 s |
+| `msedgewebview2` (renderer) | 17008 | 168,5 MB | 170,2 MB | 4,06 s |
+| `msedgewebview2` (gpu-process) | 24280 | 159,3 MB | 38,0 MB | 6,76 s |
+| `pulse-windows` (principal) | 24344 | 66,2 MB | 52,9 MB | 0,82 s |
+| `msedgewebview2` (3 renderers + browser + 2 utility + crashpad) | — | 134,3 MB | 92,3 MB | 0,00 s |
+| `pulse-windows` (3 filhos: hooks + watchdog) | — | 7,5 MB | 51,6 MB | 0,00 s |
+
+Leitura:
+
+- **O gpu-process do WebView2 lidera a CPU de repouso** (6,76 s de 11,67 s; o
+  renderer da janela soma 4,06 s) — 93% da CPU da árvore em dois processos do
+  WebView2, com o processo principal em 0,82 s. Confirma a atribuição da
+  amostra de 2026-12-12, agora com o compositor separado do renderer.
+- **O host encolheu 2,7 GB** em relação a 2026-12-17 (1.237 MB privados contra
+  3.944 MB), mantendo o padrão WorkingSet baixo (6,4 MB) + arena do ONNX
+  retida: é outro modelo ASR carregado, não um vazamento a menos (não
+  confirmado qual).
+- **O WorkingSet oscila ~100 MB dentro da mesma janela** (350,6–450,4), ao
+  contrário das amostras anteriores (faixa de 4–10 MB). É o trim do conjunto de
+  trabalho do WebView2 com a janela minimizada; a média continua comparável,
+  o mínimo não.
+- **CPU de repouso segue em 40% de um núcleo** com o app minimizado, como nas
+  amostras 12-12 (40,0%) e 12-17 (40,8%): a animação do Shell continua rodando
+  escondida.
+
 ## Por módulo
 
 Pendente. O ciclo de cron não dirige a UI do app instalado (abrir a janela
