@@ -213,6 +213,51 @@ Leitura:
   amostras 12-12 (40,0%) e 12-17 (40,8%): a animação do Shell continua rodando
   escondida.
 
+### Amostra 2026-12-21 (v1.13.8, ~10 min após o relançamento do auto-update)
+
+A v1.13.8 subiu por auto-update (1.13.7 → 1.13.8) e relançou o app com
+`--minimized-to-tray` ~10 min antes da coleta, numa máquina recém-ligada
+(uptime 39 min). Mesma bancada (11 processos: 4 raízes + 7 descendentes, 29,3 s,
+sem `pulse-assistant-host`):
+
+| métrica | valor |
+| --- | --- |
+| WorkingSet (soma) | 382,6 MB (378,5–387,4) |
+| memória privada (soma) | 507,3 MB (505,9–508,3) |
+| CPU | 3,75% de 24 núcleos · 90,1% de um núcleo |
+
+Atribuição por processo na janela de pico (30 s, aos 7–8 min após o arranque):
+
+| processo | pid | privada | WorkingSet | CPU na janela |
+| --- | --- | --- | --- | --- |
+| `msedgewebview2` (gpu-process) | 26192 | 141,6 MB | 41,1 MB | 26,67 s |
+| `msedgewebview2` (renderer) | 26420 | 136,3 MB | 90,8 MB | 14,22 s |
+| `msedgewebview2` (renderer) | 25816 | 112,9 MB | 59,8 MB | 12,51 s |
+| `pulse-windows` (principal) | 25940 | 50,4 MB | 90,6 MB | 1,05 s |
+| outros 7 (browser, 2 utility, crashpad + 3 filhos) | — | 65 MB | 63 MB | 0,00 s |
+
+Leitura:
+
+- **A CPU de repouso cai com o tempo desde o arranque.** Aos 7–8 min o total da
+  árvore era 181,6–190,2% de um núcleo; aos ~10 min, 90,1%, e uma sonda de 15 s
+  logo depois 93,4%. O `gpu-process` foi 26,67 s de 30 s no pico contra 8,1 s de
+  15 s depois — mesmo processo, taxa diferente. Registre no `note` quantos
+  minutos o app tem desde o arranque: sem isso a série compara arranque com
+  repouso.
+- **O consumo é do render do WebView2, não do backend**: no pico, `gpu-process` e
+  dois renderers somam ~98% dos 54,5 s da árvore, contra 1,05 s do `pulse-windows`
+  principal; o log de depuração só traz `peripheral_battery` (~15 s).
+- **O que está visível não é o que pesa**: só a `PulseTopBarClass` (3440×32,
+  nativa em Direct2D) está visível; `Pulse` (1216×819), a Dock
+  (`PulseMacDockLayeredClass`) e o flyout (420×740) estão ocultos — os renderers
+  que gastam CPU são das webviews escondidas.
+- **WorkingSet e privada voltaram à faixa da v1.13.7** (382,6 contra 400,1 MB;
+  507,3 contra 1.815,4 MB) porque o host de voz ainda não tinha subido 10 min
+  depois do relançamento.
+- **Confundidor**: máquina com 39 min de uptime e app relançado 10 min antes. Uma
+  amostra não separa custo da v1.13.8 de custo dos primeiros minutos pós-arranque
+  (a v1.13.7 de 2026-12-20, também pós-auto-update, deu 43,7%).
+
 ## Por módulo
 
 Pendente. O ciclo de cron não dirige a UI do app instalado (abrir a janela
