@@ -167,6 +167,9 @@ pub fn parse_wlan_interfaces(output: &str) -> WlanInterfaceInfo {
         };
         in_radio_status = false;
         let key = raw_key.trim().to_ascii_lowercase();
+        // `netsh` em CP850 pode entregar `á` como U+FFFD; comparar só o ASCII
+        // mantém "Status do r?dio" casando com "rdio".
+        let key_plain: String = key.chars().filter(char::is_ascii).collect();
         let val = raw_val.trim();
         let val_lower = val.to_ascii_lowercase();
 
@@ -193,7 +196,11 @@ pub fn parse_wlan_interfaces(output: &str) -> WlanInterfaceInfo {
         }
 
         // Status do rádio: linhas "Hardware On/Off", "Software On/Off" ou "Ligado/Desligado"
-        if key == "hardware" || key == "software" || key.contains("radio") || key.contains("rdio") {
+        if key_plain == "hardware"
+            || key_plain == "software"
+            || key_plain.contains("radio")
+            || key_plain.contains("rdio")
+        {
             info.has_hardware = true;
             in_radio_status = true;
             if val_lower.contains("off")
@@ -677,6 +684,19 @@ Há 1 interface no sistema:
         assert_eq!(info.interface_name.as_deref(), Some("Wi-Fi"));
         assert_eq!(info.connected_ssid.as_deref(), Some("Casa-5G"));
         assert_eq!(info.radio_enabled, Some(true));
+    }
+
+    #[test]
+    fn parses_pt_br_wlan_interfaces_radio_off_in_cp850() {
+        // `netsh` emite em CP850 (chcp 850): "á" é 0xA0, byte inválido em UTF-8,
+        // que `from_utf8_lossy` em `run_netsh` entrega como U+FFFD na chave.
+        let raw: &[u8] = b"H\xa0 1 interface no sistema:\n\n    Nome                   : Wi-Fi\n    Estado                 : desconectado\n    Status do r\xa0dio        : Hardware Desligado\n                             Software Desligado\n";
+        let sample = String::from_utf8_lossy(raw);
+        let info = parse_wlan_interfaces(&sample);
+        assert!(info.has_hardware);
+        assert_eq!(info.interface_name.as_deref(), Some("Wi-Fi"));
+        assert_eq!(info.connected_ssid, None);
+        assert_eq!(info.radio_enabled, Some(false));
     }
 
     #[test]
