@@ -47,6 +47,7 @@ pub mod tray;
 pub mod uninstall;
 pub mod webview_memory;
 pub mod window_shape;
+pub mod window_switcher;
 
 use tauri::{Emitter, Manager};
 
@@ -124,6 +125,7 @@ pub fn run() {
             custom_dock::init(app.handle().clone());
             launcher::init(app.handle().clone());
             assistant::init(app.handle().clone());
+            window_switcher::init(app.handle().clone());
             {
                 let beta = beta_features::load();
                 if beta.pulse_runner && beta.pulse_runner_win_key {
@@ -151,8 +153,12 @@ pub fn run() {
                     }
                 } else if matches!(
                     window.label(),
-                    "tray-flyout" | "launcher" | "assistant-overlay"
+                    "tray-flyout" | "launcher" | "assistant-overlay" | "window-switcher"
                 ) {
+                    if window.label() == "window-switcher" {
+                        // Alt+F4 na busca: fecha o painel sem trocar de janela.
+                        window_switcher::on_focus_lost();
+                    }
                     api.prevent_close();
                     if window.label() == "launcher" {
                         custom_dock::set_dock_hold(false);
@@ -181,6 +187,9 @@ pub fn run() {
                     // Fecha o Pulse Runner ao perder o foco e libera a Dock presa
                     // por ele (senão ela ficava visível sozinha, sem o runner).
                     launcher::on_launcher_focus_lost(window.app_handle());
+                } else if !*focused && window.label() == "window-switcher" {
+                    // Busca do Pulse Alt+Tab: clicar fora fecha sem trocar.
+                    window_switcher::on_focus_lost();
                 } else if !*focused && window.label() == "tray-flyout" {
                     // Fecha o painel rápido automaticamente ao clicar fora
                     let _ = window.hide();
@@ -434,7 +443,14 @@ pub fn run() {
             uninstall::session::start_uninstall_session,
             uninstall::session::run_app_uninstaller,
             uninstall::session::cleanup_uninstall_residue,
-            uninstall::session::cancel_uninstall_session
+            uninstall::session::cancel_uninstall_session,
+            window_switcher::window_switcher_status,
+            window_switcher::window_switcher_snapshot,
+            window_switcher::window_switcher_select,
+            window_switcher::window_switcher_commit,
+            window_switcher::window_switcher_cancel,
+            window_switcher::window_switcher_close_window,
+            window_switcher::window_switcher_open
         ])
         .build(tauri::generate_context!())
         .expect("error while running Pulse")
@@ -445,6 +461,8 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 launcher::shutdown();
                 assistant::shutdown();
+                // Devolve o Alt+Tab do KDE (volta a ser tomado no próximo início).
+                window_switcher::shutdown();
                 let shell = custom_dock::status();
                 if shell.running || shell.native_taskbar_hidden {
                     custom_dock::shutdown();

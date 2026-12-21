@@ -10,7 +10,8 @@
     "assistant-overlay",
     "shell-topbar",
     "shell-dock",
-    "splash"
+    "splash",
+    "window-switcher"
   ],
   "permissions": [
     "core:default",

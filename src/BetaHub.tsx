@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
   AlertTriangle,
+  AppWindow,
   BatteryMedium,
   FlaskConical,
   MessageCircle,
@@ -29,7 +30,7 @@ import {
   type QuotaSelectionWindow,
 } from "./quotaSelection";
 import { formatUsd, planLabel } from "./subscriptionHelpers";
-import { usePlatform } from "./platform";
+import { type PlatformOs, usePlatform } from "./platform";
 import { isTopBarWidgetAvailable } from "./shellTopBarModel";
 import { BetaHubDockTab } from "./BetaHubDockTab";
 import "./BetaHub.css";
@@ -203,7 +204,43 @@ export function runnerShortcutDescription(
   return "Atalho global (Super+Espaço): aguardando registro.";
 }
 
-type BetaTabId = "peripheral" | "dock" | "runner" | "assistant";
+/** Estado do Pulse Alt+Tab (`window_switcher_status`). */
+type WindowSwitcherStatus = {
+  supported: boolean;
+  unsupportedReason: string | null;
+  active: boolean;
+  shortcutLabel: string | null;
+  kde: boolean;
+  kdeReleased: boolean;
+  error: string | null;
+};
+
+export function windowSwitcherDescription(
+  status: WindowSwitcherStatus | null,
+  enabled: boolean,
+  os: PlatformOs = "linux",
+): string {
+  if (status && !status.supported) {
+    return status.unsupportedReason ?? "Indisponível nesta sessão.";
+  }
+  if (!enabled) {
+    if (status?.kde) {
+      return "Desligado: o Alt+Tab continua o do KDE. Ao ligar, o Pulse libera o atalho do KWin e o devolve ao desligar ou ao sair.";
+    }
+    return os === "windows"
+      ? "Desligado: o Alt+Tab continua o do Windows. Ao ligar, o Pulse passa a responder pelo atalho enquanto estiver aberto."
+      : "Desligado: o Alt+Tab continua o do gerenciador de janelas.";
+  }
+  if (status?.active) {
+    return status.kdeReleased
+      ? "Ativo no Alt+Tab. O atalho do KWin está liberado e volta ao KDE quando você desligar ou fechar o Pulse."
+      : "Ativo no Alt+Tab.";
+  }
+  if (status?.error) return `Não foi possível ativar: ${status.error}`;
+  return "Ativando…";
+}
+
+type BetaTabId = "peripheral" | "dock" | "runner" | "switcher" | "assistant";
 
 const BETA_TABS: { id: BetaTabId; label: string; fullLabel: string; Icon: LucideIcon }[] = [
   {
@@ -223,6 +260,12 @@ const BETA_TABS: { id: BetaTabId; label: string; fullLabel: string; Icon: Lucide
     label: "PULSE RUNNER",
     fullLabel: "Pulse Runner (Launcher Rápido)",
     Icon: FlaskConical,
+  },
+  {
+    id: "switcher",
+    label: "ALT+TAB",
+    fullLabel: "Pulse Alt+Tab (alternador de janelas)",
+    Icon: AppWindow,
   },
   {
     id: "assistant",
@@ -259,6 +302,19 @@ export function BetaHub({
   const nativeBarName = isLinux ? "painel do KDE Plasma" : "barra do Windows";
   // Linux: o Runner abre por atalho global (XGrabKey), não pela tecla Windows.
   const [runnerTrigger, setRunnerTrigger] = useState<RunnerTriggerStatus | null>(null);
+  const [switcherStatus, setSwitcherStatus] = useState<WindowSwitcherStatus | null>(null);
+
+  const loadSwitcherStatus = useCallback(async () => {
+    try {
+      setSwitcherStatus(await invoke<WindowSwitcherStatus>("window_switcher_status"));
+    } catch {
+      setSwitcherStatus(null);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadSwitcherStatus();
+  }, [loadSwitcherStatus]);
 
   const loadRunnerTrigger = useCallback(async () => {
     if (!isLinux) return;
@@ -493,7 +549,13 @@ export function BetaHub({
   );
 
   const handleToggleFeature = async (
-    feature: "peripheralBattery" | "customDock" | "pulseRunner" | "pulseRunnerWinKey" | "pulseAssistant",
+    feature:
+      | "peripheralBattery"
+      | "customDock"
+      | "pulseRunner"
+      | "pulseRunnerWinKey"
+      | "pulseAssistant"
+      | "windowSwitcher",
     enabled: boolean,
   ) => {
     setBusyKey(feature);
@@ -526,6 +588,12 @@ export function BetaHub({
             ? "Pulse Assistente ativado. Configure voz, modelo e privacidade no módulo Assistente do menu."
             : "Pulse Assistente desativado: atalho liberado e processo de voz encerrado.",
         );
+      } else if (feature === "windowSwitcher") {
+        setStatusMessage(
+          enabled
+            ? "Pulse Alt+Tab ativado. Segure Alt e aperte Tab para alternar entre as janelas."
+            : "Pulse Alt+Tab desativado e Alt+Tab do sistema restaurado.",
+        );
       } else if (feature === "pulseRunner") {
         setStatusMessage(
           enabled
@@ -551,7 +619,12 @@ export function BetaHub({
       }
     } catch (err) {
       setError(typeof err === "string" ? err : "Não foi possível alterar este recurso Beta.");
+      if (feature === "windowSwitcher") {
+        // A falha ao ligar desliga a flag no backend: reflete na tela.
+        onConfigChange({ ...config, windowSwitcher: false });
+      }
     } finally {
+      if (feature === "windowSwitcher") await loadSwitcherStatus();
       setBusyKey(null);
     }
   };
@@ -716,20 +789,25 @@ export function BetaHub({
     peripheral: config.peripheralBattery,
     dock: config.customDock,
     runner: config.pulseRunner,
+    switcher: config.windowSwitcher === true,
     assistant: config.pulseAssistant,
   };
 
+  // O Pulse Alt+Tab existe no Linux (X11) e no Windows; no macOS o alternador é o do sistema.
+  const visibleTabs =
+    isLinux || platform.os === "windows" ? BETA_TABS : BETA_TABS.filter(tab => tab.id !== "switcher");
+
   const handleTabKeyDown = (event: KeyboardEvent<HTMLElement>) => {
-    const currentIndex = BETA_TABS.findIndex(tab => tab.id === activeTab);
+    const currentIndex = visibleTabs.findIndex(tab => tab.id === activeTab);
     let nextIndex: number | null = null;
-    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % BETA_TABS.length;
+    if (event.key === "ArrowRight") nextIndex = (currentIndex + 1) % visibleTabs.length;
     else if (event.key === "ArrowLeft")
-      nextIndex = (currentIndex - 1 + BETA_TABS.length) % BETA_TABS.length;
+      nextIndex = (currentIndex - 1 + visibleTabs.length) % visibleTabs.length;
     else if (event.key === "Home") nextIndex = 0;
-    else if (event.key === "End") nextIndex = BETA_TABS.length - 1;
+    else if (event.key === "End") nextIndex = visibleTabs.length - 1;
     if (nextIndex == null) return;
     event.preventDefault();
-    const nextId = BETA_TABS[nextIndex].id;
+    const nextId = visibleTabs[nextIndex].id;
     setActiveTab(nextId);
     document.getElementById(`beta-tab-${nextId}`)?.focus();
   };
@@ -766,7 +844,7 @@ export function BetaHub({
         aria-label="Módulos de Recursos Beta"
         onKeyDown={handleTabKeyDown}
       >
-        {BETA_TABS.map(tab => {
+        {visibleTabs.map(tab => {
           const active = activeTab === tab.id;
           const enabled = tabEnabled[tab.id];
           return (
@@ -1002,6 +1080,74 @@ export function BetaHub({
                   Abrir Pulse Arquivos (janela independente)
                 </button>
               </div>
+            </div>
+          </article>
+        </div>
+      )}
+
+      {/* ---------------- Módulo Beta: Pulse Alt+Tab ---------------- */}
+      {activeTab === "switcher" && (
+        <div
+          role="tabpanel"
+          id="beta-panel-switcher"
+          aria-labelledby="beta-tab-switcher"
+          className="beta-panel"
+        >
+          <article className="beta-card" aria-labelledby="beta-switcher-title">
+            <header className="beta-card-header">
+              <div className="beta-card-identity">
+                <span className="beta-card-icon">
+                  <AppWindow size={18} aria-hidden="true" />
+                </span>
+                <div>
+                  <div className="beta-title-row">
+                    <h3 id="beta-switcher-title">Pulse Alt+Tab</h3>
+                    <span className="beta-badge">{isLinux ? "BETA · LINUX X11" : "BETA · WINDOWS"}</span>
+                  </div>
+                  <p>
+                    Troca o alternador de janelas do sistema por um painel do Pulse: miniatura de cada janela, ícone,
+                    CPU e memória do app, área de trabalho e janelas minimizadas. Q fecha a janela selecionada e Espaço
+                    abre a busca por nome, sem soltar o Alt.
+                  </p>
+                </div>
+              </div>
+              <label className="beta-switch">
+                <input
+                  type="checkbox"
+                  aria-label="Ativar Pulse Alt+Tab"
+                  checked={config.windowSwitcher === true}
+                  disabled={busyKey === "windowSwitcher" || (switcherStatus != null && !switcherStatus.supported)}
+                  onChange={e => void handleToggleFeature("windowSwitcher", e.target.checked)}
+                />
+                <span>{config.windowSwitcher ? "ATIVADO" : "DESATIVADO"}</span>
+              </label>
+            </header>
+            <div className="beta-card-body">
+              <p className="beta-card-note">
+                {windowSwitcherDescription(switcherStatus, config.windowSwitcher === true, platform.os)}
+              </p>
+              {switcherStatus?.supported && (
+                <p className="beta-dock-hint" role="note">
+                  {isLinux
+                    ? "Se o Pulse for encerrado à força com a função ligada, o Alt+Tab do sistema volta na próxima vez que o Pulse abrir (ou ao desligar aqui)."
+                    : "Se o Pulse fechar ou travar, o Alt+Tab do Windows volta na hora. Com uma janela de administrador em foco, o Windows não entrega as teclas ao Pulse e o alternador dele aparece no lugar."}
+                </p>
+              )}
+              {switcherStatus?.supported && (
+                <div className="beta-dock-actions">
+                  <button
+                    type="button"
+                    className="beta-btn-small"
+                    onClick={() =>
+                      void invoke("window_switcher_open").catch(err =>
+                        setError(typeof err === "string" ? err : "Não foi possível abrir o Pulse Alt+Tab."),
+                      )
+                    }
+                  >
+                    Abrir na busca agora
+                  </button>
+                </div>
+              )}
             </div>
           </article>
         </div>

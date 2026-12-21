@@ -209,6 +209,11 @@ fn apply_window_theme<R: tauri::Runtime>(app: &AppHandle<R>, theme: &str) {
         if cfg!(target_os = "linux") && window.label() == crate::assistant::overlay::LABEL {
             continue;
         }
+        // O Pulse Alt+Tab no Linux é transparente pelo mesmo motivo: a sombra do
+        // painel fica numa margem que viraria moldura opaca em volta dele.
+        if cfg!(target_os = "linux") && window.label() == crate::window_switcher::WINDOW_LABEL {
+            continue;
+        }
         let _ = window.set_theme(Some(window_theme));
         let _ = window.set_background_color(Some(background));
     }

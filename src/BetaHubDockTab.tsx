@@ -51,7 +51,8 @@ export type BetaFeatureKey =
   | "customDock"
   | "pulseRunner"
   | "pulseRunnerWinKey"
-  | "pulseAssistant";
+  | "pulseAssistant"
+  | "windowSwitcher";
 
 /** Item do catálogo da Barra Superior, como o dock consome. */
 export type DockWidget = (typeof TOP_BAR_WIDGET_CATALOG)[number];

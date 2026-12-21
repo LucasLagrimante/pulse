@@ -65,6 +65,9 @@ pub struct BetaFeaturesConfig {
     pub pulse_runner_win_key: bool,
     /// Pulse Assistente: voz local + OpenRouter + Obsidian (atalho global, overlay sem foco).
     pub pulse_assistant: bool,
+    /// Pulse Alt+Tab: alternador de janelas próprio (Linux X11; libera o do KDE).
+    #[serde(default)]
+    pub window_switcher: bool,
     /// Recolhe a dock automaticamente e revela ao encostar na borda inferior.
     pub dock_auto_hide: bool,
     /// Mantido no JSON por retrocompatibilidade; internamente sempre espelha `custom_dock`.
@@ -116,6 +119,7 @@ impl Default for BetaFeaturesConfig {
             pulse_runner: false,
             pulse_runner_win_key: true,
             pulse_assistant: false,
+            window_switcher: false,
             dock_auto_hide: false,
             dock_hide_native_taskbar: false,
             dock_magnification: true,
@@ -515,6 +519,9 @@ pub fn set_feature_enabled_sync(
                 }
                 config.pulse_assistant = enabled;
             }
+            "windowSwitcher" => {
+                config.window_switcher = enabled;
+            }
             other => {
                 return Err(format!("Recurso Beta desconhecido: {other}"));
             }
@@ -543,6 +550,25 @@ pub fn set_feature_enabled_sync(
         if let Err(err) = res {
             if let Some(handle) = app {
                 let _ = handle.emit("pulse://beta-features-changed", &updated);
+            }
+            return Err(err);
+        }
+    } else if feature == "windowSwitcher" {
+        if let Err(err) = crate::window_switcher::apply(enabled) {
+            // Ligar falhou (Wayland, atalho ocupado, sem kglobalaccel): a flag
+            // volta a desligada para o próximo início não tentar em silêncio.
+            if enabled {
+                let reverted = {
+                    let _guard = lock().lock().unwrap_or_else(|e| e.into_inner());
+                    let mut config = load_unlocked();
+                    config.window_switcher = false;
+                    let sanitized = config.sanitized();
+                    let _ = save_unlocked(&sanitized);
+                    sanitized
+                };
+                if let Some(handle) = app {
+                    let _ = handle.emit("pulse://beta-features-changed", &reverted);
+                }
             }
             return Err(err);
         }
