@@ -240,6 +240,16 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   alocador do ONNX mantém as arenas) e a CPU do repouso está em dois renderers do WebView2, com o
   processo principal em 0,23 s de 30 s. Baseline agora só se compara com o conjunto de processos
   anotado no `note`. Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
+  **Progresso (2026-12-21, v1.14.0):** o auto-update 1.13.8 → 1.14.0 relançou o app às 15:43 BRT
+  (`--updated-relaunch`) e a amostra às 17:04 BRT (~80 min depois) deu **12 processos** (4
+  `pulse-windows` — principal + hooks/watchdog — e 8 WebView2, sem host de voz), WorkingSet
+  310,4 MB (309,2–311,5), privada 477,9 MB (456,0–495,3), CPU **0,46% de 24 núcleos (11,0% de um
+  núcleo)** — 6x abaixo dos 64,2% de um núcleo da v1.13.8. **O estado da janela não era o mesmo:**
+  `EnumWindows` por PID mostrou a janela principal (`Tauri Window` 1851×1198) **visível**, com
+  dock, flyout e tray ocultos, enquanto as amostras da 1.13.8 tinham só a barra superior visível.
+  O CPU acumulado da família desde o arranque (443 s em 80 min ≈ 9,2% de um núcleo) mostra taxa
+  baixa desde o início, não um pico já decaído. Coluna por módulo segue pendente: exige UI
+  dirigida, sessão manual.
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória

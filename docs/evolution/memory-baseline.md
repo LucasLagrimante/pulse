@@ -58,6 +58,10 @@ devolve o mesmo objeto para colar em planilha.
   acabou de arrancar, espere o splash e a primeira varredura terminarem.
 - Módulo: abra o módulo, espere a coleta dele terminar (spinner/skeleton some) e
   meça 15 s. Compare com o repouso da mesma sessão, não com o de outro dia.
+- **Estado da janela entra no `note`:** `EnumWindows` por PID (classe, `IsWindowVisible`,
+  retângulo) separa "só a barra superior visível" de "janela principal aberta". Não existe piso
+  único de repouso: na mesma máquina, oculto deu 64,2% de um núcleo (v1.13.8) e visível deu 11,0%
+  (v1.14.0). Só compare amostras do mesmo estado.
 - Sem app aberto o script sai com código 2 em vez de inventar número.
 
 ## Baseline de repouso
