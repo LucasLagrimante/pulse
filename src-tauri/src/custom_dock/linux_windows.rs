@@ -213,6 +213,120 @@ fn send_to_root(
     Ok(())
 }
 
+/// Largura e altura atuais da janela (`None` se ela sumiu).
+fn window_size(conn: &Connection, window: u64) -> Option<(u32, u32)> {
+    let mut attrs: xlib::XWindowAttributes = unsafe { std::mem::zeroed() };
+    // SAFETY: conexão válida (travada por `with_connection`); `attrs` é saída.
+    let (status, error) = unsafe {
+        trapped(&conn.x, conn.display, || {
+            (conn.x.XGetWindowAttributes)(conn.display, window as xlib::Window, &mut attrs)
+        })
+    };
+    (status != 0 && error.is_none())
+        .then(|| {
+            (
+                u32::try_from(attrs.width).ok(),
+                u32::try_from(attrs.height).ok(),
+            )
+        })
+        .and_then(|(w, h)| Some((w?, h?)))
+}
+
+/// Janelas DOCK do processo de `class` (comparação sem caixa no `WM_CLASS`)
+/// com os dois lados até `max_side` px (`None` = qualquer tamanho).
+fn dock_windows_of_class(conn: &Connection, class: &str, max_side: Option<u32>) -> Vec<u64> {
+    let ids = conn
+        .property(conn.root(), conn.atom("_NET_CLIENT_LIST"), 0, 4096)
+        .map(|bytes| parse_longs(&bytes))
+        .unwrap_or_default();
+    let dock = conn.atom("_NET_WM_WINDOW_TYPE_DOCK");
+    ids.into_iter()
+        .filter(|id| {
+            dock != 0 && property_longs(conn, *id, "_NET_WM_WINDOW_TYPE", 16).contains(&dock)
+        })
+        .filter(|id| {
+            conn.property(*id as xlib::Window, conn.atom("WM_CLASS"), 0, 256)
+                .map(|bytes| parse_wm_class(&bytes))
+                .is_some_and(|(instance, name)| {
+                    instance.eq_ignore_ascii_case(class) || name.eq_ignore_ascii_case(class)
+                })
+        })
+        .filter(|id| {
+            max_side.is_none_or(|max| {
+                window_size(conn, *id).is_some_and(|(w, h)| w > 0 && h > 0 && w <= max && h <= max)
+            })
+        })
+        .collect()
+}
+
+/// Torna transparentes (`_NET_WM_WINDOW_OPACITY = 0`, aplicado pelo
+/// compositor) as janelas DOCK de `class` com até `max_side` px de lado.
+/// Devolve os ids alterados. Reversível com [`clear_dock_opacity`].
+pub fn make_small_docks_transparent(class: &str, max_side: u32) -> Result<Vec<u64>, String> {
+    with_connection(|conn| {
+        let atom = conn.atom("_NET_WM_WINDOW_OPACITY");
+        if atom == 0 {
+            return Err("Átomo _NET_WM_WINDOW_OPACITY indisponível.".to_owned());
+        }
+        let ids = dock_windows_of_class(conn, class, Some(max_side));
+        let value: c_ulong = 0;
+        let mut changed = Vec::with_capacity(ids.len());
+        for id in ids {
+            // SAFETY: conexão válida; `value` vive até o retorno do XChangeProperty.
+            let (_, error) = unsafe {
+                trapped(&conn.x, conn.display, || {
+                    (conn.x.XChangeProperty)(
+                        conn.display,
+                        id as xlib::Window,
+                        atom,
+                        xlib::XA_CARDINAL,
+                        32,
+                        xlib::PropModeReplace,
+                        std::ptr::from_ref(&value).cast(),
+                        1,
+                    )
+                })
+            };
+            if error.is_none() {
+                changed.push(id);
+            }
+        }
+        // SAFETY: conexão válida.
+        unsafe { (conn.x.XFlush)(conn.display) };
+        Ok(changed)
+    })
+}
+
+/// Remove a opacidade 0 que [`make_small_docks_transparent`] deixou em
+/// qualquer janela DOCK de `class` (opacidade escolhida por outro meio, maior
+/// que 0, fica). Devolve quantas janelas voltaram a aparecer.
+pub fn clear_dock_opacity(class: &str) -> Result<usize, String> {
+    with_connection(|conn| {
+        let atom = conn.atom("_NET_WM_WINDOW_OPACITY");
+        if atom == 0 {
+            return Ok(0);
+        }
+        let mut cleared = 0;
+        for id in dock_windows_of_class(conn, class, None) {
+            if property_longs(conn, id, "_NET_WM_WINDOW_OPACITY", 1).first() != Some(&0) {
+                continue;
+            }
+            // SAFETY: conexão válida.
+            let (_, error) = unsafe {
+                trapped(&conn.x, conn.display, || {
+                    (conn.x.XDeleteProperty)(conn.display, id as xlib::Window, atom)
+                })
+            };
+            if error.is_none() {
+                cleared += 1;
+            }
+        }
+        // SAFETY: conexão válida.
+        unsafe { (conn.x.XFlush)(conn.display) };
+        Ok(cleared)
+    })
+}
+
 /// Traz a janela para a frente (e para a área de trabalho atual).
 pub fn activate(id: u64) -> Result<(), String> {
     // origem 2 = pager/barra de tarefas: o KWin não nega o foco.
@@ -319,5 +433,19 @@ mod tests {
         assert!(is_task_window(&[10], &[21], &ATOMS));
         // Tipo normal acompanhado de DOCK: DOCK vence.
         assert!(!is_task_window(&[10, 13], &[], &ATOMS));
+    }
+
+    /// Teste vivo no KDE/X11 com o painel já encolhido pelo Pulse: some com o
+    /// ponto e devolve. Rode com
+    /// `cargo test --lib live_small_dock_opacity -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_small_dock_opacity() {
+        let ids = make_small_docks_transparent("plasmashell", 16).expect("opacidade");
+        println!("transparentes: {ids:?}");
+        assert!(!ids.is_empty());
+        let cleared = clear_dock_opacity("plasmashell").expect("limpar");
+        println!("restauradas: {cleared}");
+        assert_eq!(cleared, ids.len());
     }
 }
