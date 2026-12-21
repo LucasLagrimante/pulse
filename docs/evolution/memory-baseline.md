@@ -258,6 +258,47 @@ Leitura:
   amostra não separa custo da v1.13.8 de custo dos primeiros minutos pós-arranque
   (a v1.13.7 de 2026-12-20, também pós-auto-update, deu 43,7%).
 
+### Amostra 2026-12-21 (v1.13.8, 3h20 após o arranque — mesmo boot da amostra anterior)
+
+Repetição **no mesmo boot** da amostra das ~10 min: 3h20 depois do arranque (app
+iniciado às 09:40, coleta às 13:05 BRT), sem auto-update nem relançamento no
+intervalo — a única variável que mudou foi o tempo desde o arranque. Mesma
+bancada (11 processos: 4 raízes + 7 descendentes, 29,0 s, sem host de voz):
+
+| métrica | valor |
+| --- | --- |
+| WorkingSet (soma) | 340,3 MB (339,4–341,6) |
+| memória privada (soma) | 507,2 MB (506,1–508,9) |
+| CPU | 2,67% de 24 núcleos · 64,2% de um núcleo |
+
+Atribuição por processo (30 s, 3h20 após o arranque, **os mesmos PIDs** da
+amostra das ~10 min):
+
+| processo | pid | privada | WorkingSet | CPU na janela |
+| --- | --- | --- | --- | --- |
+| `msedgewebview2` (gpu-process) | 26192 | 140,7 MB | 37,6 MB | 11,52 s |
+| `msedgewebview2` (renderer) | 26420 | 136,9 MB | 83,1 MB | 3,97 s |
+| `msedgewebview2` (renderer) | 25816 | 113,2 MB | 50,2 MB | 3,69 s |
+| `pulse-windows` (principal) | 25940 | 50,7 MB | 44,3 MB | 0,36 s |
+| outros 7 (browser, 2 utility, crashpad + 3 filhos) | — | 62 MB | 60 MB | 0,00 s |
+
+Leitura:
+
+- **A queda desacelera e não converge para zero.** No mesmo boot: 181,6–190,2% de
+  um núcleo aos 7–8 min, 90,1% aos ~10 min e **64,2%** aos 3h20. De 10 min para
+  3h20 (19x mais tempo) caíram 26 pontos percentuais; o resíduo é persistente,
+  não cauda de arranque. O piso de repouso desta build com as webviews ocultas
+  fica nesta ordem de grandeza — dois terços de um núcleo.
+- **Mesmos processos, taxa menor:** o `gpu-process` (pid 26192) caiu de 26,67 s
+  para 11,52 s em 30 s, e os renderers (26420, 25816) de 14,22/12,51 s para
+  3,97/3,69 s. A atribuição segue em ~98% WebView2 contra 1,2% do executável.
+- **WorkingSet devolveu ~42 MB** (382,6 → 340,3 MB) com a privada plana
+  (507,3 → 507,2 MB): o trim do WebView2 devolve páginas do conjunto de trabalho
+  sem devolver commit.
+- **Sem confundidor de relançamento**: mesma instância, mesmo boot, nenhum
+  auto-update no intervalo. A sessão pode ter estado em uso pelo usuário (não
+  confirmado), e mesmo assim a taxa caiu — o número é do app, não do boot.
+
 ## Por módulo
 
 Pendente. O ciclo de cron não dirige a UI do app instalado (abrir a janela

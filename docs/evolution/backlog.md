@@ -213,6 +213,14 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   repouso depende dos minutos desde o arranque (registrar no `note`). 98% da CPU segue no WebView2
   (`gpu-process` e dois renderers) e só a barra superior nativa está visível. Coluna por módulo
   segue pendente: exige UI dirigida, sessão manual.
+  **Progresso (2026-12-21, 3h20 de arranque):** repetição no **mesmo boot** da amostra das ~10 min
+  (app iniciado 09:40, sem auto-update nem relançamento): 11 processos, WorkingSet 340,3 MB
+  (339,4–341,6), privada 507,2 MB, CPU 2,67% de 24 núcleos (64,2% de um núcleo). De 10 min para
+  3h20 a taxa caiu de 90,1% para 64,2% — o resíduo **não** é cauda de arranque: o piso de repouso
+  com as webviews ocultas fica em ~dois terços de um núcleo. Atribuição nos mesmos PIDs:
+  `gpu-process` 11,52 s em 30 s (38,4%), renderers 3,97 s e 3,69 s, `pulse-windows` 0,36 s — 98%
+  WebView2. WorkingSet devolveu 42 MB com a privada plana. Coluna por módulo segue pendente:
+  exige UI dirigida, sessão manual.
   **Progresso (2026-12-20):** amostra nova em v1.13.7, o estado que o auto-update deixa (app
   relançado com `--minimized-to-tray`): 14 processos, WorkingSet 400,1 MB (faixa 350,6–450,4 — a
   maior oscilação da série), privada 1.815,4 MB, CPU 1,82% de 24 núcleos (43,7% de um núcleo). Por
