@@ -205,6 +205,14 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   como moderado, contra o `heavy` real (>260 MB em `self_memory.rs`). Falta a coluna por módulo, que
   exige dirigir a UI do app instalado — segue para sessão manual, agora com um comando por tela.
   Método, regras e ressalvas em `docs/evolution/memory-baseline.md`.
+  **Progresso (2026-12-21):** amostra nova em v1.13.8 (auto-update de v1.13.7, relançado com
+  `--minimized-to-tray` ~10 min antes, máquina recém-ligada): 11 processos (4 raízes + 7, sem host
+  de voz), WorkingSet 382,6 MB (378,5–387,4), privada 507,3 MB, CPU 3,75% de 24 núcleos (90,1% de
+  um núcleo) — 2,1x a amostra da v1.13.7 no mesmo estado de tela. Duas sondas aos 7–8 min após o
+  relançamento deram 181,6% e 190,2% de um núcleo e a taxa caiu para ~90% aos 10 min: o CPU de
+  repouso depende dos minutos desde o arranque (registrar no `note`). 98% da CPU segue no WebView2
+  (`gpu-process` e dois renderers) e só a barra superior nativa está visível. Coluna por módulo
+  segue pendente: exige UI dirigida, sessão manual.
   **Progresso (2026-12-20):** amostra nova em v1.13.7, o estado que o auto-update deixa (app
   relançado com `--minimized-to-tray`): 14 processos, WorkingSet 400,1 MB (faixa 350,6–450,4 — a
   maior oscilação da série), privada 1.815,4 MB, CPU 1,82% de 24 núcleos (43,7% de um núcleo). Por
