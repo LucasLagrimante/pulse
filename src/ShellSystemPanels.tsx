@@ -1,7 +1,7 @@
-// Painéis de sistema do popup da Barra Superior no Linux: rede (NetworkManager)
-// e brilho da tela interna. Backend em src-tauri/src/custom_dock/linux_controls.rs.
+// Painéis de sistema do popup da Barra Superior: rede (NetworkManager no Linux,
+// GetIfTable2/netsh/Configurações no Windows) e brilho da tela interna (Linux).
 import { invoke } from "@tauri-apps/api/core";
-import { EthernetPort, Lock, RefreshCw, Settings, ShieldCheck, Signal, Sun, Wifi, WifiLow, WifiOff, type LucideIcon } from "lucide-react";
+import { EthernetPort, Lock, RefreshCw, Settings, ShieldCheck, Signal, SlidersHorizontal, Sun, Wifi, WifiLow, WifiOff, type LucideIcon } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./ShellSystemPanels.css";
 
@@ -15,6 +15,9 @@ export type ShellNetworkStatus = {
   wifiEnabled: boolean | null;
   networks: ShellWifiNetwork[];
   canOpenSettings: boolean;
+  canOpenWifiSettings: boolean;
+  canOpenWiredSettings: boolean;
+  canOpenAdapterOptions: boolean;
 };
 
 const POLL_MS = 8000;
@@ -46,6 +49,9 @@ export function parseShellNetworkStatus(value: unknown): ShellNetworkStatus | nu
         known: n.known === true,
       })),
     canOpenSettings: raw.canOpenSettings === true,
+    canOpenWifiSettings: raw.canOpenWifiSettings === true,
+    canOpenWiredSettings: raw.canOpenWiredSettings === true,
+    canOpenAdapterOptions: raw.canOpenAdapterOptions === true,
   };
 }
 
@@ -130,8 +136,11 @@ export function ShellNetworkPanel({ isForeground }: { isForeground: boolean | nu
     run(`wifi:${network.ssid}`, () => invoke("shell_network_connect", { ssid: network.ssid }), `Conectado em "${network.ssid}".`);
   };
 
-  const openSettings = () => {
-    void invoke("shell_open_network_settings").catch(error => setMessage({ text: errorText(error), error: true }));
+  const openSettings = (section?: "status" | "wifi" | "ethernet" | "adapter") => {
+    const call = section
+      ? invoke("shell_open_network_settings", { section })
+      : invoke("shell_open_network_settings");
+    void call.catch(error => setMessage({ text: errorText(error), error: true }));
   };
 
   if (status == null) {
@@ -260,11 +269,40 @@ export function ShellNetworkPanel({ isForeground }: { isForeground: boolean | nu
         </p>
       )}
 
-      {status.canOpenSettings && (
-        <button type="button" className="shell-net-settings" onClick={openSettings}>
-          <Settings size={13} aria-hidden="true" />
-          Configurações de rede
-        </button>
+      {(status.canOpenWifiSettings || status.canOpenWiredSettings || status.canOpenAdapterOptions) ? (
+        <div className="shell-net-actions" role="group" aria-label="Atalhos de configuração de rede">
+          {status.canOpenWifiSettings && (
+            <button type="button" className="shell-net-settings" onClick={() => openSettings("wifi")}>
+              <Wifi size={13} aria-hidden="true" />
+              Wi-Fi
+            </button>
+          )}
+          {status.canOpenWiredSettings && (
+            <button type="button" className="shell-net-settings" onClick={() => openSettings("ethernet")}>
+              <EthernetPort size={13} aria-hidden="true" />
+              Rede cabeada
+            </button>
+          )}
+          {status.canOpenAdapterOptions && (
+            <button type="button" className="shell-net-settings shell-net-action-wide" onClick={() => openSettings("adapter")}>
+              <SlidersHorizontal size={13} aria-hidden="true" />
+              Opções avançadas do adaptador
+            </button>
+          )}
+          {status.canOpenSettings && (
+            <button type="button" className="shell-net-settings shell-net-action-wide" onClick={() => openSettings("status")}>
+              <Settings size={13} aria-hidden="true" />
+              Configurações de rede
+            </button>
+          )}
+        </div>
+      ) : (
+        status.canOpenSettings && (
+          <button type="button" className="shell-net-settings" onClick={() => openSettings()}>
+            <Settings size={13} aria-hidden="true" />
+            Configurações de rede
+          </button>
+        )
       )}
     </section>
   );

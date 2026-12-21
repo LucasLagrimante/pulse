@@ -77,8 +77,9 @@ export function TrayFlyout({
 }) {
   const [theme, toggleTheme] = useNeumorphicTheme();
   const pc = usePlatformCopy();
-  // Rede/Wi-Fi pelo NetworkManager só existe na Barra Superior do Linux.
-  const isLinuxShell = usePlatform().os === "linux";
+  // Painel de rede/Wi-Fi na Barra Superior existe no Windows e no Linux.
+  const platformOs = usePlatform().os;
+  const hasShellNetworkPanel = platformOs === "linux" || platformOs === "windows";
   const [overview, setOverview] = useState<SystemOverview>();
   // Telemetria local pode falhar em silêncio (backend travado/panic): sem estado
   // visível o flyout fica em "CONECTANDO" para sempre. Conta falhas consecutivas
@@ -908,7 +909,7 @@ export function TrayFlyout({
           </Suspense>
         )}
 
-        {flyoutMode === "network" && isLinuxShell && <ShellNetworkPanel isForeground={isForeground} />}
+        {flyoutMode === "network" && hasShellNetworkPanel && <ShellNetworkPanel isForeground={isForeground} />}
 
         {flyoutMode === "brightness" && <ShellBrightnessPanel isForeground={isForeground} />}
 

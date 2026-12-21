@@ -64,6 +64,35 @@ describe("ShellNetworkPanel", () => {
     expect(invoke).toHaveBeenCalledWith("shell_open_network_settings");
   });
 
+  it("exibe atalhos de Wi-Fi, rede cabeada e opções avançadas do adaptador no Windows", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_network_status") {
+        return Promise.resolve({
+          ...status,
+          canOpenWifiSettings: true,
+          canOpenWiredSettings: true,
+          canOpenAdapterOptions: true,
+        }) as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+
+    render(<ShellNetworkPanel isForeground />);
+    expect(await screen.findByRole("button", { name: /^Wi-Fi$/ })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Wi-Fi$/ }));
+    expect(invoke).toHaveBeenCalledWith("shell_open_network_settings", { section: "wifi" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Rede cabeada/ }));
+    expect(invoke).toHaveBeenCalledWith("shell_open_network_settings", { section: "ethernet" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Opções avançadas do adaptador/ }));
+    expect(invoke).toHaveBeenCalledWith("shell_open_network_settings", { section: "adapter" });
+
+    fireEvent.click(screen.getByRole("button", { name: /Configurações de rede/ }));
+    expect(invoke).toHaveBeenCalledWith("shell_open_network_settings", { section: "status" });
+  });
+
   it("mostra o motivo quando o NetworkManager não existe", async () => {
     vi.mocked(invoke).mockResolvedValue({ available: false, unavailableReason: "NetworkManager (nmcli) não encontrado" } as never);
     render(<ShellNetworkPanel isForeground />);

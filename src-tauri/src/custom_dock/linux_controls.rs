@@ -207,6 +207,9 @@ pub struct NetworkStatus {
     pub wifi_enabled: Option<bool>,
     pub networks: Vec<WifiNetwork>,
     pub can_open_settings: bool,
+    pub can_open_wifi_settings: bool,
+    pub can_open_wired_settings: bool,
+    pub can_open_adapter_options: bool,
 }
 
 /// Divide uma linha `nmcli -t` respeitando `\:` e `\\`.
@@ -467,6 +470,9 @@ pub fn network_status(rescan: bool) -> NetworkStatus {
         wifi_enabled,
         networks,
         can_open_settings,
+        can_open_wifi_settings: false,
+        can_open_wired_settings: false,
+        can_open_adapter_options: false,
     }
 }
 

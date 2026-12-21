@@ -165,4 +165,91 @@ impl TopBarState {
             }
         }
     }
+
+    pub(super) fn open_network_context_menu(&self, screen_x: i32) {
+        unsafe {
+            let Ok(menu) = CreatePopupMenu() else {
+                return;
+            };
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MENU_NET_PANEL as usize,
+                w!("Abrir painel de rede e Wi-Fi"),
+            );
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MENU_NET_WIFI as usize,
+                w!("Configurações de Wi-Fi"),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MENU_NET_ETHERNET as usize,
+                w!("Configurações de rede cabeada (Ethernet)"),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MENU_NET_ADAPTER as usize,
+                w!("Opções avançadas do adaptador (ncpa.cpl)"),
+            );
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MENU_NET_STATUS as usize,
+                w!("Configurações de rede do Windows"),
+            );
+            let _ = AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null());
+            let _ = AppendMenuW(
+                menu,
+                MF_STRING,
+                MENU_OPEN_PERF as usize,
+                w!("Abrir Desempenho no Pulse"),
+            );
+
+            let _ = SetForegroundWindow(self.hwnd);
+            let cmd = TrackPopupMenu(
+                menu,
+                TPM_LEFTALIGN | TPM_TOPALIGN | TPM_RETURNCMD,
+                screen_x,
+                self.bar_rect.bottom,
+                Some(0),
+                self.hwnd,
+                None,
+            );
+            let _ = DestroyMenu(menu);
+
+            match cmd.0 as u32 {
+                MENU_NET_PANEL => crate::custom_dock::toggle_shell_popup_at(
+                    "network",
+                    screen_x,
+                    self.bar_rect.bottom,
+                    self.monitor,
+                    self.scale,
+                ),
+                MENU_NET_WIFI => {
+                    let _ =
+                        crate::custom_dock::windows_network::open_network_settings(Some("wifi"));
+                }
+                MENU_NET_ETHERNET => {
+                    let _ = crate::custom_dock::windows_network::open_network_settings(Some(
+                        "ethernet",
+                    ));
+                }
+                MENU_NET_ADAPTER => {
+                    let _ =
+                        crate::custom_dock::windows_network::open_network_settings(Some("adapter"));
+                }
+                MENU_NET_STATUS => {
+                    let _ =
+                        crate::custom_dock::windows_network::open_network_settings(Some("status"));
+                }
+                MENU_OPEN_PERF => crate::custom_dock::open_main_module("Desempenho"),
+                _ => {}
+            }
+        }
+    }
 }

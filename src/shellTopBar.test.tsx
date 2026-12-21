@@ -193,7 +193,7 @@ describe("ShellTopBar", () => {
     theme: "light",
   };
 
-  it("renderiza marca, widgets reais e alterna mudo no clique do volume", async () => {
+  it("renderiza marca, widgets reais, abre áudio no clique e alterna mudo no botão direito", async () => {
     vi.mocked(invoke).mockImplementation((command: string) => {
       if (command === "get_shell_topbar_snapshot") return Promise.resolve(snapshot) as never;
       return Promise.resolve(null) as never;
@@ -207,6 +207,9 @@ describe("ShellTopBar", () => {
     expect(screen.getByText("64%")).toBeInTheDocument();
 
     fireEvent.click(screen.getByText("64%"));
+    expect(invoke).toHaveBeenCalledWith("shell_topbar_toggle_popup", expect.objectContaining({ mode: "audio" }));
+
+    fireEvent.contextMenu(screen.getByText("64%"));
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("set_audio_mixer_master", { deviceId: null, volume: null, muted: true });
     });

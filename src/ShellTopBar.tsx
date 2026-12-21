@@ -271,7 +271,7 @@ function chipsForWidget(id: TopBarWidgetId, snapshot: ShellTopbarSnapshot, clock
         text: muted ? "Mudo" : formatPercent(level),
         title:
           snapshot.volumeUnavailableReason ??
-          "Volume — clique: mudo; roda: ajusta; botão direito: painel de áudio",
+          "Volume — clique: painel de áudio; botão direito: mudo; roda: ajusta",
       }];
     }
     case "brightness":
@@ -346,10 +346,7 @@ export function ShellTopBar() {
     const target = event.currentTarget;
     triggerClickEffect(widget);
     if (widget === "volume") {
-      const muted = snapshot?.volumeMuted === true;
-      void invoke("set_audio_mixer_master", { deviceId: null, volume: null, muted: !muted })
-        .then(() => refresh({ forceVolume: true }))
-        .catch(ignore);
+      openPopup("volume", target);
       return;
     }
     window.clearTimeout(clickTimer.current);
@@ -369,7 +366,12 @@ export function ShellTopBar() {
 
   const handleContextMenu = (widget: TopBarWidgetId, event: MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
-    if (widget === "volume") openPopup("volume", event.currentTarget);
+    if (widget === "volume") {
+      const muted = snapshot?.volumeMuted === true;
+      void invoke("set_audio_mixer_master", { deviceId: null, volume: null, muted: !muted })
+        .then(() => refresh({ forceVolume: true }))
+        .catch(ignore);
+    }
   };
 
   const handleWheel = (widget: TopBarWidgetId, event: WheelEvent<HTMLButtonElement>) => {

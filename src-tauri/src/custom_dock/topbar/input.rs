@@ -146,8 +146,14 @@ impl TopBarState {
                     },
                 );
             }
-            // Clique esquerdo no Volume alterna mudo; botão direito abre o Painel de Áudio.
-            HitAction::Volume => telemetry_feed::toggle_master_mute(),
+            // Clique esquerdo no Volume abre o Painel de Áudio dedicado do Pulse.
+            HitAction::Volume => crate::custom_dock::toggle_shell_popup_at(
+                "audio",
+                center_x,
+                bottom_y,
+                self.monitor,
+                self.scale,
+            ),
             HitAction::Battery => crate::custom_dock::toggle_shell_popup_at(
                 "full",
                 center_x,
@@ -184,14 +190,11 @@ impl TopBarState {
                     },
                 );
             }
-            // Botão direito no Volume abre o Painel de Áudio dedicado do Pulse.
-            HitAction::Volume => crate::custom_dock::toggle_shell_popup_at(
-                "audio",
-                center_x,
-                bottom_y,
-                self.monitor,
-                self.scale,
-            ),
+            // Botão direito no Volume alterna mudo rapidamente.
+            HitAction::Volume => telemetry_feed::toggle_master_mute(),
+            HitAction::Widget(id) if id == "network" => {
+                self.open_network_context_menu(center_x);
+            }
             HitAction::Widget(id) if id == "quotas" => {
                 crate::custom_dock::open_main_module("Assinaturas")
             }
