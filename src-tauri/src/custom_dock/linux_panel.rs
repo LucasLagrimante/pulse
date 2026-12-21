@@ -10,6 +10,15 @@
 //! `_NET_WM_STATE_HIDDEN` e zera o strut), e o desktop mostra um "fantasma" do
 //! painel; encolher redimensiona a janela de verdade, sem resíduo.
 //!
+//! Encolher sozinho não libera o espaço: em `hiding="none"` o painel de 10×10
+//! ainda publica um strut de 10 px, e a KWin desconta a borda inteira da área de
+//! trabalho (ela é retangular) — sobrava uma faixa na base onde janelas
+//! maximizadas não chegavam. Por isso o painel encolhido também passa para um
+//! modo sem reserva ([`NO_RESERVE_MODES`]: `windowscover` no Plasma 5,
+//! `windowsgobelow` no 6), que zera o strut sem desmapear a janela. No X11, o
+//! ponto que sobra no canto fica com `_NET_WM_WINDOW_OPACITY = 0` (só com
+//! `xprop` presente, para o guarda conseguir desfazer).
+//!
 //! Segurança, nesta ordem:
 //! 1. o estado original vai para `~/.local/share/Pulse/plasma-panel-state.json`
 //!    **antes** de qualquer alteração;
@@ -53,6 +62,9 @@ const STATE_FILE: &str = "plasma-panel-state.json";
 
 pub const NOT_KDE_NOTE: &str = "O painel nativo da sessão atual não é do KDE Plasma e permanece \
 visível: só é possível ocultá-lo no Plasma.";
+pub const RESERVE_KEPT_NOTE: &str = "O painel do Plasma foi encolhido, mas esta versão do \
+Plasma não aceitou um modo sem reserva de espaço: uma faixa de 10 px na borda continua \
+fora do alcance das janelas maximizadas.";
 pub const NO_DBUS_NOTE: &str = "Não foi possível falar com o plasmashell (qdbus/dbus-send \
 ausentes ou o Plasma não respondeu): o painel nativo permanece visível.";
 
@@ -161,6 +173,34 @@ pub fn build_popup_restore_shell(write_tool: Option<&str>, original: Option<&str
     )
 }
 
+/// `WM_CLASS` das janelas do painel no X11.
+const PLASMA_CLASS: &str = "plasmashell";
+const OPACITY_PROP: &str = "_NET_WM_WINDOW_OPACITY";
+
+/// Trecho `sh` que o guarda roda para devolver a opacidade das janelas `ids`
+/// (vazio sem ids). Precisa do `xprop`: sem ele a opacidade nem é alterada.
+pub fn build_opacity_restore_shell(ids: &[u64]) -> String {
+    if ids.is_empty() {
+        return String::new();
+    }
+    let removes = ids
+        .iter()
+        .map(|id| format!("xprop -id {id} -remove {OPACITY_PROP}"))
+        .collect::<Vec<_>>()
+        .join("; ");
+    format!("command -v xprop >/dev/null && {{ {removes}; }}")
+}
+
+/// Junta os trechos `sh` não vazios do guarda.
+fn join_shell(parts: &[String]) -> String {
+    parts
+        .iter()
+        .filter(|p| !p.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 // ---------------------------------------------------------------------------
 // Lógica pura: scripts, parsing e verificação
 // ---------------------------------------------------------------------------
@@ -191,10 +231,31 @@ pub fn build_read_script() -> String {
     REPORT_JS.to_owned()
 }
 
-/// Encolhe todos os painéis e devolve o relatório já atualizado.
+/// Modos de `hiding` que não reservam espaço (sem strut / zona exclusiva), em
+/// ordem de preferência: `windowscover` (Plasma 5, painel fica sob as janelas),
+/// `windowsbelow` (Plasma 5) e `windowsgobelow` (Plasma 6). Nome desconhecido
+/// vira `none` em silêncio, então cada um é testado lendo de volta.
+pub const NO_RESERVE_MODES: [&str; 3] = ["windowscover", "windowsbelow", "windowsgobelow"];
+
+/// O painel neste modo não reserva espaço na borda da tela.
+pub fn frees_space(hiding: &str) -> bool {
+    hiding == "autohide" || hiding == "dodgewindows" || NO_RESERVE_MODES.contains(&hiding)
+}
+
+/// Encolhe todos os painéis, tira a reserva de espaço (strut) e devolve o
+/// relatório já atualizado. Só encolher não basta: um painel de 10×10 em modo
+/// `none` ainda reserva 10 px, e a KWin desconta isso da borda inteira da tela
+/// (a área de trabalho é retangular), deixando uma faixa onde as janelas
+/// maximizadas não chegam. Se o Plasma não aceitar nenhum modo sem reserva, o
+/// `hiding` original fica.
 pub fn build_hide_script() -> String {
+    let modes = NO_RESERVE_MODES
+        .iter()
+        .map(|m| format!("\"{m}\""))
+        .collect::<Vec<_>>()
+        .join(",");
     format!(
-        "var __a=panels();for(var __j=0;__j<__a.length;__j++){{__a[__j].height={SHRUNK_HEIGHT};__a[__j].minimumLength={SHRUNK_LENGTH};__a[__j].maximumLength={SHRUNK_LENGTH};}}{REPORT_JS}"
+        "var __nr=[{modes}];var __a=panels();for(var __j=0;__j<__a.length;__j++){{var __p=__a[__j];__p.height={SHRUNK_HEIGHT};__p.minimumLength={SHRUNK_LENGTH};__p.maximumLength={SHRUNK_LENGTH};var __h0=__p.hiding;var __ok=false;for(var __k=0;__k<__nr.length&&!__ok;__k++){{__p.hiding=__nr[__k];__ok=(__p.hiding==__nr[__k]);}}if(!__ok){{__p.hiding=__h0;}}}}{REPORT_JS}"
     )
 }
 
@@ -231,7 +292,7 @@ pub fn sanitize_saved(states: &[PanelState]) -> Vec<PanelState> {
 /// comprimento da tela (largura em cima/embaixo, altura nas laterais).
 pub fn build_repair_script() -> String {
     format!(
-        "var __a=panels();for(var __j=0;__j<__a.length;__j++){{var __p=__a[__j];if(__p.height>0&&__p.height<={SHRUNK_MAX}&&__p.maximumLength>0&&__p.maximumLength<={SHRUNK_LENGTH}&&__p.minimumLength<={SHRUNK_LENGTH}){{var __g=screenGeometry(__p.screen);var __v=(__p.location==\"left\"||__p.location==\"right\");var __l=Math.round(__v?__g.height:__g.width);if(__l>{SHRUNK_LENGTH}){{__p.height={DEFAULT_THICKNESS};__p.maximumLength=__l;__p.minimumLength=__l;}}}}}}{REPORT_JS}"
+        "var __a=panels();for(var __j=0;__j<__a.length;__j++){{var __p=__a[__j];if(__p.height>0&&__p.height<={SHRUNK_MAX}&&__p.maximumLength>0&&__p.maximumLength<={SHRUNK_LENGTH}&&__p.minimumLength<={SHRUNK_LENGTH}){{var __g=screenGeometry(__p.screen);var __v=(__p.location==\"left\"||__p.location==\"right\");var __l=Math.round(__v?__g.height:__g.width);if(__l>{SHRUNK_LENGTH}){{__p.hiding=\"none\";__p.height={DEFAULT_THICKNESS};__p.maximumLength=__l;__p.minimumLength=__l;}}}}}}{REPORT_JS}"
     )
 }
 
@@ -540,6 +601,38 @@ static RUNTIME: Mutex<Runtime> = Mutex::new(Runtime {
     note: None,
 });
 
+/// X11 com `xprop` disponível: só então a opacidade é alterada, porque é o
+/// `xprop` que deixa o guarda desfazê-la se o Pulse cair. No Wayland o
+/// plasmashell não é cliente X e o ponto de 10 px continua visível.
+fn can_hide_dot() -> bool {
+    !crate::assistant::x11::wayland_session() && find_in_path("xprop").is_some()
+}
+
+/// Deixa transparente o ponto de ~10 px que sobra do painel encolhido.
+/// Melhor esforço: falha só vai para a trilha de auditoria.
+fn hide_dot() -> Vec<u64> {
+    if !can_hide_dot() {
+        return Vec::new();
+    }
+    match super::linux_windows::make_small_docks_transparent(PLASMA_CLASS, SHRUNK_MAX) {
+        Ok(ids) => ids,
+        Err(err) => {
+            crate::debug::record("custom_dock_panel_dot_hide", 0, Err(&err));
+            Vec::new()
+        }
+    }
+}
+
+/// Devolve a opacidade do painel (sempre seguro: só remove o 0 do Pulse).
+fn show_dot() {
+    if crate::assistant::x11::wayland_session() {
+        return;
+    }
+    if let Err(err) = super::linux_windows::clear_dock_opacity(PLASMA_CLASS) {
+        crate::debug::record("custom_dock_panel_dot_show", 0, Err(&err));
+    }
+}
+
 fn runtime() -> std::sync::MutexGuard<'static, Runtime> {
     RUNTIME.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -560,7 +653,7 @@ fn kill_guard(rt: &mut Runtime) {
     }
 }
 
-fn spawn_guard(rt: &mut Runtime, saved: &[PanelState], popup: Option<&str>) {
+fn spawn_guard(rt: &mut Runtime, saved: &[PanelState], popup: Option<&str>, dot_ids: &[u64]) {
     kill_guard(rt);
     let Some(tool) = available_tool() else {
         return;
@@ -568,7 +661,10 @@ fn spawn_guard(rt: &mut Runtime, saved: &[PanelState], popup: Option<&str>) {
     let command: Vec<String> = std::iter::once(tool.clone())
         .chain(build_dbus_command(&tool, &build_restore_script(saved)))
         .collect();
-    let post = build_popup_restore_shell(kwriteconfig_tool().as_deref(), popup);
+    let post = join_shell(&[
+        build_popup_restore_shell(kwriteconfig_tool().as_deref(), popup),
+        build_opacity_restore_shell(dot_ids),
+    ]);
     let args = build_guard_args(
         std::process::id(),
         &state_path().to_string_lossy(),
@@ -589,6 +685,8 @@ fn spawn_guard(rt: &mut Runtime, saved: &[PanelState], popup: Option<&str>) {
 /// Restaura a partir do estado salvo (memória ou arquivo). `Ok(true)` se havia o
 /// que restaurar. Mantém o arquivo se a verificação falhar, para tentar de novo.
 fn restore_locked(rt: &mut Runtime) -> Result<bool, String> {
+    // Painel que volta ao tamanho normal nunca pode ficar invisível.
+    show_dot();
     let Some(saved) = load_saved() else {
         kill_guard(rt);
         let was_hidden = std::mem::take(&mut rt.hidden);
@@ -693,13 +791,33 @@ pub fn hide_native_panel() -> Result<bool, String> {
         rt.note = Some(format!("Não foi possível salvar o estado do painel: {err}"));
         return Ok(false);
     }
-    spawn_guard(&mut rt, &originals, popup.as_deref());
+    spawn_guard(&mut rt, &originals, popup.as_deref(), &[]);
 
     let applied = run_script(&build_hide_script()).map(|out| parse_report(&out));
     match applied {
         Ok(report) if verify_hidden(&report, &originals) => {
             if popup.is_some() {
                 apply_popup(POPUP_WHILE_HIDDEN, "custom_dock_popup_hide");
+            }
+            if !report.iter().all(|p| frees_space(&p.hiding)) {
+                let hiding = report
+                    .iter()
+                    .map(|p| p.hiding.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",");
+                crate::debug::record(
+                    "custom_dock_panel_reserve",
+                    0,
+                    Err(&format!(
+                        "Plasma recusou os modos sem reserva; hiding={hiding}"
+                    )),
+                );
+                rt.note = Some(RESERVE_KEPT_NOTE.to_owned());
+            }
+            let dot_ids = hide_dot();
+            if !dot_ids.is_empty() {
+                // Guarda novo, que também devolve a opacidade se o Pulse cair.
+                spawn_guard(&mut rt, &originals, popup.as_deref(), &dot_ids);
             }
             rt.hidden = true;
             Ok(true)
@@ -825,14 +943,38 @@ mod tests {
     }
 
     #[test]
-    fn hide_script_shrinks_without_touching_hiding_and_reports() {
+    fn hide_script_shrinks_frees_the_reserve_and_reports() {
         let script = build_hide_script();
         assert!(script.contains("height=1;"));
-        assert!(!script.contains("hiding=\""));
+        // Tenta os modos sem reserva na ordem, confirmando cada um pela leitura,
+        // e volta ao original se o Plasma não aceitar nenhum.
+        assert!(script.contains("var __nr=[\"windowscover\",\"windowsbelow\",\"windowsgobelow\"]"));
+        assert!(script.contains("__ok=(__p.hiding==__nr[__k])"));
+        assert!(script.contains("if(!__ok){__p.hiding=__h0;}"));
         assert!(script.contains("print("));
         assert!(
-            !build_read_script().contains("height=") && !build_read_script().contains("hiding=\"")
+            !build_read_script().contains("height=") && !build_read_script().contains("hiding=")
         );
+    }
+
+    #[test]
+    fn only_strutless_modes_count_as_freeing_space() {
+        assert!(!frees_space("none"));
+        assert!(frees_space("windowscover"));
+        assert!(frees_space("windowsgobelow"));
+        assert!(frees_space("autohide"));
+        assert!(!frees_space(""));
+    }
+
+    #[test]
+    fn opacity_restore_shell_needs_ids_and_xprop() {
+        assert!(build_opacity_restore_shell(&[]).is_empty());
+        let sh = build_opacity_restore_shell(&[41_943_077, 7]);
+        assert!(sh.starts_with("command -v xprop >/dev/null && {"));
+        assert!(sh.contains("xprop -id 41943077 -remove _NET_WM_WINDOW_OPACITY;"));
+        assert!(sh.contains("xprop -id 7 -remove _NET_WM_WINDOW_OPACITY;"));
+        assert_eq!(join_shell(&[String::new(), "a".into(), "b".into()]), "a; b");
+        assert!(join_shell(&[String::new()]).is_empty());
     }
 
     #[test]
@@ -925,6 +1067,8 @@ mod tests {
         let script = build_repair_script();
         assert!(script.contains("screenGeometry(__p.screen)"));
         assert!(script.contains("__p.height=44;"));
+        // O ponto do Pulse volta a reservar espaço como um painel padrão.
+        assert!(script.contains("__p.hiding=\"none\";"));
         assert!(script.contains("__p.location==\"left\""));
         assert!(script.contains("print("));
     }
