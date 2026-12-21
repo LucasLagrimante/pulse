@@ -100,7 +100,7 @@ describe("BetaHub", () => {
     fireEvent.click(screen.getByRole("tab", { name }));
   };
 
-  it("organiza os quatro módulos em abas com estado visível e um painel por vez", async () => {
+  it("organiza os cinco módulos em abas com estado visível e um painel por vez", async () => {
     vi.mocked(invoke).mockImplementation((command: string) => {
       if (command === "get_dock_status") {
         return Promise.resolve({
@@ -123,7 +123,7 @@ describe("BetaHub", () => {
     });
 
     const tabs = screen.getAllByRole("tab");
-    expect(tabs).toHaveLength(4);
+    expect(tabs).toHaveLength(5);
     expect(tabs[0]).toHaveAttribute("aria-selected", "true");
     expect(tabs[0].textContent).toContain("INATIVO");
     expect(tabs[2].textContent).toContain("ATIVO");
@@ -765,6 +765,100 @@ describe("BetaHub", () => {
       await waitFor(() => {
         expect(invoke).toHaveBeenCalledWith("restore_windows_taskbar");
       });
+    } finally {
+      setPlatformForTests(null);
+    }
+  });
+
+  it("no Linux a aba ALT+TAB liga o Pulse Alt+Tab e explica a devolução do atalho do KDE", async () => {
+    setPlatformForTests("linux");
+    let state: BetaFeaturesConfig = { ...DEFAULT_BETA_FEATURES };
+    let status: {
+      supported: boolean;
+      unsupportedReason: string | null;
+      active: boolean;
+      shortcutLabel: string | null;
+      kde: boolean;
+      kdeReleased: boolean;
+      error: string | null;
+    } = {
+      supported: true,
+      unsupportedReason: null,
+      active: false,
+      shortcutLabel: null,
+      kde: true,
+      kdeReleased: false,
+      error: null,
+    };
+    const onConfigChange = vi.fn((next: BetaFeaturesConfig) => {
+      state = next;
+    });
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "window_switcher_status") return Promise.resolve(status) as never;
+      if (command === "set_beta_feature_enabled") {
+        const { feature, enabled } = args as { feature: string; enabled: boolean };
+        state = { ...state, [feature]: enabled };
+        status = { ...status, active: enabled, kdeReleased: enabled, shortcutLabel: "Alt + Tab" };
+        return Promise.resolve(state) as never;
+      }
+      return Promise.resolve({}) as never;
+    });
+
+    try {
+      const { rerender } = render(<BetaHub config={state} onConfigChange={onConfigChange} />);
+      selectTab(/ALT\+TAB/i);
+      expect(await screen.findByText(/o Pulse libera o atalho do KWin/)).toBeInTheDocument();
+
+      fireEvent.click(screen.getByLabelText("Ativar Pulse Alt+Tab"));
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith("set_beta_feature_enabled", { feature: "windowSwitcher", enabled: true });
+      });
+      await waitFor(() => expect(onConfigChange).toHaveBeenCalled());
+      rerender(<BetaHub config={state} onConfigChange={onConfigChange} />);
+      expect(await screen.findByText(/volta ao KDE quando você desligar ou fechar o Pulse/)).toBeInTheDocument();
+      expect(screen.getByLabelText("Ativar Pulse Alt+Tab")).toBeChecked();
+    } finally {
+      setPlatformForTests(null);
+    }
+  });
+
+  it("no Windows a aba ALT+TAB aparece com o texto do Windows e o aviso de janela elevada", async () => {
+    setPlatformForTests("windows");
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "window_switcher_status") {
+        return Promise.resolve({
+          supported: true,
+          unsupportedReason: null,
+          active: false,
+          shortcutLabel: null,
+          kde: false,
+          kdeReleased: false,
+          error: null,
+        }) as never;
+      }
+      return Promise.resolve({}) as never;
+    });
+    try {
+      await act(async () => {
+        render(<BetaHub config={DEFAULT_BETA_FEATURES} onConfigChange={vi.fn()} />);
+      });
+      selectTab(/ALT\+TAB/i);
+      expect(screen.getByText("BETA · WINDOWS")).toBeInTheDocument();
+      expect(await screen.findByText(/o Alt\+Tab continua o do Windows/)).toBeInTheDocument();
+      expect(screen.getByText(/janela de administrador em foco/)).toBeInTheDocument();
+    } finally {
+      setPlatformForTests(null);
+    }
+  });
+
+  it("no macOS não mostra a aba ALT+TAB", async () => {
+    setPlatformForTests("macos");
+    vi.mocked(invoke).mockResolvedValue({} as never);
+    try {
+      await act(async () => {
+        render(<BetaHub config={DEFAULT_BETA_FEATURES} onConfigChange={vi.fn()} />);
+      });
+      expect(screen.queryByRole("tab", { name: /ALT\+TAB/i })).not.toBeInTheDocument();
     } finally {
       setPlatformForTests(null);
     }

@@ -114,6 +114,8 @@ export type BetaFeaturesConfig = {
   pulseRunner: boolean;
   pulseRunnerWinKey: boolean;
   pulseAssistant: boolean;
+  /** Pulse Alt+Tab (Linux X11). Ausente em backends antigos: desligado. */
+  windowSwitcher?: boolean;
   dockAutoHide: boolean;
   dockHideNativeTaskbar: boolean;
   dockMagnification: boolean;
@@ -165,6 +167,7 @@ export const DEFAULT_BETA_FEATURES: BetaFeaturesConfig = {
   pulseRunner: false,
   pulseRunnerWinKey: true,
   pulseAssistant: false,
+  windowSwitcher: false,
   dockAutoHide: false,
   dockHideNativeTaskbar: false,
   dockMagnification: true,

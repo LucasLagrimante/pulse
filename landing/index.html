@@ -90,6 +90,7 @@
         "Pulse Assistente (beta, Windows e Linux): assistente de IA por voz por atalho, botão flutuante ou nome de chamada, que não rouba o foco, com transcrição ao vivo, conversa contínua, voz e reconhecimento locais, Ditado (Speech-to-Text) por atalho global com pílula compacta centralizada, aviso de silêncio ao vivo, conversão para reunião em um clique, gravação até parada manual, colagem no cursor, palavras aprendidas por modelo de voz (com ditados e reuniões, valendo nos dois) e pós-processamento opcional, Gerenciamento de Reuniões com atalho global, overlay interativo de gravação e pós-reunião (com preenchimento de participantes e resolução de falantes), detecção automática de chamadas, gravação dual crash-safe (microfone + sistema) e ata/resumo em Markdown, OpenRouter com chave, modelo e privacidade (ZDR) do usuário, bloqueio local obrigatório contra leitura e envio de credenciais/chaves/tokens/CPF, busca na web, abertura de apps, controle do próprio Pulse, print da tela sob pedido, vault do Obsidian com índice semântico local e painel de custos",
         "Pulse Shell estilo macOS (beta, Windows): Barra Superior + Dock em Win32 + Direct2D com widgets e ícones reordenáveis, popups dedicados, painéis ao vivo de CPU/RAM/GPU/Rede, proxy de System Tray e watchdog reversível",
         "Pulse Runner (beta, Windows): launcher instantâneo em Rust pelo toque isolado na tecla Windows, pausado automaticamente com jogos anti-cheat e suporte opcional sobre janelas elevadas",
+        "Pulse Alt+Tab (beta, Linux X11 e Windows): alternador de janelas próprio com miniatura de cada janela, CPU e memória do app, área de trabalho, fechar com Q e busca por nome; no KDE libera e devolve o Alt+Tab do KWin, no Windows o alternador nativo volta sozinho ao desligar ou fechar o app",
         "Bateria de Periféricos Conectados (beta): leitura local de carga via USB 2.4GHz HID (Logitech HID++ 2.0, HyperX, Razer, SteelSeries, Corsair, DualSense/DS4), Bluetooth/BLE, Xbox XInput e /sys/class/power_supply no Linux"
       ],
       "offers": {
@@ -1131,6 +1132,17 @@
               </div>
               <h3>Pulse Runner (Launcher Rápido)</h3>
               <p>Busca instantânea em Rust acionada pelo toque isolado na tecla Windows (sem abrir o Menu Iniciar e preservando <code>Win+E</code>, <code>Win+R</code>, <code>Win+V</code>, <code>Win+L</code>, <code>Win+D</code> e <code>Win+Shift+S</code>) para abrir apps recentes, programas instalados, arquivos, módulos do Pulse e calculadora embutida com ícones reais extraídos localmente. Pausa sozinho quando um jogo com anti-cheat está aberto e funciona sobre janelas elevadas com uma única permissão (tarefa agendada protegida). Opt-in, desligado por padrão (Windows).</p>
+            </article>
+
+            <article class="feature" data-reveal>
+              <div class="feature-top">
+                <span class="icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="5" width="8" height="6" rx="1.5" /><rect x="13.5" y="5" width="8" height="6" rx="1.5" /><rect x="2.5" y="14" width="8" height="6" rx="1.5" /><path d="M13.5 17h8 M18 14.5l3 2.5-3 2.5" /></svg>
+                </span>
+                <span class="feature-badge is-beta">BETA · LINUX X11 · WINDOWS · ALT+TAB</span>
+              </div>
+              <h3>Pulse Alt+Tab</h3>
+              <p>Troca o alternador de janelas do sistema por um painel do Pulse: <strong>miniatura de cada janela</strong> (inclusive coberta por outras, com a última imagem das minimizadas), ícone, <strong>CPU e memória do app</strong> somando todos os processos dele, área de trabalho e a janela atual em destaque. Segure Alt e use Tab, Shift+Tab ou as setas; <code>Q</code> fecha a janela selecionada e <code>Espaço</code> abre a busca por nome, tudo sem soltar o Alt, e um toque rápido troca direto para a janela anterior sem mostrar o painel. Nunca rouba o foco da janela atual até a escolha. No KDE Plasma o Pulse libera o Alt+Tab do KWin pelo próprio kglobalaccel e o devolve ao desligar ou ao sair do app. No Windows o Pulse responde pelo atalho só enquanto está aberto: ao desligar, fechar ou travar, o alternador do Windows volta na hora (com uma janela de administrador em foco, o do Windows aparece no lugar). Opt-in, desligado por padrão (Linux em sessão X11 e Windows; no Wayland aparece como indisponível, porque o sistema não deixa um app listar as janelas de outros programas).</p>
             </article>
 
             <article class="feature" data-reveal>

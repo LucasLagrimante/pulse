@@ -174,6 +174,40 @@ pub fn list_task_windows() -> Result<Vec<TaskWindow>, String> {
     })
 }
 
+/// `_NET_CLIENT_LIST_STACKING` (de baixo para cima): a janela do topo é a
+/// usada mais recentemente. Vazio se o gerenciador não expõe a lista.
+pub fn stacking_order() -> Vec<u64> {
+    with_connection(|conn| {
+        Ok(conn
+            .property(conn.root(), conn.atom("_NET_CLIENT_LIST_STACKING"), 0, 4096)
+            .map(|bytes| parse_longs(&bytes))
+            .unwrap_or_default())
+    })
+    .unwrap_or_default()
+}
+
+/// Área de trabalho atual e a de cada janela (`_NET_WM_DESKTOP`; `0xFFFFFFFF`
+/// = em todas, devolvida como `None`).
+pub fn desktops_of(ids: &[u64]) -> (Option<u32>, Vec<(u64, Option<u32>)>) {
+    with_connection(|conn| {
+        let current = property_longs(conn, conn.root(), "_NET_CURRENT_DESKTOP", 1)
+            .first()
+            .and_then(|d| u32::try_from(*d).ok());
+        let per_window = ids
+            .iter()
+            .map(|id| {
+                let desktop = property_longs(conn, *id, "_NET_WM_DESKTOP", 1)
+                    .first()
+                    .and_then(|d| u32::try_from(*d).ok())
+                    .filter(|d| *d != u32::MAX);
+                (*id, desktop)
+            })
+            .collect();
+        Ok((current, per_window))
+    })
+    .unwrap_or((None, Vec::new()))
+}
+
 fn send_to_root(
     conn: &Connection,
     window: u64,

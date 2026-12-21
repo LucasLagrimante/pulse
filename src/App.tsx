@@ -19,7 +19,7 @@ import {
   type TelemetryPreferences,
 } from "./telemetry";
 import { currentPlatformCopy, usePlatformCopy } from "./platform";
-import { FileExplorer, SubscriptionUsage, ServicesHub, UninstallHub, NetworkSecurity, SecurityHub, BetaHub, LauncherWindow, TrayFlyout, ShellTopBar, ShellDock, AssistantHub, AssistantOverlay } from "./lazyModules";
+import { FileExplorer, SubscriptionUsage, ServicesHub, UninstallHub, NetworkSecurity, SecurityHub, BetaHub, LauncherWindow, WindowSwitcher, TrayFlyout, ShellTopBar, ShellDock, AssistantHub, AssistantOverlay } from "./lazyModules";
 import { OverviewView } from "./views/OverviewView";
 import { ActivityView } from "./views/ActivityView";
 import { PerformanceView } from "./views/PerformanceView";
@@ -1477,6 +1477,17 @@ function App() {
       <CrashBoundary onRecover={() => void invoke("launcher_hide").catch(() => undefined)}>
         <Suspense fallback={null}>
           <LauncherWindow />
+        </Suspense>
+      </CrashBoundary>
+    );
+  }
+
+  if (windowLabel === "window-switcher") {
+    // Pulse Alt+Tab (Linux): janela transparente, sem spinner de loading.
+    return (
+      <CrashBoundary onRecover={() => void invoke("window_switcher_cancel", { sessionId: 0 }).catch(() => undefined)}>
+        <Suspense fallback={null}>
+          <WindowSwitcher />
         </Suspense>
       </CrashBoundary>
     );

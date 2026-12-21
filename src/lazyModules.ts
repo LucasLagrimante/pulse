@@ -14,6 +14,7 @@ export const UninstallHub = lazy(() => import("./UninstallHub").then(module => (
 export const NetworkSecurity = lazy(() => import("./NetworkSecurity").then(module => ({ default: module.NetworkSecurity })));
 export const SecurityHub = lazy(() => import("./SecurityHub").then(module => ({ default: module.SecurityHub })));
 export const BetaHub = lazy(() => import("./BetaHub").then(module => ({ default: module.BetaHub })));
+export const WindowSwitcher = lazy(() => import("./WindowSwitcher").then(module => ({ default: module.WindowSwitcher })));
 export const LauncherWindow = lazy(() => import("./LauncherWindow").then(module => ({ default: module.LauncherWindow })));
 export const TrayFlyout = lazy(() => import("./TrayFlyout").then(module => ({ default: module.TrayFlyout })));
 export const ShellTopBar = lazy(() => import("./ShellTopBar").then(module => ({ default: module.ShellTopBar })));
