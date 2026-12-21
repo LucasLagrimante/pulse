@@ -389,6 +389,7 @@ pub fn run() {
             custom_dock::shell_dock_activate,
             custom_dock::shell_dock_context_menu,
             custom_dock::shell_dock_menu_action,
+            custom_dock::shell_dock_reorder,
             custom_dock::shell_dock_set_input,
             custom_dock::get_shell_tray_items,
             custom_dock::shell_tray_click,

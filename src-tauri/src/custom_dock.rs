@@ -894,6 +894,33 @@ pub async fn shell_dock_menu_action(key: String, action: String) -> Result<(), S
     }
 }
 
+/// Nova ordem dos ícones após arrastar na Dock (chaves dos itens, da esquerda para a direita).
+#[tauri::command]
+pub async fn shell_dock_reorder(keys: Vec<String>) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    {
+        let started = std::time::Instant::now();
+        let result = tauri::async_runtime::spawn_blocking(move || linux_dock::reorder_items(&keys))
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map(|_| ()));
+        if result.is_err() {
+            crate::debug::record_result(
+                "shell_dock_reorder",
+                started.elapsed().as_millis(),
+                &result,
+                "Não foi possível salvar a ordem da Dock",
+            );
+        }
+        result
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = keys;
+        Err("A Dock webview existe só no Linux.".to_owned())
+    }
+}
+
 /// Região da janela da Dock que recebe cliques: `pill`, `expanded` ou `full`.
 #[tauri::command]
 pub async fn shell_dock_set_input(mode: String) -> Result<(), String> {

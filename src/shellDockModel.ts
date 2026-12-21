@@ -142,6 +142,56 @@ export function sameShellDockSnapshot(a: ShellDockSnapshot | null, b: ShellDockS
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+/** Distância (px) que o ponteiro anda com o botão pressionado antes de virar arrasto. */
+export const DOCK_DRAG_THRESHOLD = 6;
+
+/**
+ * Aplica uma ordem de chaves (arrasto ainda não refletido no snapshot) sem
+ * misturar os grupos: fixados continuam antes dos abertos. Chaves desconhecidas
+ * são ignoradas; itens fora de `order` mantêm a ordem relativa, no fim do grupo.
+ */
+export function applyDockOrder(items: readonly ShellDockItem[], order: readonly string[] | null): ShellDockItem[] {
+  if (!order || order.length === 0) return [...items];
+  const rank = (item: ShellDockItem) => {
+    const index = order.indexOf(item.key);
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  return items
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => {
+      if (a.item.pinned !== b.item.pinned) return a.item.pinned ? -1 : 1;
+      return rank(a.item) - rank(b.item) || a.index - b.index;
+    })
+    .map(entry => entry.item);
+}
+
+/**
+ * Posição de destino dentro do grupo do item arrastado: quantos dos outros
+ * itens do grupo têm o centro à esquerda do ponteiro. Como o próprio item não
+ * entra na conta, a prévia não oscila quando os vizinhos trocam de lugar.
+ */
+export function dockDropIndex(otherCenters: readonly number[], pointerX: number): number {
+  return otherCenters.filter(center => center < pointerX).length;
+}
+
+/** Move `key` para `groupIndex` dentro do próprio grupo (fixados ou abertos). */
+export function moveDockItem(items: readonly ShellDockItem[], key: string, groupIndex: number): ShellDockItem[] {
+  const from = items.findIndex(item => item.key === key);
+  if (from < 0) return [...items];
+  const dragged = items[from];
+  const rest = items.filter((_, index) => index !== from);
+  const group = rest.filter(item => item.pinned === dragged.pinned);
+  const target = Math.max(0, Math.min(Math.round(groupIndex), group.length));
+  const groupStart = dragged.pinned ? 0 : rest.filter(item => item.pinned).length;
+  rest.splice(groupStart + target, 0, dragged);
+  return rest;
+}
+
+/** Mesma sequência de chaves (para saber se o snapshot já trouxe a ordem salva). */
+export function sameDockOrder(items: readonly ShellDockItem[], order: readonly string[]): boolean {
+  return items.length === order.length && items.every((item, index) => item.key === order[index]);
+}
+
 /**
  * Posições na pílula: botão Arquivos, separador, fixados, separador (só se
  * houver fixados e abertos não fixados) e abertos. Sem itens, só o botão.

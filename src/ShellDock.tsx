@@ -1,8 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Folder } from "lucide-react";
-import { Fragment, type MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Fragment,
+  type MouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  applyDockOrder,
   buildDockSlots,
+  DOCK_DRAG_THRESHOLD,
+  dockDropIndex,
+  moveDockItem,
+  sameDockOrder,
   computeDockLayout,
   DOCK_PILL_PAD,
   dockPillWidth,
@@ -173,11 +187,46 @@ function DockIcon({ item, src, size }: { item: ShellDockItem; src: string | null
   );
 }
 
+/** Arrasto de um ícone: começa pendente e vira arrasto depois do limiar. */
+interface DockDrag {
+  key: string;
+  pointerId: number;
+  startX: number;
+  active: boolean;
+}
+
+/** Quanto tempo a ordem arrastada vale sem o snapshot confirmá-la. */
+const PENDING_ORDER_MS = 3000;
+
 /** Dock do Pulse Shell renderizada em webview (Linux). */
 export function ShellDock() {
   const [snapshot, refresh, snapshotError] = useDockSnapshot();
-  const items = useMemo(() => snapshot?.items ?? [], [snapshot]);
+  // Ordem local: durante o arrasto (prévia) e logo depois de soltar, até o snapshot trazê-la.
+  const [order, setOrder] = useState<{ keys: string[]; until: number } | null>(null);
+  const [draggingKey, setDraggingKey] = useState<string | null>(null);
+  const drag = useRef<DockDrag | null>(null);
+  const suppressClick = useRef(false);
+  const stopDragListeners = useRef<() => void>(ignore);
+  const latestItems = useRef<ShellDockItem[]>([]);
+  const latestSnapshotItems = useRef<ShellDockItem[]>([]);
+  useEffect(() => () => stopDragListeners.current(), []);
+  const items = useMemo(
+    () => applyDockOrder(snapshot?.items ?? [], order?.keys ?? null),
+    [snapshot, order],
+  );
   const icons = useDockIcons(items);
+
+  // A ordem pendente some quando o snapshot já a reflete ou quando o prazo vence.
+  useEffect(() => {
+    if (!order || draggingKey) return undefined;
+    const snapshotItems = snapshot?.items ?? [];
+    if (sameDockOrder(snapshotItems, order.keys)) {
+      setOrder(null);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setOrder(null), Math.max(0, order.until - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [order, snapshot, draggingKey]);
   const [pointerX, setPointerX] = useState<number | null>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const lastLayout = useRef("");
@@ -369,7 +418,88 @@ export function ShellDock() {
       .finally(() => window.setTimeout(refresh, 300));
   };
 
+  // Os ouvintes do arrasto ficam em `window` (mover o ícone no DOM durante a prévia
+  // soltaria uma captura de ponteiro): leem a lista atual por ref.
+  latestItems.current = items;
+  latestSnapshotItems.current = snapshot?.items ?? [];
+
+  const startDrag = (item: ShellDockItem, event: ReactPointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0 || !event.isPrimary) return;
+    stopDragListeners.current();
+    drag.current = { key: item.key, pointerId: event.pointerId, startX: event.clientX, active: false };
+    const onMove = (e: PointerEvent) => moveDrag(e);
+    const onUp = (e: PointerEvent) => endDrag(e, true);
+    const onCancel = (e: PointerEvent) => endDrag(e, false);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    stopDragListeners.current = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+      stopDragListeners.current = ignore;
+    };
+  };
+
+  const moveDrag = (event: PointerEvent) => {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    if (!current.active) {
+      if (Math.abs(event.clientX - current.startX) < DOCK_DRAG_THRESHOLD) return;
+      current.active = true;
+      closeMenu();
+      setPointerX(null);
+      setDraggingKey(current.key);
+    }
+    const items = latestItems.current;
+    const dragged = items.find(item => item.key === current.key);
+    const stage = stageRef.current;
+    if (!dragged || !stage) return;
+    // Centros dos outros ícones do mesmo grupo, na ordem exibida.
+    const centers = Array.from(stage.querySelectorAll<HTMLElement>("[data-dock-key]"))
+      .filter(
+        element =>
+          element.dataset.dockKey !== current.key && element.dataset.dockPinned === String(dragged.pinned),
+      )
+      .map(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.left + rect.width / 2;
+      });
+    const next = moveDockItem(items, current.key, dockDropIndex(centers, event.clientX));
+    if (!sameDockOrder(items, next.map(item => item.key))) {
+      const keys = next.map(item => item.key);
+      // Atualiza a ref já: outro `pointermove` pode chegar antes do próximo render.
+      latestItems.current = next;
+      setOrder({ keys, until: Number.MAX_SAFE_INTEGER });
+    }
+  };
+
+  const endDrag = (event: PointerEvent, commit: boolean) => {
+    const current = drag.current;
+    if (!current || current.pointerId !== event.pointerId) return;
+    drag.current = null;
+    stopDragListeners.current();
+    if (!current.active) return;
+    // O `click` que vem logo após soltar não deve abrir/ativar o app.
+    suppressClick.current = true;
+    window.setTimeout(() => {
+      suppressClick.current = false;
+    }, 0);
+    setDraggingKey(null);
+    const keys = latestItems.current.map(item => item.key);
+    const original = latestSnapshotItems.current;
+    if (!commit || sameDockOrder(original, keys)) {
+      setOrder(null);
+      return;
+    }
+    setOrder({ keys, until: Date.now() + PENDING_ORDER_MS });
+    void invoke("shell_dock_reorder", { keys })
+      .catch(() => setOrder(null))
+      .finally(() => window.setTimeout(refresh, 150));
+  };
+
   const handleMove = (event: MouseEvent<HTMLDivElement>) => {
+    if (draggingKey) return;
     const stage = stageRef.current;
     if (!stage) return;
     const rect = stage.getBoundingClientRect();
@@ -491,12 +621,16 @@ export function ShellDock() {
               <button
                 key={item.key}
                 type="button"
-                className={`shell-dock-item${item.minimized ? " is-minimized" : ""}${item.active ? " is-active" : ""}${launching[item.key] ? " is-launching" : ""}`}
+                className={`shell-dock-item${item.minimized ? " is-minimized" : ""}${item.active ? " is-active" : ""}${launching[item.key] ? " is-launching" : ""}${draggingKey === item.key ? " is-dragging" : ""}`}
                 aria-busy={launching[item.key] ? true : undefined}
                 style={{ width: size, height: size }}
                 aria-label={item.name}
                 data-running={item.running ? "true" : "false"}
+                data-dock-key={item.key}
+                data-dock-pinned={item.pinned ? "true" : "false"}
+                onPointerDown={event => startDrag(item, event)}
                 onClick={() => {
+                  if (suppressClick.current) return;
                   closeMenu();
                   activate(item);
                 }}

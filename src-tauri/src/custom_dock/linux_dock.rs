@@ -1119,6 +1119,58 @@ pub fn toggle_pin(key: &str) -> Result<BetaFeaturesConfig, String> {
     Ok(updated)
 }
 
+/// Nova ordem da Dock a partir das chaves na ordem em que ficaram após arrastar.
+///
+/// Devolve `(fixados, abertos não fixados)`: os fixados como caminhos originais
+/// do `.desktop` (formato de `dock_pinned_apps`); fixados ausentes de `order`
+/// mantêm a posição relativa no fim. Os abertos seguem `order` e depois as
+/// chaves antigas de apps que não estão abertos agora (a ordem deles não se perde).
+pub fn reordered_lists(
+    items: &[DockItem],
+    order: &[String],
+    previous_unpinned: &[String],
+) -> (Vec<String>, Vec<String>) {
+    let pinned_path = |item: &DockItem| item.desktop_path.clone().filter(|_| item.pinned);
+    let mut pinned: Vec<String> = Vec::new();
+    let mut unpinned: Vec<String> = Vec::new();
+    for key in order {
+        let Some(item) = items.iter().find(|i| i.key == *key) else {
+            continue;
+        };
+        match pinned_path(item) {
+            Some(path) if !pinned.contains(&path) => pinned.push(path),
+            Some(_) => {}
+            None if !item.pinned && !unpinned.contains(&item.key) => {
+                unpinned.push(item.key.clone())
+            }
+            None => {}
+        }
+    }
+    for item in items {
+        if let Some(path) = pinned_path(item) {
+            if !pinned.contains(&path) {
+                pinned.push(path);
+            }
+        }
+    }
+    for key in previous_unpinned {
+        if !unpinned.contains(key) {
+            unpinned.push(key.clone());
+        }
+    }
+    (pinned, unpinned)
+}
+
+/// Grava a ordem dos ícones depois de arrastar na Dock.
+pub fn reorder_items(order: &[String]) -> Result<BetaFeaturesConfig, String> {
+    let config = crate::beta_features::load();
+    let items = current_items(&config, false);
+    let (pinned, unpinned) = reordered_lists(&items, order, &config.dock_unpinned_order);
+    let updated = crate::beta_features::save_dock_order(pinned, unpinned)?;
+    super::notify_config_changed(&updated);
+    Ok(updated)
+}
+
 fn perform(action: MenuAction, key: &str) {
     let result = match action {
         MenuAction::Launch => find_item(key)
@@ -1504,6 +1556,53 @@ mod tests {
         assert_eq!(list[1].key, "class:alpha");
         assert_eq!(list[0].icon_id.as_deref(), Some("class:beta"));
         assert!(list[0].desktop_path.is_none());
+    }
+
+    #[test]
+    fn dragged_order_rewrites_pinned_paths_and_running_keys() {
+        let firefox = entry("/apps/Firefox.desktop", "Firefox", "firefox");
+        let code = entry("/apps/Code.desktop", "Code", "code");
+        let windows = vec![
+            win(1, "alpha", "a", false, false),
+            win(2, "beta", "b", false, false),
+        ];
+        let list = items(
+            &windows,
+            &[firefox, code],
+            &["/apps/Firefox.desktop", "/apps/Code.desktop"],
+            &[],
+        );
+        let order: Vec<String> = [
+            "/apps/code.desktop",
+            "class:beta",
+            "/apps/firefox.desktop",
+            "class:alpha",
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        let previous = vec!["class:gone".to_owned(), "class:alpha".to_owned()];
+        let (pinned, unpinned) = reordered_lists(&list, &order, &previous);
+        // Fixados mantêm o caminho original (com maiúsculas), na ordem arrastada.
+        assert_eq!(pinned, vec!["/apps/Code.desktop", "/apps/Firefox.desktop"]);
+        // Apps fechados guardam a posição antiga depois dos abertos.
+        assert_eq!(unpinned, vec!["class:beta", "class:alpha", "class:gone"]);
+    }
+
+    #[test]
+    fn dragged_order_keeps_pinned_items_left_out_and_ignores_unknown_keys() {
+        let firefox = entry("/apps/firefox.desktop", "Firefox", "firefox");
+        let code = entry("/apps/code.desktop", "Code", "code");
+        let list = items(
+            &[],
+            &[firefox, code],
+            &["/apps/firefox.desktop", "/apps/code.desktop"],
+            &[],
+        );
+        let order = vec!["/apps/code.desktop".to_owned(), "class:nope".to_owned()];
+        let (pinned, unpinned) = reordered_lists(&list, &order, &[]);
+        assert_eq!(pinned, vec!["/apps/code.desktop", "/apps/firefox.desktop"]);
+        assert!(unpinned.is_empty());
     }
 
     #[test]

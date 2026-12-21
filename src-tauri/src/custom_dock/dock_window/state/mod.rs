@@ -74,6 +74,91 @@ fn expand_split_windows(items: Vec<DockItem>, foreground: HWND) -> Vec<DockItem>
     out
 }
 
+/// Bloco arrastável da Dock: um app, ou as N janelas separadas de um mesmo app
+/// (itens `split` com chave `<app>#<hwnd>`), que andam sempre juntas.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct DockUnit {
+    /// Chave do app (sem o sufixo `#hwnd`).
+    pub(super) key: String,
+    /// Índices do primeiro e do último item do bloco em `items`.
+    pub(super) first: usize,
+    pub(super) last: usize,
+}
+
+fn unit_key(key: &str) -> &str {
+    key.split('#').next().unwrap_or(key)
+}
+
+/// Blocos do grupo (fixados ou abertos), na ordem da tela. O botão Arquivos fica fora.
+pub(super) fn dock_units(items: &[DockItem], pinned: bool) -> Vec<DockUnit> {
+    let mut units: Vec<DockUnit> = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        if item.is_pulse_files || item.pinned != pinned {
+            continue;
+        }
+        let key = unit_key(&item.key);
+        match units.last_mut() {
+            Some(unit) if unit.key == key && unit.last + 1 == index => unit.last = index,
+            _ => units.push(DockUnit {
+                key: key.to_owned(),
+                first: index,
+                last: index,
+            }),
+        }
+    }
+    units
+}
+
+/// Move o item `key` para a posição `slot` entre os OUTROS blocos do mesmo
+/// grupo (0 = antes do primeiro). Nunca cruza para o outro grupo. Devolve
+/// `false` quando o item não está no grupo ou o grupo não tem outros blocos.
+pub(super) fn move_dock_unit(
+    items: &mut Vec<DockItem>,
+    key: &str,
+    pinned: bool,
+    slot: usize,
+) -> bool {
+    let Some(from) = items
+        .iter()
+        .position(|it| it.key == key && it.pinned == pinned && !it.is_pulse_files)
+    else {
+        return false;
+    };
+    let moved = items.remove(from);
+    let others = dock_units(items, pinned);
+    let insert_at = match (others.get(slot), others.last()) {
+        (Some(unit), _) => unit.first,
+        (None, Some(last)) => last.last + 1,
+        (None, None) => {
+            items.insert(from, moved);
+            return false;
+        }
+    };
+    items.insert(insert_at, moved);
+    true
+}
+
+/// Reposiciona `src_key` na lista salva, logo antes de `before` (o vizinho da
+/// direita na tela) ou, sem ele, logo depois de `after`. Entradas que não
+/// aparecem na Dock mantêm o lugar. `None` quando `src_key` não está na lista.
+pub(super) fn place_in_saved_order(
+    mut saved: Vec<String>,
+    key_of: &dyn Fn(&str) -> String,
+    src_key: &str,
+    before: Option<&str>,
+    after: Option<&str>,
+) -> Option<Vec<String>> {
+    let from = saved.iter().position(|entry| key_of(entry) == src_key)?;
+    let moved = saved.remove(from);
+    let find = |anchor: &str| saved.iter().position(|entry| key_of(entry) == anchor);
+    let to = before
+        .and_then(find)
+        .or_else(|| after.and_then(find).map(|pos| pos + 1))
+        .unwrap_or(saved.len());
+    saved.insert(to, moved);
+    Some(saved)
+}
+
 pub(super) struct DibSurface {
     pub(super) memdc: HDC,
     pub(super) dib: HBITMAP,
@@ -240,7 +325,8 @@ pub(super) struct DockState {
     /// Guarda a chave em vez do índice para sobreviver ao reconcile de 1,1s.
     pub(super) drag_source: Option<(String, bool, f32)>,
     pub(super) dragging: bool,
-    pub(super) drag_x: f32,
+    /// Posição atual da prévia do arraste entre os outros blocos do grupo.
+    pub(super) drag_slot: Option<usize>,
     pub(super) win_x: i32,
     pub(super) win_y: i32,
     pub(super) pill_rect: D2D_RECT_F,
@@ -486,6 +572,7 @@ impl DockState {
         }
 
         self.items = items;
+        self.reapply_drag_preview();
         // O painel de hover aponta para uma chave: se o item perdeu as janelas
         // extras (ou virou item separado), fecha em vez de mostrar lista velha.
         if self.preview_key.as_deref().is_some_and(|key| {
@@ -607,6 +694,13 @@ impl DockState {
         let mut x = pill_left + m.pad_x;
         let mut saw_unpinned = false;
         let mut hovered = None;
+        // O ícone arrastado "sai" da pílula; os vizinhos abrem espaço (prévia ao vivo).
+        let drag_key = self
+            .drag_source
+            .as_ref()
+            .filter(|_| self.dragging)
+            .map(|(key, _, _)| key.clone());
+        let drag_lift = DRAG_LIFT * self.scale;
 
         for (idx, (item, size)) in self.items.iter_mut().zip(sizes).enumerate() {
             if pinned_exists && !item.pinned && !saw_unpinned {
@@ -619,7 +713,11 @@ impl DockState {
                     b.started.elapsed().as_secs_f32(),
                     m.base_icon * LAUNCH_BOUNCE_AMPLITUDE,
                 )
-            });
+            }) + if drag_key.as_deref() == Some(item.key.as_str()) {
+                drag_lift
+            } else {
+                0.0
+            };
             let top = icon_bottom - size - lift;
             item.rect = D2D_RECT_F {
                 left: x,
@@ -1066,24 +1164,6 @@ impl DockState {
 
                 self.draw_widgets(dark, &div_brush);
 
-                // Indicador de soltura do arraste (mesma linguagem visual da Barra Superior).
-                if self.dragging {
-                    let gx = self.drag_x.clamp(pill.left + 2.0 * s, pill.right - 2.0 * s);
-                    self.dc_target.FillRoundedRectangle(
-                        &D2D1_ROUNDED_RECT {
-                            rect: D2D_RECT_F {
-                                left: gx - 1.5 * s,
-                                top: pill.top + 4.0 * s,
-                                right: gx + 1.5 * s,
-                                bottom: pill.bottom - 4.0 * s,
-                            },
-                            radiusX: 1.5 * s,
-                            radiusY: 1.5 * s,
-                        },
-                        &accent_brush,
-                    );
-                }
-
                 // Painel de janelas do ícone sob o cursor: escolhe a janela direto,
                 // sem ciclar por cliques no ícone.
                 if !self.preview_rows.is_empty() {
@@ -1423,7 +1503,7 @@ impl DockState {
         }
         self.drag_source = Some((item.key.clone(), item.pinned, x));
         self.dragging = false;
-        self.drag_x = x;
+        self.drag_slot = None;
         self.mouse_x_target = None;
         self.hovered_index = None;
         self.hover_target = 0.0;
@@ -1444,7 +1524,7 @@ impl DockState {
 
         if was_dragging {
             if let Some((key, pinned, _)) = source {
-                self.commit_dock_reorder(&key, pinned, x);
+                self.commit_dock_reorder(&key, pinned);
             }
             self.render();
             return;
@@ -1452,28 +1532,67 @@ impl DockState {
         self.handle_left_click(x, y);
     }
 
-    /// Reordena dentro do próprio grupo (fixados com fixados, abertos com
-    /// abertos). Cruzar a divisória não altera o estado de fixação: a soltura
-    /// é ancorada no ícone do mesmo grupo mais próximo do cursor.
-    pub(super) fn commit_dock_reorder(&mut self, src_key: &str, src_pinned: bool, drop_x: f32) {
-        let target_key = self
-            .items
-            .iter()
-            .filter(|it| {
-                it.pinned == src_pinned
-                    && !it.is_pulse_files
-                    && !it.key.contains('#')
-                    && it.key != src_key
-            })
-            .map(|it| {
-                let mid = (it.rect.left + it.rect.right) * 0.5;
-                (it.key.clone(), (drop_x - mid).abs())
-            })
-            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal))
-            .map(|(key, _)| key);
-        let Some(target_key) = target_key else {
+    /// Prévia ao vivo do arraste: os vizinhos abrem espaço enquanto o ícone
+    /// passa por eles (como na Dock do Linux). O destino conta só os OUTROS
+    /// blocos do grupo cujo centro está à esquerda do cursor, então a troca
+    /// não oscila quando o vizinho muda de lugar.
+    pub(super) fn update_drag_preview(&mut self, x: f32) {
+        let Some((key, pinned, _)) = self.drag_source.clone() else {
             return;
         };
+        let centers: Vec<f32> = dock_units(&self.items, pinned)
+            .into_iter()
+            .filter(|unit| unit.key != key)
+            .map(|unit| (self.items[unit.first].rect.left + self.items[unit.last].rect.right) * 0.5)
+            .collect();
+        let slot = centers.iter().filter(|center| **center < x).count();
+        if self.drag_slot == Some(slot) {
+            return;
+        }
+        if move_dock_unit(&mut self.items, &key, pinned, slot) {
+            self.drag_slot = Some(slot);
+        }
+    }
+
+    /// Reaplica a prévia depois de um reconcile no meio do arraste (o reconcile
+    /// remonta `items` na ordem salva).
+    fn reapply_drag_preview(&mut self) {
+        if !self.dragging {
+            return;
+        }
+        if let (Some((key, pinned, _)), Some(slot)) = (self.drag_source.clone(), self.drag_slot) {
+            move_dock_unit(&mut self.items, &key, pinned, slot);
+        }
+    }
+
+    /// Arraste cancelado (captura perdida): volta à ordem salva.
+    pub(super) fn cancel_drag(&mut self) {
+        let moved = self.drag_slot.take().is_some();
+        self.dragging = false;
+        self.drag_source = None;
+        if moved {
+            self.rebuild_items();
+        }
+    }
+
+    /// Grava a ordem que a prévia deixou na tela, dentro do próprio grupo
+    /// (fixados com fixados, abertos com abertos). Cruzar a divisória não
+    /// altera o estado de fixação.
+    pub(super) fn commit_dock_reorder(&mut self, src_key: &str, src_pinned: bool) {
+        if self.drag_slot.take().is_none() {
+            return;
+        }
+        // Vizinhos do item na tela, já na posição nova: a lista salva é
+        // ancorada neles (ela pode ter entradas que não aparecem na Dock).
+        let units = dock_units(&self.items, src_pinned);
+        let Some(pos) = units.iter().position(|unit| unit.key == src_key) else {
+            return;
+        };
+        let before = units.get(pos + 1).map(|unit| unit.key.clone());
+        let after = pos
+            .checked_sub(1)
+            .and_then(|p| units.get(p))
+            .map(|unit| unit.key.clone());
 
         let updated = if src_pinned {
             // Parte da lista SALVA (não dos itens da tela): com "separar janelas"
@@ -1491,35 +1610,38 @@ impl DockState {
                     }
                 }
             }
-            let Some(from) = entries.iter().position(|src| source_key(src) == src_key) else {
+            let Some(entries) = place_in_saved_order(
+                entries,
+                &source_key,
+                src_key,
+                before.as_deref(),
+                after.as_deref(),
+            ) else {
+                self.rebuild_items();
                 return;
             };
-            let Some(to) = entries.iter().position(|src| source_key(src) == target_key) else {
-                return;
-            };
-            let moved = entries.remove(from);
-            entries.insert(to, moved);
             crate::beta_features::save_dock_order(entries, self.config.dock_unpinned_order.clone())
         } else {
             // Mesma regra para abertos: a lista salva é preservada e só muda de
-            // posição; apps que ainda não estavam nela entram no fim.
+            // posição; apps que ainda não estavam nela entram no fim. Um app com
+            // janelas separadas entra pela chave do app (sem `#hwnd`), para servir
+            // de âncora como os demais.
             let mut order: Vec<String> = self.config.dock_unpinned_order.clone();
-            for item in self.items.iter().filter(|it| !it.pinned && !it.split) {
-                if !order.iter().any(|saved| source_key(saved) == item.key) {
-                    order.push(item.key.clone());
+            for unit in &units {
+                if !order.iter().any(|saved| source_key(saved) == unit.key) {
+                    order.push(unit.key.clone());
                 }
             }
-            let Some(from) = order.iter().position(|saved| source_key(saved) == src_key) else {
+            let Some(order) = place_in_saved_order(
+                order,
+                &source_key,
+                src_key,
+                before.as_deref(),
+                after.as_deref(),
+            ) else {
+                self.rebuild_items();
                 return;
             };
-            let Some(to) = order
-                .iter()
-                .position(|saved| source_key(saved) == target_key)
-            else {
-                return;
-            };
-            let moved = order.remove(from);
-            order.insert(to, moved);
             crate::beta_features::save_dock_order(self.config.dock_pinned_apps.clone(), order)
         };
 
@@ -1531,6 +1653,8 @@ impl DockState {
             }
             Err(err) => {
                 shell_log::error("dock_reorder", "Falha ao salvar ordem da Dock", &err);
+                // A prévia não foi gravada: a tela volta à ordem salva.
+                self.rebuild_items();
             }
         }
     }
@@ -2178,7 +2302,7 @@ pub(super) fn run_dock_loop(
         start_probe: (0, false),
         drag_source: None,
         dragging: false,
-        drag_x: 0.0,
+        drag_slot: None,
         win_x: 0,
         win_y: 0,
         pill_rect: D2D_RECT_F::default(),
@@ -2266,6 +2390,92 @@ mod tests {
 
     fn hwnd(raw: isize) -> HWND {
         HWND(raw as *mut core::ffi::c_void)
+    }
+
+    fn keys(items: &[DockItem]) -> Vec<&str> {
+        items.iter().map(|it| it.key.as_str()).collect()
+    }
+
+    fn row() -> Vec<DockItem> {
+        let mut files = dock_item("pulse-files", vec![]);
+        files.is_pulse_files = true;
+        let mut split_b1 = dock_item("b#1", vec![hwnd(1)]);
+        split_b1.split = true;
+        let mut split_b2 = dock_item("b#2", vec![hwnd(2)]);
+        split_b2.split = true;
+        let mut x = dock_item("x", vec![hwnd(3)]);
+        x.pinned = false;
+        let mut y = dock_item("y", vec![hwnd(4)]);
+        y.pinned = false;
+        vec![
+            files,
+            dock_item("a", vec![]),
+            split_b1,
+            split_b2,
+            dock_item("c", vec![]),
+            x,
+            y,
+        ]
+    }
+
+    #[test]
+    fn blocos_agrupam_janelas_separadas_e_ignoram_arquivos() {
+        let units = dock_units(&row(), true);
+        let summary: Vec<(&str, usize, usize)> = units
+            .iter()
+            .map(|u| (u.key.as_str(), u.first, u.last))
+            .collect();
+        assert_eq!(summary, vec![("a", 1, 1), ("b", 2, 3), ("c", 4, 4)]);
+        assert_eq!(dock_units(&row(), false).len(), 2);
+    }
+
+    #[test]
+    fn arraste_abre_espaco_sem_quebrar_bloco_nem_cruzar_grupo() {
+        let mut items = row();
+        // `a` passa por cima do bloco `b` (duas janelas) e cai antes de `c`.
+        assert!(move_dock_unit(&mut items, "a", true, 1));
+        assert_eq!(
+            keys(&items),
+            vec!["pulse-files", "b#1", "b#2", "a", "c", "x", "y"]
+        );
+        // Além do fim do grupo: fica no fim dos fixados, nunca entre os abertos.
+        assert!(move_dock_unit(&mut items, "a", true, 99));
+        assert_eq!(
+            keys(&items),
+            vec!["pulse-files", "b#1", "b#2", "c", "a", "x", "y"]
+        );
+        // Aberto só anda entre abertos.
+        assert!(move_dock_unit(&mut items, "y", false, 0));
+        assert_eq!(
+            keys(&items),
+            vec!["pulse-files", "b#1", "b#2", "c", "a", "y", "x"]
+        );
+        // Item de outro grupo ou inexistente não move nada.
+        assert!(!move_dock_unit(&mut items, "x", true, 0));
+        assert!(!move_dock_unit(&mut items, "nada", true, 0));
+        assert_eq!(
+            keys(&items),
+            vec!["pulse-files", "b#1", "b#2", "c", "a", "y", "x"]
+        );
+    }
+
+    #[test]
+    fn ordem_salva_ancora_no_vizinho_e_preserva_entradas_ocultas() {
+        let lower = |s: &str| s.to_lowercase();
+        let saved: Vec<String> = ["A", "Oculto", "B", "C"]
+            .iter()
+            .map(|s| (*s).to_owned())
+            .collect();
+        // Na tela: B, A, C → A fica logo antes de C; "Oculto" não se mexe.
+        let out = place_in_saved_order(saved.clone(), &lower, "a", Some("c"), Some("b")).unwrap();
+        assert_eq!(out, vec!["Oculto", "B", "A", "C"]);
+        // Último da fila: ancora depois do vizinho da esquerda.
+        let out = place_in_saved_order(saved.clone(), &lower, "a", None, Some("c")).unwrap();
+        assert_eq!(out, vec!["Oculto", "B", "C", "A"]);
+        // Primeiro da fila.
+        let out = place_in_saved_order(saved.clone(), &lower, "c", Some("a"), None).unwrap();
+        assert_eq!(out, vec!["C", "A", "Oculto", "B"]);
+        assert!(place_in_saved_order(saved, &lower, "z", None, None).is_none());
     }
 
     #[test]

@@ -563,7 +563,7 @@ unsafe extern "system" fn dock_wndproc(
             if let Some((_, _, start_x)) = state.drag_source.as_ref() {
                 if state.dragging || (x - *start_x).abs() >= 6.0 * state.scale {
                     state.dragging = true;
-                    state.drag_x = x;
+                    state.update_drag_preview(x);
                     state.mouse_x_target = None;
                     state.hovered_index = None;
                     state.hover_target = 0.0;
@@ -627,8 +627,7 @@ unsafe extern "system" fn dock_wndproc(
         WM_CAPTURECHANGED => {
             // Captura perdida (ex.: Alt+Tab): aborta o arraste sem fazer clique.
             if state.dragging || state.drag_source.is_some() {
-                state.dragging = false;
-                state.drag_source = None;
+                state.cancel_drag();
                 state.render();
             }
             LRESULT(0)

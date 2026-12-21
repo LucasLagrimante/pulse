@@ -2,7 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   DOCK_MAX_SCALE,
   DOCK_SEPARATOR_WIDTH,
+  applyDockOrder,
   buildDockSlots,
+  dockDropIndex,
+  moveDockItem,
+  sameDockOrder,
   computeDockLayout,
   dockReserveHeight,
   dockWindowHeight,
@@ -247,5 +251,42 @@ describe("dockPillWidth", () => {
     centers.forEach(center => {
       expect(dockPillWidth(slots, magnifiedSizes(slots, 48, center, true), 48)).toBeLessThanOrEqual(layout.width);
     });
+  });
+});
+
+describe("reordenar arrastando", () => {
+  const list = [
+    item("a", { pinned: true }),
+    item("b", { pinned: true }),
+    item("c", { pinned: true }),
+    item("x"),
+    item("y"),
+  ];
+  const keys = (items: readonly ShellDockItem[]) => items.map(i => i.key);
+
+  it("move um fixado dentro do grupo dos fixados", () => {
+    expect(keys(moveDockItem(list, "a", 2))).toEqual(["b", "c", "a", "x", "y"]);
+    expect(keys(moveDockItem(list, "c", 0))).toEqual(["c", "a", "b", "x", "y"]);
+    // Índice além do grupo fica no fim do grupo, nunca entre os abertos.
+    expect(keys(moveDockItem(list, "a", 9))).toEqual(["b", "c", "a", "x", "y"]);
+  });
+
+  it("move um aberto só entre os abertos", () => {
+    expect(keys(moveDockItem(list, "y", 0))).toEqual(["a", "b", "c", "y", "x"]);
+    expect(keys(moveDockItem(list, "x", -3))).toEqual(["a", "b", "c", "x", "y"]);
+    expect(keys(moveDockItem(list, "nada", 0))).toEqual(keys(list));
+  });
+
+  it("destino conta só os outros centros à esquerda do ponteiro", () => {
+    expect(dockDropIndex([10, 60, 110], 5)).toBe(0);
+    expect(dockDropIndex([10, 60, 110], 70)).toBe(2);
+    expect(dockDropIndex([10, 60, 110], 500)).toBe(3);
+  });
+
+  it("aplica a ordem pendente sem misturar fixados e abertos", () => {
+    expect(keys(applyDockOrder(list, ["y", "c", "x", "a"]))).toEqual(["c", "a", "b", "y", "x"]);
+    expect(keys(applyDockOrder(list, null))).toEqual(keys(list));
+    expect(sameDockOrder(list, ["a", "b", "c", "x", "y"])).toBe(true);
+    expect(sameDockOrder(list, ["a", "b", "c", "y", "x"])).toBe(false);
   });
 });
