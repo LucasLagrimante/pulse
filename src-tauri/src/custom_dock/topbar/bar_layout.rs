@@ -171,11 +171,11 @@ pub(super) fn compute_bar_layout(
                         width: vw,
                         label: text,
                         tooltip: if muted {
-                            "Som silenciado (clique alterna mudo · direito abre Painel de Áudio · roda ajusta)"
+                            "Som silenciado (clique abre Painel de Áudio · direito alterna mudo · roda ajusta)"
                                 .to_owned()
                         } else {
                             format!(
-                                "Volume: {pct}% (clique alterna mudo · direito abre Painel de Áudio · roda ajusta)"
+                                "Volume: {pct}% (clique abre Painel de Áudio · direito alterna mudo · roda ajusta)"
                             )
                         },
                         alert: 0,
@@ -364,11 +364,11 @@ pub(super) fn widget_spec(
             };
             let tip = match (telemetry.net_rx_bps, telemetry.net_tx_bps) {
                 (Some(rx), Some(tx)) => format!(
-                    "Rede — Download: {}/s · Upload: {}/s · clique: apps · duplo: Desempenho",
+                    "Rede — Download: {}/s · Upload: {}/s · clique: rede e Wi-Fi · direito: opções · duplo: Desempenho",
                     format_rate_compact(rx),
                     format_rate_compact(tx)
                 ),
-                _ => "Rede: aguardando delta das interfaces ativas · clique: apps · duplo: Desempenho".to_owned(),
+                _ => "Rede: aguardando delta das interfaces ativas · clique: rede e Wi-Fi · direito: opções · duplo: Desempenho".to_owned(),
             };
             (text, tip, 0, VectorIcon::Network)
         }

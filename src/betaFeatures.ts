@@ -67,7 +67,7 @@ export const TOP_BAR_WIDGET_CATALOG: {
   {
     id: "network",
     label: "Rede",
-    description: "Taxa agregada de download e upload das interfaces ativas. Clique abre os apps com mais conexões; duplo clique abre Desempenho.",
+    description: "Taxa de download/upload, conexões ativas, Wi-Fi, rede cabeada e opções avançadas do adaptador. Duplo clique abre Desempenho.",
   },
   {
     id: "peripherals",
@@ -89,7 +89,7 @@ export const TOP_BAR_WIDGET_CATALOG: {
   {
     id: "volume",
     label: "Volume",
-    description: "Clique alterna mudo; botão direito abre o Painel de Áudio; roda ajusta.",
+    description: "Clique abre o Painel de Áudio; botão direito alterna mudo; roda ajusta.",
   },
   {
     id: "brightness",

@@ -57,6 +57,7 @@ pub mod tray_proxy;
 pub mod watchdog;
 #[cfg(windows)]
 mod windows;
+pub mod windows_network;
 
 pub const DOCK_WATCHDOG_ARG: &str = "--dock-watchdog";
 
@@ -1124,7 +1125,10 @@ pub async fn shell_brand_menu(anchor_x: f64) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 pub type ShellNetworkStatus = linux_controls::NetworkStatus;
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub type ShellNetworkStatus = windows_network::WindowsNetworkStatus;
+
+#[cfg(not(any(target_os = "linux", windows)))]
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellNetworkStatus {
@@ -1133,6 +1137,9 @@ pub struct ShellNetworkStatus {
 
 #[cfg(not(target_os = "linux"))]
 const LINUX_ONLY: &str = "Disponível só na Barra Superior do Linux.";
+
+#[cfg(not(any(target_os = "linux", windows)))]
+const SHELL_NETWORK_UNSUPPORTED: &str = "Disponível só na Barra Superior (Windows e Linux).";
 
 /// Conexões ativas e redes Wi-Fi para o popup de rede da Barra Superior.
 #[tauri::command]
@@ -1155,7 +1162,25 @@ pub async fn get_shell_network_status(rescan: Option<bool>) -> Result<ShellNetwo
         }
         result
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let started = std::time::Instant::now();
+        let rescan = rescan.unwrap_or(false);
+        let result =
+            tauri::async_runtime::spawn_blocking(move || windows_network::network_status(rescan))
+                .await
+                .map_err(|cause| format!("A leitura das conexões de rede falhou: {cause}"));
+        if result.is_err() {
+            crate::debug::record_result(
+                "shell_network_status",
+                started.elapsed().as_millis(),
+                &result,
+                "Não foi possível ler as conexões de rede",
+            );
+        }
+        result
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = rescan;
         Ok(ShellNetworkStatus::default())
@@ -1177,10 +1202,23 @@ pub async fn shell_network_connect(ssid: String) -> Result<(), String> {
         );
         result
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        let result =
+            tauri::async_runtime::spawn_blocking(move || windows_network::connect_wifi(&ssid))
+                .await
+                .map_err(|e| e.to_string())?;
+        crate::debug::record(
+            "custom_dock_network_connect",
+            0,
+            result.as_ref().map(|_| ()).map_err(String::as_str),
+        );
+        result
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = ssid;
-        Err(LINUX_ONLY.to_owned())
+        Err(SHELL_NETWORK_UNSUPPORTED.to_owned())
     }
 }
 
@@ -1192,23 +1230,36 @@ pub async fn shell_network_set_wifi(enabled: bool) -> Result<(), String> {
             .await
             .map_err(|e| e.to_string())?
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    {
+        tauri::async_runtime::spawn_blocking(move || windows_network::set_wifi_enabled(enabled))
+            .await
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
     {
         let _ = enabled;
-        Err(LINUX_ONLY.to_owned())
+        Err(SHELL_NETWORK_UNSUPPORTED.to_owned())
     }
 }
 
 #[tauri::command]
-pub fn shell_open_network_settings() -> Result<(), String> {
+pub fn shell_open_network_settings(section: Option<String>) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
+        let _ = section;
         hide_shell_popup();
         linux_controls::open_network_settings()
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
     {
-        Err(LINUX_ONLY.to_owned())
+        hide_shell_popup();
+        windows_network::open_network_settings(section.as_deref())
+    }
+    #[cfg(not(any(target_os = "linux", windows)))]
+    {
+        let _ = section;
+        Err(SHELL_NETWORK_UNSUPPORTED.to_owned())
     }
 }
 
