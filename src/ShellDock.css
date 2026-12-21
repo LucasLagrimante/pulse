@@ -101,6 +101,22 @@ html[data-window="shell-dock"] {
   transition: width 70ms ease-out, height 70ms ease-out;
 }
 
+/* Arrastando para reordenar: o ícone "sai" da pílula e o rótulo some. */
+.shell-dock-item.is-dragging {
+  z-index: 2;
+  cursor: grabbing;
+}
+
+.shell-dock-item.is-dragging .shell-dock-icon {
+  opacity: 0.85;
+  transform: translateY(-6px) scale(1.06);
+  transition: transform 90ms ease-out;
+}
+
+.shell-dock-item.is-dragging .shell-dock-label {
+  visibility: hidden;
+}
+
 .shell-dock-item:focus-visible {
   outline: 2px solid var(--dock-dot-active);
   outline-offset: 2px;

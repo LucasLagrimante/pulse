@@ -22,6 +22,8 @@ pub(super) const LAUNCH_BOUNCE_PERIOD_S: f32 = 0.62;
 pub(super) const LAUNCH_BOUNCE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Altura do pulo em fração do ícone base.
 pub(super) const LAUNCH_BOUNCE_AMPLITUDE: f32 = 0.38;
+/// Quanto o ícone arrastado sobe acima da fileira (px lógicos, como no Linux).
+pub(super) const DRAG_LIFT: f32 = 6.0;
 /// A Lixeira é consultada fora da thread da Dock, no máximo a cada 4 s.
 const TRASH_POLL_INTERVAL: Duration = Duration::from_secs(4);
 

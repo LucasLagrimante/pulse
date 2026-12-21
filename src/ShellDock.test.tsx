@@ -7,6 +7,20 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
 }));
 
+// jsdom não implementa PointerEvent: sem ele `clientX`/`pointerId` se perdem no fireEvent.
+if (typeof window.PointerEvent === "undefined") {
+  class PointerEventPolyfill extends MouseEvent {
+    readonly pointerId: number;
+    readonly isPrimary: boolean;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 0;
+      this.isPrimary = init.isPrimary ?? false;
+    }
+  }
+  window.PointerEvent = PointerEventPolyfill as unknown as typeof PointerEvent;
+}
+
 const SNAPSHOT = {
   supported: true,
   theme: "dark",
@@ -163,5 +177,64 @@ describe("ShellDock", () => {
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Dock indisponível");
     expect(alert).toHaveAttribute("title", expect.stringContaining("panic na coleta"));
+  });
+
+  it("arrastar um fixado reordena, salva a ordem e não abre o app", async () => {
+    const firefox = {
+      ...SNAPSHOT.items[0],
+      key: "/usr/share/applications/firefox.desktop",
+      name: "Firefox",
+      title: "Firefox",
+      iconId: "firefox",
+      desktopPath: "/usr/share/applications/firefox.desktop",
+      running: false,
+      active: false,
+      windowCount: 0,
+      windowIds: [],
+    };
+    const snapshot = { ...SNAPSHOT, items: [SNAPSHOT.items[0], firefox, SNAPSHOT.items[1]] };
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_dock_snapshot") return Promise.resolve(snapshot) as never;
+      if (command === "get_shell_dock_icons") return Promise.resolve({}) as never;
+      return Promise.resolve(undefined) as never;
+    });
+    // jsdom não faz layout: cada ícone ganha uma posição pela ordem atual no DOM.
+    const rectSpy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const all = Array.from(document.querySelectorAll("[data-dock-key]"));
+      const index = all.indexOf(this);
+      const left = index < 0 ? 0 : index * 60;
+      return { left, right: left + 48, top: 0, bottom: 48, width: 48, height: 48, x: left, y: 0, toJSON: () => ({}) };
+    });
+    try {
+      render(<ShellDock />);
+      const dolphin = await screen.findByRole("button", { name: "Dolphin" });
+      await screen.findByRole("button", { name: "Firefox" });
+      fireEvent.pointerDown(dolphin, { button: 0, isPrimary: true, pointerId: 1, clientX: 24 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 110 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 110 });
+      fireEvent.click(dolphin);
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith("shell_dock_reorder", {
+          keys: [firefox.key, SNAPSHOT.items[0].key, "class:mystery"],
+        });
+      });
+      expect(invoke).not.toHaveBeenCalledWith("shell_dock_activate", expect.anything());
+      const order = screen.getAllByRole("button").map(button => button.getAttribute("aria-label"));
+      expect(order.indexOf("Firefox")).toBeLessThan(order.indexOf("Dolphin"));
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  it("um clique sem arrastar continua abrindo o app", async () => {
+    render(<ShellDock />);
+    const dolphin = await screen.findByRole("button", { name: "Dolphin" });
+    fireEvent.pointerDown(dolphin, { button: 0, isPrimary: true, pointerId: 1, clientX: 24 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 26 });
+    fireEvent.click(dolphin);
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("shell_dock_activate", { key: SNAPSHOT.items[0].key });
+    });
+    expect(invoke).not.toHaveBeenCalledWith("shell_dock_reorder", expect.anything());
   });
 });
