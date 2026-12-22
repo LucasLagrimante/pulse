@@ -250,6 +250,16 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   O CPU acumulado da família desde o arranque (443 s em 80 min ≈ 9,2% de um núcleo) mostra taxa
   baixa desde o início, não um pico já decaído. Coluna por módulo segue pendente: exige UI
   dirigida, sessão manual.
+  **Progresso (2026-12-21, v1.14.0, 5h20 de arranque):** repetição no mesmo boot da amostra das 17:04
+  (app iniciado às 15:43, sem auto-update nem relançamento; a 1.14.1 lançada às 20:25 ainda não
+  aplicada): 12 processos (4 raízes `pulse-windows` + 8 WebView2, sem host de voz), WorkingSet
+  **195,8 MB** (195,0–196,7), privada 465,4 MB (464,3–466,4), CPU **0,33% de 24 núcleos (7,8% de um
+  núcleo)**. A janela principal (`Tauri Window` 1851×1198) segue visível, mas desta vez a barra
+  superior (`PulseTopBarClass`) e a taskbar (`Shell_TrayWnd`) estão ocultas. Com a janela visível o
+  CPU **não** decaiu como no estado oculto (90,1% → 64,2%): ficou em ~8–11% de um núcleo e o
+  WorkingSet caiu 37% (310,4 → 195,8 MB) com a privada plana. O estado mudou em parte junto com a
+  memória (barra superior oculta), então uma amostra não separa estado de tempo. Coluna por módulo
+  segue pendente: exige UI dirigida, sessão manual.
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
