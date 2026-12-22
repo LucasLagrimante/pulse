@@ -41,6 +41,13 @@ describe("thumbnailLoader", () => {
     expect(canHaveThumbnail(image("a.png", { path: "smb://srv/a.png" }))).toBe(false);
   });
 
+  it("oferece miniatura para vídeo, PDF e HEIC, mas não para TypeScript", () => {
+    for (const extension of ["mp4", "MOV", "mkv", "pdf", "heic", "heif"]) {
+      expect(canHaveThumbnail(image(`a.${extension}`, { extension })), extension).toBe(true);
+    }
+    expect(canHaveThumbnail(image("a.ts", { extension: "ts" }))).toBe(false);
+  });
+
   it("limita pedidos simultâneos e descarta os cancelados na fila", async () => {
     const release: Array<(url: string) => void> = [];
     vi.mocked(invoke).mockImplementation(

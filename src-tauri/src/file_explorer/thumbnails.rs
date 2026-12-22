@@ -1,4 +1,4 @@
-//! Miniaturas de imagens do Explorador (visualização em ícones).
+//! Miniaturas do Explorador (visualização em ícones).
 //!
 //! A imagem é decodificada e reduzida no Rust e vai como JPEG (ou PNG, quando
 //! tem transparência) pequeno em `data:`; o original nunca atravessa o IPC.
@@ -13,6 +13,8 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use image::codecs::jpeg::JpegEncoder;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
+
+use super::thumbnail_system::{self as system, Kind};
 
 const MIN_SIDE: u32 = 32;
 const MAX_SIDE: u32 = 384;
@@ -42,6 +44,27 @@ pub fn thumbnail_sync(raw_path: &str, max_side: u32) -> Result<Option<String>, S
         .map(|e| e.to_ascii_lowercase())
         .unwrap_or_default();
 
+    let side = max_side.clamp(MIN_SIDE, MAX_SIDE);
+    let kind = Kind::from_extension(&extension);
+    let is_image = matches!(
+        extension.as_str(),
+        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico"
+    );
+    if kind.is_none() && !is_image && extension != "svg" {
+        return Ok(None);
+    }
+    if system::is_cloud_only(&meta) {
+        return system::cached(path, side)
+            .map(|image| encode(&fit(image, side)))
+            .transpose();
+    }
+    // Vídeo e PDF não têm limite de tamanho: só um trecho do arquivo é lido.
+    if let Some(kind) = kind {
+        return system::render(path, side, kind)?
+            .map(|image| encode(&fit(image, side)))
+            .transpose();
+    }
+
     if extension == "svg" {
         if meta.len() > MAX_SVG_BYTES {
             return Ok(None);
@@ -50,11 +73,7 @@ pub fn thumbnail_sync(raw_path: &str, max_side: u32) -> Result<Option<String>, S
         return Ok(Some(data_url("image/svg+xml", &bytes)));
     }
 
-    if !matches!(
-        extension.as_str(),
-        "png" | "jpg" | "jpeg" | "webp" | "gif" | "bmp" | "ico"
-    ) || meta.len() > MAX_SOURCE_BYTES
-    {
+    if meta.len() > MAX_SOURCE_BYTES {
         return Ok(None);
     }
 
@@ -78,15 +97,20 @@ pub fn thumbnail_sync(raw_path: &str, max_side: u32) -> Result<Option<String>, S
     let mut image = DynamicImage::from_decoder(decoder)
         .map_err(|e| format!("Imagem não decodificável: {e}"))?;
 
-    let side = max_side.clamp(MIN_SIDE, MAX_SIDE);
-    // Imagem menor que o alvo não é ampliada.
-    if image.width() > side || image.height() > side {
-        image = image.thumbnail(side, side);
-    }
+    image = fit(image, side);
     if let Some(orientation) = orientation {
         image.apply_orientation(orientation);
     }
     encode(&image).map(Some)
+}
+
+/// Imagem menor que o alvo não é ampliada.
+fn fit(image: DynamicImage, side: u32) -> DynamicImage {
+    if image.width() > side || image.height() > side {
+        image.thumbnail(side, side)
+    } else {
+        image
+    }
 }
 
 fn encode(image: &DynamicImage) -> Result<String, String> {
@@ -213,5 +237,89 @@ mod tests {
             .expect("com miniatura");
         assert!(url.starts_with("data:image/svg+xml;base64,"));
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// PDF mínimo de uma página (200x100 pt), com a tabela `xref` correta.
+    #[cfg(windows)]
+    fn minimal_pdf() -> Vec<u8> {
+        let objects = [
+            "<</Type/Catalog/Pages 2 0 R>>",
+            "<</Type/Pages/Kids[3 0 R]/Count 1>>",
+            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>",
+        ];
+        let mut pdf = String::from("%PDF-1.4\n");
+        let mut offsets = Vec::new();
+        for (index, body) in objects.iter().enumerate() {
+            offsets.push(pdf.len());
+            pdf += &format!("{} 0 obj\n{body}\nendobj\n", index + 1);
+        }
+        let xref = pdf.len();
+        pdf += "xref\n0 4\n0000000000 65535 f \n";
+        for offset in offsets {
+            pdf += &format!("{offset:010} 00000 n \n");
+        }
+        pdf += &format!("trailer\n<</Size 4/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n");
+        pdf.into_bytes()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn renders_the_first_pdf_page() {
+        let dir = workspace("pdf");
+        let path = dir.join("relatório.pdf");
+        fs::write(&path, minimal_pdf()).expect("escrever");
+        let url = thumbnail_sync(&path.to_string_lossy(), 200)
+            .expect("sem erro")
+            .expect("com miniatura");
+        let (_, thumb) = decode(&url);
+        assert_eq!((thumb.width(), thumb.height()), (200, 100));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn broken_video_and_pdf_never_return_a_thumbnail() {
+        let dir = workspace("broken");
+        for name in ["quebrado.pdf", "quebrado.mp4", "quebrado.heic"] {
+            let path = dir.join(name);
+            fs::write(&path, b"isto nao e o que a extensao diz").expect("escrever");
+            // Erro (ou `None`, sem a ferramenta instalada): a interface mostra o ícone.
+            let result = thumbnail_sync(&path.to_string_lossy(), 96);
+            assert!(matches!(result, Ok(None) | Err(_)), "{name}: {result:?}");
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn online_only_files_are_not_read() {
+        let dir = workspace("cloud");
+        let path = dir.join("so_na_nuvem.png");
+        RgbImage::from_pixel(400, 400, Rgb([1, 2, 3]))
+            .save(&path)
+            .expect("salvar imagem de teste");
+        // Atributo OFFLINE, o mesmo que marca arquivos fora do disco.
+        let marked = std::process::Command::new("attrib")
+            .arg("+O")
+            .arg(&path)
+            .status()
+            .expect("attrib");
+        assert!(marked.success());
+        assert_eq!(thumbnail_sync(&path.to_string_lossy(), 96), Ok(None));
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// Conferência manual com arquivos reais (codecs variam de máquina para máquina):
+    /// `PULSE_THUMB_SAMPLES=a.mp4;b.heic cargo test --lib real_samples -- --ignored`
+    #[test]
+    #[ignore]
+    fn real_samples() {
+        let samples = std::env::var("PULSE_THUMB_SAMPLES").expect("PULSE_THUMB_SAMPLES");
+        for sample in samples.split(';').filter(|s| !s.is_empty()) {
+            let url = thumbnail_sync(sample, 256)
+                .expect("sem erro")
+                .expect("com miniatura");
+            let (mime, thumb) = decode(&url);
+            println!("{sample}: {mime} {}x{}", thumb.width(), thumb.height());
+        }
     }
 }

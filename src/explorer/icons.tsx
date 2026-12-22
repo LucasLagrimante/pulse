@@ -4,6 +4,7 @@ import {
   File,
   FileImage,
   FileText,
+  FileVideo,
   Folder,
   Home,
   Image as ImageIcon,
@@ -12,7 +13,7 @@ import {
   Video,
 } from "lucide-react";
 
-import { CODE_EXTS, IMAGE_EXTS, TEXT_EXTS } from "./model";
+import { CODE_EXTS, HEIC_EXTS, IMAGE_EXTS, TEXT_EXTS, VIDEO_EXTS } from "./model";
 import type { ExplorerEntry } from "./types";
 
 // Icones de glifo do Explorador: uma pasta rapida por id e um glifo por tipo de entrada.
@@ -43,7 +44,10 @@ export function EntryGlyph({ entry, size = 17 }: { entry: ExplorerEntry; size?: 
     return <Folder size={size} className="fe-glyph-dir" aria-hidden="true" />;
   }
   const ext = entry.extension?.toLowerCase() ?? "";
-  if (IMAGE_EXTS.has(ext)) {
+  if (VIDEO_EXTS.has(ext)) {
+    return <FileVideo size={size} className="fe-glyph-image" aria-hidden="true" />;
+  }
+  if (IMAGE_EXTS.has(ext) || HEIC_EXTS.has(ext)) {
     return <FileImage size={size} className="fe-glyph-image" aria-hidden="true" />;
   }
   if (CODE_EXTS.has(ext)) {

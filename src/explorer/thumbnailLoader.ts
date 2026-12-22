@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 
-import { IMAGE_EXTS, isNetworkPath } from "./model";
+import { isNetworkPath, THUMBNAIL_EXTS } from "./model";
 import type { ExplorerEntry } from "./types";
 
 // Fila e cache das miniaturas: poucos pedidos por vez (cada um decodifica uma
@@ -25,7 +25,7 @@ export function canHaveThumbnail(entry: ExplorerEntry): boolean {
   return (
     !entry.isDir &&
     !isNetworkPath(entry.path) &&
-    IMAGE_EXTS.has(entry.extension?.toLowerCase() ?? "")
+    THUMBNAIL_EXTS.has(entry.extension?.toLowerCase() ?? "")
   );
 }
 

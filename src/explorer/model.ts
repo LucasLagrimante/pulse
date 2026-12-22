@@ -9,6 +9,13 @@ import type {
 // Formatadores e comparadores puros do Explorador (sem React, sem IPC).
 
 export const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "bmp", "ico"]);
+export const HEIC_EXTS = new Set(["heic", "heif"]);
+// Sem `ts`: no Explorador é quase sempre TypeScript.
+export const VIDEO_EXTS = new Set([
+  "mp4", "m4v", "mov", "mkv", "avi", "webm", "wmv", "mpg", "mpeg", "3gp",
+]);
+/** Extensões que o backend sabe transformar em miniatura. */
+export const THUMBNAIL_EXTS = new Set([...IMAGE_EXTS, ...HEIC_EXTS, ...VIDEO_EXTS, "pdf"]);
 export const CODE_EXTS = new Set([
   "ts",
   "tsx",

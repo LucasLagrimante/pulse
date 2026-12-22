@@ -300,7 +300,7 @@ pub fn hicon_to_icon_image(hicon: HICON) -> Option<IconImage> {
     })
 }
 
-fn read_hbitmap_bits(hbmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
+pub(crate) fn read_hbitmap_bits(hbmp: HBITMAP) -> Option<(u32, u32, Vec<u8>)> {
     let mut bm = BITMAP::default();
     let got = unsafe {
         GetObjectW(

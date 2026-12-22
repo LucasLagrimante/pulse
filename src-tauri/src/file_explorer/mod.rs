@@ -8,6 +8,7 @@
 //! - Métricas indisponíveis (ex.: capacidade de volume sem acesso) retornam
 //!   `None` em vez de zero fictício.
 
+mod thumbnail_system;
 pub mod thumbnails;
 
 use base64::engine::general_purpose::STANDARD as BASE64;
