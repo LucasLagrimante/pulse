@@ -271,6 +271,15 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   renderers 5,22 s e 5,06 s, `pulse-windows` 0,41 s — ~98% WebView2. O arranque frio reproduz os
   ~90% de um núcleo da v1.13.8 aos 10 min e a queda é lenta (−3,2 pontos em 21 min), coerente com
   os 64,2% de 3h20. Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
+  **Progresso (2026-12-22, v1.16.0, ~2h36 pós-boot):** terceira amostra do mesmo boot das 09:26:30
+  BRT e mesmo estado de tela (só `PulseTopBarClass` 3440x32 visível, `Shell_TrayWnd` oculta), 12
+  processos (4 `pulse-windows` + 8 WebView2): WorkingSet 416,5 MB (300,5-448,1 — oscila 148 MB
+  dentro da janela de 30 s), privada 531,7 MB (413,4-564,9), CPU **0,75% de 24 núcleos (18,1% de
+  um núcleo)** — 4,8x abaixo dos 86,7% dos 29 min. A queda do repouso oculto **não é linear**:
+  a extrapolação de -3,2 pontos/21 min previa ~65-70%; o gasto migrou do `gpu-process` (56% aos
+  29 min) para um renderer (57%, 3,64 s de 6,41 s). A v1.13.8 às 3h20 deu 64,2% no mesmo estado,
+  mas release e boot são outros — piso de repouso só se compara na mesma faixa de minutos.
+  Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
