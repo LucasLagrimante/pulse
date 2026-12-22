@@ -1,14 +1,15 @@
 //! Widgets da Dock (Windows) e o pulo do ícone enquanto um app abre.
 //!
-//! Os widgets ficam à direita dos apps, depois de uma divisória, sempre na
-//! ordem de [`ALL_DOCK_WIDGETS`]: tocador de mídia, CPU/RAM, relógio,
-//! Downloads e Lixeira. Não ampliam com a lupa (são superfícies de leitura) e
+//! Os widgets ficam à direita dos apps, depois de uma divisória, na ordem do
+//! usuário (arrasto; de fábrica: tocador de mídia, CPU/RAM, cotas de IA,
+//! GitHub, relógio, Downloads e Lixeira). Não ampliam com a lupa (são superfícies de leitura) e
 //! nunca inventam valor: sem leitura, mostram `—`; sem player, o tocador some.
 
 use super::*;
-use crate::beta_features::ALL_DOCK_WIDGETS;
 use crate::custom_dock::shell_media::ShellMediaSummary;
+use crate::custom_dock::shell_widgets::DockQuotas;
 use crate::custom_dock::telemetry_feed;
+use crate::github_activity::GithubDockSummary;
 use chrono::{Datelike, Local, Timelike};
 use std::sync::atomic::{AtomicI64, AtomicU64};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -34,6 +35,10 @@ pub(super) const MENU_MEDIA_NEXT: u32 = 1204;
 pub(super) const MENU_MEDIA_PREVIOUS: u32 = 1205;
 pub(super) const MENU_TRASH_EMPTY: u32 = 1206;
 pub(super) const MENU_CLOCK_SETTINGS: u32 = 1207;
+pub(super) const MENU_QUOTAS_MODULE: u32 = 1208;
+pub(super) const MENU_GITHUB_WEB: u32 = 1209;
+/// Último comando de widget: o menu da Dock encaminha até aqui.
+pub(super) const MENU_WIDGET_LAST: u32 = MENU_GITHUB_WEB;
 
 const SHELL_DOWNLOADS: &str = "shell:Downloads";
 const SHELL_RECYCLE_BIN: &str = "shell:RecycleBinFolder";
@@ -51,6 +56,8 @@ const GLYPH_DELETE: char = '\u{E74D}';
 pub(super) enum WidgetKind {
     Media,
     System,
+    Quotas,
+    Github,
     Clock,
     Downloads,
     Trash,
@@ -61,6 +68,8 @@ impl WidgetKind {
         match id {
             "media" => Some(Self::Media),
             "system" => Some(Self::System),
+            "quotas" => Some(Self::Quotas),
+            "github" => Some(Self::Github),
             "clock" => Some(Self::Clock),
             "downloads" => Some(Self::Downloads),
             "trash" => Some(Self::Trash),
@@ -72,6 +81,8 @@ impl WidgetKind {
         match self {
             Self::Media => "media",
             Self::System => "system",
+            Self::Quotas => "quotas",
+            Self::Github => "github",
             Self::Clock => "clock",
             Self::Downloads => "downloads",
             Self::Trash => "trash",
@@ -82,7 +93,8 @@ impl WidgetKind {
     pub(super) fn width_factor(self) -> f32 {
         match self {
             Self::Media | Self::Downloads | Self::Trash => 1.0,
-            Self::System => 1.45,
+            Self::System | Self::Github => 1.45,
+            Self::Quotas => 2.35,
             Self::Clock => 1.55,
         }
     }
@@ -100,6 +112,8 @@ pub(super) struct WidgetFeed {
     pub(super) cpu: Option<f64>,
     pub(super) ram: Option<f64>,
     pub(super) media: Option<ShellMediaSummary>,
+    pub(super) quotas: DockQuotas,
+    pub(super) github: GithubDockSummary,
 }
 
 /// Formatos de texto e de glifo dos widgets, recriados quando o DPI muda.
@@ -131,11 +145,35 @@ pub(super) fn launch_bounce_offset(elapsed_s: f32, amplitude: f32) -> f32 {
     (std::f32::consts::PI * phase).sin().abs() * amplitude * damping.max(0.55)
 }
 
-/// Widgets visíveis na ordem fixa: o tocador só aparece com um player ativo.
+/// Nova ordem salva depois de soltar `dragged` na posição `slot` entre os outros
+/// widgets visíveis. Os ocultos (tocador sem player) não saem do lugar.
+pub(super) fn reorder_widgets(
+    order: &[String],
+    dragged: &str,
+    visible_others: &[&str],
+    slot: usize,
+) -> Vec<String> {
+    let mut next: Vec<String> = order.iter().filter(|w| *w != dragged).cloned().collect();
+    let index_of = |id: &str| next.iter().position(|w| w == id);
+    let at = match visible_others.get(slot) {
+        Some(before) => index_of(before),
+        None => visible_others
+            .last()
+            .and_then(|id| index_of(id))
+            .map(|i| i + 1),
+    };
+    match at {
+        Some(at) => next.insert(at, dragged.to_owned()),
+        // Sem vizinho visível não há para onde mover.
+        None => return order.to_vec(),
+    }
+    next
+}
+
+/// Widgets visíveis na ordem salva: o tocador só aparece com um player ativo.
 pub(super) fn visible_widgets(enabled: &[String], has_media: bool) -> Vec<WidgetKind> {
-    ALL_DOCK_WIDGETS
+    enabled
         .iter()
-        .filter(|id| enabled.iter().any(|w| w == *id))
         .filter_map(|id| WidgetKind::from_id(id))
         .filter(|kind| *kind != WidgetKind::Media || has_media)
         .collect()
@@ -364,6 +402,7 @@ pub(super) struct WidgetPalette {
     pub(super) track: D2D1_COLOR_F,
     pub(super) accent: D2D1_COLOR_F,
     pub(super) badge_bg: D2D1_COLOR_F,
+    pub(super) danger: D2D1_COLOR_F,
 }
 
 impl WidgetPalette {
@@ -376,6 +415,7 @@ impl WidgetPalette {
                 track: rgba(1.0, 1.0, 1.0, 0.14),
                 accent: rgba(0.94, 0.56, 0.07, 1.0),
                 badge_bg: rgba(0.08, 0.10, 0.13, 0.88),
+                danger: rgba(0.96, 0.36, 0.34, 1.0),
             }
         } else {
             Self {
@@ -385,7 +425,124 @@ impl WidgetPalette {
                 track: rgba(0.15, 0.22, 0.30, 0.14),
                 accent: rgba(0.94, 0.56, 0.07, 1.0),
                 badge_bg: rgba(1.0, 1.0, 1.0, 0.92),
+                danger: rgba(0.80, 0.18, 0.18, 1.0),
             }
+        }
+    }
+}
+
+/// Barra de uma linha de medidor.
+pub(super) enum MeterBar {
+    /// Linha só de texto.
+    None,
+    /// Trilho com o percentual; sem leitura ele fica vazio, nunca em 0% fingido.
+    Track(Option<f64>),
+}
+
+pub(super) struct MeterRow {
+    label: String,
+    value: String,
+    bar: MeterBar,
+    alert: bool,
+}
+
+struct MeterBrushes<'a> {
+    label: &'a ID2D1SolidColorBrush,
+    value: &'a ID2D1SolidColorBrush,
+    track: &'a ID2D1SolidColorBrush,
+    fill: &'a ID2D1SolidColorBrush,
+    alert: &'a ID2D1SolidColorBrush,
+}
+
+/// Contagem para exibição; sem leitura vira `—`.
+pub(super) fn count_label(value: Option<u64>) -> String {
+    match value {
+        Some(n) if n > 99 => "99+".to_owned(),
+        Some(n) => n.to_string(),
+        None => "—".to_owned(),
+    }
+}
+
+/// Pinta até duas linhas de medidor na placa `r`; uma linha só fica centrada.
+unsafe fn draw_meter_rows(
+    rt: &ID2D1DCRenderTarget,
+    fonts: &WidgetFonts,
+    r: &D2D_RECT_F,
+    s: f32,
+    rows: &[MeterRow],
+    brushes: &MeterBrushes,
+) {
+    let pad = 7.0 * s;
+    let left = r.left + pad;
+    let right = r.right - pad;
+    let row_h = (r.bottom - r.top - pad * 2.0) / 2.0;
+    let first_top = r.top + pad + (2.0 - rows.len().min(2) as f32) * row_h * 0.5;
+    for (index, row) in rows.iter().take(2).enumerate() {
+        let top = first_top + index as f32 * row_h;
+        let text_bottom = match row.bar {
+            MeterBar::None => top + row_h,
+            MeterBar::Track(_) => top + row_h - 5.0 * s,
+        };
+        let value_rect = D2D_RECT_F {
+            left,
+            top,
+            right,
+            bottom: text_bottom,
+        };
+        // O nome é cortado antes do valor: os dois nunca se sobrepõem.
+        let value_w = row.value.chars().count() as f32 * 6.0 * s + 3.0 * s;
+        let label_rect = D2D_RECT_F {
+            right: (right - value_w).max(left),
+            ..value_rect
+        };
+        rt.DrawText(
+            &wide(&row.label),
+            &fonts.small_leading,
+            &label_rect,
+            brushes.label,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
+        rt.DrawText(
+            &wide(&row.value),
+            &fonts.small_trailing,
+            &value_rect,
+            brushes.value,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP,
+            DWRITE_MEASURING_MODE_NATURAL,
+        );
+        let MeterBar::Track(percent) = row.bar else {
+            continue;
+        };
+        let bar_h = 3.0 * s;
+        let bar_top = top + row_h - 4.5 * s;
+        let bar = D2D_RECT_F {
+            left,
+            top: bar_top,
+            right,
+            bottom: bar_top + bar_h,
+        };
+        let rounded = |rect| D2D1_ROUNDED_RECT {
+            rect,
+            radiusX: bar_h * 0.5,
+            radiusY: bar_h * 0.5,
+        };
+        rt.FillRoundedRectangle(&rounded(bar), brushes.track);
+        let frac = percent
+            .filter(|v| v.is_finite())
+            .map_or(0.0, |v| (v / 100.0).clamp(0.0, 1.0) as f32);
+        if frac > 0.0 {
+            rt.FillRoundedRectangle(
+                &rounded(D2D_RECT_F {
+                    right: left + ((right - left) * frac).max(bar_h),
+                    ..bar
+                }),
+                if row.alert {
+                    brushes.alert
+                } else {
+                    brushes.fill
+                },
+            );
         }
     }
 }
@@ -394,12 +551,17 @@ impl DockState {
     /// Copia as leituras do feed e agenda a consulta da Lixeira.
     pub(super) fn refresh_widget_feed(&mut self) {
         let wants = |id: &str| self.config.dock_widgets.iter().any(|w| w == id);
-        if wants("system") || wants("media") {
+        if ["system", "media", "quotas", "github"]
+            .into_iter()
+            .any(wants)
+        {
             let snap = telemetry_feed::latest_snapshot();
             self.widget_feed = WidgetFeed {
                 cpu: snap.cpu_percent,
                 ram: snap.ram_percent,
                 media: snap.dock_media,
+                quotas: snap.dock_quotas,
+                github: snap.dock_github,
             };
         } else {
             self.widget_feed = WidgetFeed::default();
@@ -416,7 +578,45 @@ impl DockState {
     }
 
     pub(super) fn visible_widget_kinds(&self) -> Vec<WidgetKind> {
-        visible_widgets(&self.config.dock_widgets, self.widget_feed.media.is_some())
+        let order = self
+            .widget_order_preview
+            .as_ref()
+            .unwrap_or(&self.config.dock_widgets);
+        visible_widgets(order, self.widget_feed.media.is_some())
+    }
+
+    /// Prévia ao vivo do arrasto: conta os outros widgets com o centro à esquerda
+    /// do cursor, como no arrasto dos ícones.
+    pub(super) fn update_widget_drag_preview(&mut self, x: f32) {
+        let Some((kind, _)) = self.widget_drag else {
+            return;
+        };
+        let others: Vec<&WidgetSlot> = self.widgets.iter().filter(|w| w.kind != kind).collect();
+        let slot = others
+            .iter()
+            .filter(|w| (w.rect.left + w.rect.right) * 0.5 < x)
+            .count();
+        let ids: Vec<&str> = others.iter().map(|w| w.kind.id()).collect();
+        let current = self
+            .widget_order_preview
+            .as_ref()
+            .unwrap_or(&self.config.dock_widgets);
+        let next = reorder_widgets(current, kind.id(), &ids, slot);
+        self.widget_order_preview = Some(next);
+    }
+
+    /// Grava a ordem que a prévia deixou na tela.
+    pub(super) fn commit_widget_reorder(&mut self) {
+        let Some(order) = self.widget_order_preview.take() else {
+            return;
+        };
+        if order == self.config.dock_widgets {
+            return;
+        }
+        match crate::beta_features::save_dock_widgets(order) {
+            Ok(config) => self.config = config,
+            Err(err) => shell_log::error("dock_widgets", "Ordem dos widgets da Dock", err),
+        }
     }
 
     pub(super) fn widget_at(&self, x: f32, y: f32) -> Option<WidgetKind> {
@@ -527,15 +727,23 @@ impl DockState {
         let pal = WidgetPalette::for_theme(dark);
         let pill = self.pill_rect;
         let rt = self.dc_target.clone();
-        let (Ok(tile), Ok(text), Ok(muted), Ok(track), Ok(accent), Ok(badge_bg)) = (
+        let (Ok(tile), Ok(text), Ok(muted), Ok(track), Ok(accent), Ok(badge_bg), Ok(danger)) = (
             rt.CreateSolidColorBrush(&pal.tile, None),
             rt.CreateSolidColorBrush(&pal.text, None),
             rt.CreateSolidColorBrush(&pal.muted, None),
             rt.CreateSolidColorBrush(&pal.track, None),
             rt.CreateSolidColorBrush(&pal.accent, None),
             rt.CreateSolidColorBrush(&pal.badge_bg, None),
+            rt.CreateSolidColorBrush(&pal.danger, None),
         ) else {
             return;
+        };
+        let brushes = MeterBrushes {
+            label: &muted,
+            value: &text,
+            track: &track,
+            fill: &accent,
+            alert: &danger,
         };
 
         // Divisória entre apps e widgets (só quando há apps à esquerda).
@@ -626,70 +834,81 @@ impl DockState {
                     let Some(fonts) = &self.widget_fonts else {
                         continue;
                     };
-                    let pad = 7.0 * s;
-                    let inner_w = (r.right - r.left) - pad * 2.0;
-                    let row_h = (r.bottom - r.top - pad * 2.0) / 2.0;
-                    for (row, (label, value)) in
-                        [("CPU", self.widget_feed.cpu), ("RAM", self.widget_feed.ram)]
-                            .into_iter()
-                            .enumerate()
-                    {
-                        let top = r.top + pad + row as f32 * row_h;
-                        let text_rect = D2D_RECT_F {
-                            left: r.left + pad,
-                            top,
-                            right: r.left + pad + inner_w,
-                            bottom: top + row_h - 5.0 * s,
-                        };
-                        rt.DrawText(
-                            &wide(label),
-                            &fonts.small_leading,
-                            &text_rect,
-                            &muted,
-                            D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                            DWRITE_MEASURING_MODE_NATURAL,
-                        );
-                        rt.DrawText(
-                            &wide(&percent_label(value)),
-                            &fonts.small_trailing,
-                            &text_rect,
-                            &text,
-                            D2D1_DRAW_TEXT_OPTIONS_CLIP,
-                            DWRITE_MEASURING_MODE_NATURAL,
-                        );
-                        let bar_h = 3.0 * s;
-                        let bar_top = top + row_h - 4.5 * s;
-                        let bar = D2D_RECT_F {
-                            left: r.left + pad,
-                            top: bar_top,
-                            right: r.left + pad + inner_w,
-                            bottom: bar_top + bar_h,
+                    let rows = [("CPU", self.widget_feed.cpu), ("RAM", self.widget_feed.ram)].map(
+                        |(label, value)| MeterRow {
+                            label: label.to_owned(),
+                            value: percent_label(value),
+                            bar: MeterBar::Track(value),
+                            alert: false,
+                        },
+                    );
+                    draw_meter_rows(&rt, fonts, &r, s, &rows, &brushes);
+                }
+                WidgetKind::Quotas => {
+                    rt.FillRoundedRectangle(&rr, &tile);
+                    let Some(fonts) = &self.widget_fonts else {
+                        continue;
+                    };
+                    let mut rows: Vec<MeterRow> = self
+                        .widget_feed
+                        .quotas
+                        .rows
+                        .iter()
+                        .map(|quota| MeterRow {
+                            label: quota.gauge.name.clone(),
+                            value: quota.gauge.value.clone(),
+                            bar: MeterBar::Track(quota.gauge.remaining_percent),
+                            alert: quota.severity > 0,
+                        })
+                        .collect();
+                    if rows.is_empty() {
+                        rows.push(MeterRow {
+                            label: "Cotas IA".to_owned(),
+                            value: "—".to_owned(),
+                            bar: MeterBar::Track(None),
+                            alert: false,
+                        });
+                    }
+                    draw_meter_rows(&rt, fonts, &r, s, &rows, &brushes);
+                }
+                WidgetKind::Github => {
+                    rt.FillRoundedRectangle(&rr, &tile);
+                    let Some(fonts) = &self.widget_fonts else {
+                        continue;
+                    };
+                    let github = &self.widget_feed.github;
+                    let rows = [
+                        ("PRs", github.open_prs),
+                        ("Revisar", github.review_requests),
+                    ]
+                    .map(|(label, value)| MeterRow {
+                        label: label.to_owned(),
+                        value: count_label(value),
+                        bar: MeterBar::None,
+                        alert: false,
+                    });
+                    draw_meter_rows(&rt, fonts, &r, s, &rows, &brushes);
+                    // Selo no canto: laranja = revisão esperando, vermelho = PR travada ou CI.
+                    if github.severity > 0 {
+                        let dot = 8.0 * s;
+                        let rect = D2D_RECT_F {
+                            left: r.right - dot + 2.0 * s,
+                            top: r.top - 2.0 * s,
+                            right: r.right + 2.0 * s,
+                            bottom: r.top + dot - 2.0 * s,
                         };
                         rt.FillRoundedRectangle(
                             &D2D1_ROUNDED_RECT {
-                                rect: bar,
-                                radiusX: bar_h * 0.5,
-                                radiusY: bar_h * 0.5,
+                                rect,
+                                radiusX: dot * 0.5,
+                                radiusY: dot * 0.5,
                             },
-                            &track,
+                            if github.severity > 1 {
+                                &danger
+                            } else {
+                                &accent
+                            },
                         );
-                        // Sem leitura, o trilho fica vazio: nada de barra em 0% fingida.
-                        if let Some(v) = value.filter(|v| v.is_finite()) {
-                            let frac = (v / 100.0).clamp(0.0, 1.0) as f32;
-                            if frac > 0.0 {
-                                rt.FillRoundedRectangle(
-                                    &D2D1_ROUNDED_RECT {
-                                        rect: D2D_RECT_F {
-                                            right: bar.left + (inner_w * frac).max(bar_h),
-                                            ..bar
-                                        },
-                                        radiusX: bar_h * 0.5,
-                                        radiusY: bar_h * 0.5,
-                                    },
-                                    &accent,
-                                );
-                            }
-                        }
                     }
                 }
                 WidgetKind::Clock => {
@@ -781,6 +1000,14 @@ impl DockState {
                 percent_label(self.widget_feed.cpu),
                 percent_label(self.widget_feed.ram)
             ),
+            WidgetKind::Quotas => match self.widget_feed.quotas.tooltip.as_str() {
+                "" => "Cotas de IA".to_owned(),
+                tip => tip.to_owned(),
+            },
+            WidgetKind::Github => match self.widget_feed.github.tooltip.as_str() {
+                "" => "GitHub".to_owned(),
+                tip => tip.to_owned(),
+            },
             WidgetKind::Clock => {
                 let now = Local::now();
                 format_dock_clock(
@@ -826,6 +1053,8 @@ impl DockState {
         match kind {
             WidgetKind::Media => self.toggle_popup_above("media", kind),
             WidgetKind::System => crate::custom_dock::open_main_module("Desempenho"),
+            WidgetKind::Quotas => self.toggle_popup_above("quotas", kind),
+            WidgetKind::Github => self.toggle_popup_above("github", kind),
             WidgetKind::Clock => self.toggle_popup_above("clock", kind),
             WidgetKind::Downloads => launch_source(SHELL_DOWNLOADS),
             WidgetKind::Trash => launch_source(SHELL_RECYCLE_BIN),
@@ -856,6 +1085,14 @@ impl DockState {
                 item(MF_STRING, MENU_WIDGET_OPEN, "Abrir tocador");
             }
             WidgetKind::System => item(MF_STRING, MENU_WIDGET_OPEN, "Abrir Desempenho no Pulse"),
+            WidgetKind::Quotas => {
+                item(MF_STRING, MENU_WIDGET_OPEN, "Ver cotas");
+                item(MF_STRING, MENU_QUOTAS_MODULE, "Abrir Cotas de IA no Pulse");
+            }
+            WidgetKind::Github => {
+                item(MF_STRING, MENU_WIDGET_OPEN, "Ver PRs e revisões");
+                item(MF_STRING, MENU_GITHUB_WEB, "Abrir PRs no navegador");
+            }
             WidgetKind::Clock => {
                 item(MF_STRING, MENU_WIDGET_OPEN, "Abrir calendário");
                 item(MF_STRING, MENU_CLOCK_SETTINGS, "Ajustar data e hora");
@@ -883,6 +1120,8 @@ impl DockState {
             MENU_WIDGET_OPEN => match kind {
                 WidgetKind::Media => self.toggle_popup_above("media", kind),
                 WidgetKind::System => crate::custom_dock::open_main_module("Desempenho"),
+                WidgetKind::Quotas => self.toggle_popup_above("quotas", kind),
+                WidgetKind::Github => self.toggle_popup_above("github", kind),
                 WidgetKind::Clock => self.toggle_popup_above("clock", kind),
                 WidgetKind::Downloads => launch_source(SHELL_DOWNLOADS),
                 WidgetKind::Trash => launch_source(SHELL_RECYCLE_BIN),
@@ -909,6 +1148,8 @@ impl DockState {
                     });
             }
             MENU_CLOCK_SETTINGS => launch_source("ms-settings:dateandtime"),
+            MENU_QUOTAS_MODULE => crate::custom_dock::open_main_module("Assinaturas"),
+            MENU_GITHUB_WEB => launch_source(crate::github_activity::GITHUB_PULLS_URL),
             MENU_TRASH_EMPTY => self.confirm_and_empty_trash(),
             MENU_WIDGET_HIDE => match crate::beta_features::set_dock_widget(kind.id(), false) {
                 Ok(updated) => {
@@ -982,17 +1223,35 @@ mod tests {
     }
 
     #[test]
-    fn widgets_seguem_ordem_fixa_e_tocador_some_sem_player() {
+    fn widgets_seguem_a_ordem_salva_e_tocador_some_sem_player() {
         let enabled = vec!["trash".to_owned(), "media".to_owned(), "clock".to_owned()];
         assert_eq!(
             visible_widgets(&enabled, false),
-            vec![WidgetKind::Clock, WidgetKind::Trash]
+            vec![WidgetKind::Trash, WidgetKind::Clock]
         );
         assert_eq!(
             visible_widgets(&enabled, true),
-            vec![WidgetKind::Media, WidgetKind::Clock, WidgetKind::Trash]
+            vec![WidgetKind::Trash, WidgetKind::Media, WidgetKind::Clock]
         );
         assert!(visible_widgets(&[], true).is_empty());
+    }
+
+    #[test]
+    fn arrasto_reordena_sem_mover_o_tocador_oculto() {
+        let order: Vec<String> = ["clock", "media", "trash", "system"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let others = ["trash", "system"];
+        assert_eq!(
+            reorder_widgets(&order, "clock", &others, 1),
+            ["media", "trash", "clock", "system"]
+        );
+        assert_eq!(
+            reorder_widgets(&order, "clock", &others, 2),
+            ["media", "trash", "system", "clock"]
+        );
+        assert_eq!(reorder_widgets(&order, "clock", &[], 0), order);
     }
 
     #[test]
@@ -1011,6 +1270,9 @@ mod tests {
         assert_eq!(percent_label(Some(f64::NAN)), "—");
         assert_eq!(percent_label(Some(42.4)), "42%");
         assert_eq!(percent_label(Some(0.0)), "0%");
+        assert_eq!(count_label(None), "—");
+        assert_eq!(count_label(Some(0)), "0");
+        assert_eq!(count_label(Some(120)), "99+");
     }
 
     #[test]

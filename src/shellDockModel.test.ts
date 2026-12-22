@@ -8,6 +8,7 @@ import {
   moveDockItem,
   sameDockOrder,
   computeDockLayout,
+  countLabel,
   dockReserveHeight,
   dockWindowHeight,
   fallbackTile,
@@ -29,6 +30,8 @@ import {
   visibleDockWidgets,
   type DockSlot,
   type ShellDockItem,
+  parseDockWidgets,
+  reorderDockWidgets,
 } from "./shellDockModel";
 
 function item(key: string, patch: Partial<ShellDockItem> = {}): ShellDockItem {
@@ -165,9 +168,9 @@ describe("ícones e indicadores", () => {
 });
 
 describe("widgets da Dock", () => {
-  it("lê só ids válidos, sem repetir e na ordem fixa", () => {
+  it("lê só ids válidos, sem repetir e na ordem salva", () => {
     const parsed = parseShellDockSnapshot({ widgets: ["trash", "clock", "x", "trash", "media"] });
-    expect(parsed.widgets).toEqual(["media", "clock", "trash"]);
+    expect(parsed.widgets).toEqual(["trash", "clock", "media"]);
     expect(parseShellDockSnapshot({}).widgets).toEqual([]);
   });
 
@@ -193,6 +196,26 @@ describe("widgets da Dock", () => {
     expect(data.cpuPercent).toBeNull();
     expect(data.ramPercent).toBe(50);
     expect(data.trashItems).toBeNull();
+  });
+
+  it("lê cotas e GitHub sem trocar ausência por zero", () => {
+    const data = parseDockWidgetsData({
+      quotas: {
+        rows: [
+          { gauge: { name: "Claude 5h", value: "12%", remainingPercent: 12 }, severity: 1 },
+          { gauge: { name: "OpenRou", value: "$4.20", remainingPercent: null }, severity: 0 },
+          { gauge: null },
+        ],
+        tooltip: "Claude 5h 12%",
+      },
+      github: { openPrs: null, reviewRequests: 3, severity: 1, tooltip: "x" },
+    });
+    expect(data.quotas?.rows.map(r => r.remainingPercent)).toEqual([12, null]);
+    expect(countLabel(data.github?.openPrs ?? null)).toBe("—");
+    expect(countLabel(data.github?.reviewRequests ?? null)).toBe("3");
+    expect(countLabel(0)).toBe("0");
+    expect(countLabel(120)).toBe("99+");
+    expect(parseDockWidgetsData({}).github).toBeNull();
   });
 
   it("esconde o tocador sem player ativo", () => {
@@ -288,5 +311,15 @@ describe("reordenar arrastando", () => {
     expect(keys(applyDockOrder(list, null))).toEqual(keys(list));
     expect(sameDockOrder(list, ["a", "b", "c", "x", "y"])).toBe(true);
     expect(sameDockOrder(list, ["a", "b", "c", "y", "x"])).toBe(false);
+  });
+});
+
+describe("reorderDockWidgets", () => {
+  it("move entre os visíveis sem tirar o tocador oculto do lugar", () => {
+    const order = parseDockWidgets(["clock", "media", "trash", "clock", "x", "system"]);
+    expect(order).toEqual(["clock", "media", "trash", "system"]);
+    expect(reorderDockWidgets(order, "clock", ["trash", "system"], 1)).toEqual(["media", "trash", "clock", "system"]);
+    expect(reorderDockWidgets(order, "clock", ["trash", "system"], 2)).toEqual(["media", "trash", "system", "clock"]);
+    expect(reorderDockWidgets(order, "clock", [], 0)).toEqual(order);
   });
 });

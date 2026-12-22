@@ -9,13 +9,58 @@ use crate::subscription_usage::{ProviderUsage, QuotaWindow};
 use serde::Serialize;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Clone, Debug, Default, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct QuotaAlertSummary {
     pub label: String,
     pub tooltip: String,
     /// `0` = normal, `1` = alerta laranja (<= 20%), `2` = crítico vermelho (esgotada / 0%).
     pub severity: u8,
+    /// Mesma leitura em partes, para o medidor da Dock.
+    pub gauge: QuotaGauge,
+}
+
+/// Linha de cota no widget da Dock: nome curto, valor e barra.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotaGauge {
+    pub name: String,
+    pub value: String,
+    /// `None` = saldo em dólares ou janela sem leitura: não há barra a pintar.
+    pub remaining_percent: Option<f64>,
+}
+
+impl QuotaGauge {
+    fn window(prefix: &str, short: &str, remaining: Option<f64>) -> Self {
+        const MAX_PREFIX: usize = 7;
+        let prefix = if prefix.chars().count() > MAX_PREFIX {
+            let cut: String = prefix.chars().take(MAX_PREFIX - 1).collect();
+            format!("{}…", cut.trim_end())
+        } else {
+            prefix.to_owned()
+        };
+        Self {
+            name: format!("{prefix} {short}"),
+            value: remaining.map_or_else(|| "—".to_owned(), |v| format!("{v:.0}%")),
+            remaining_percent: remaining,
+        }
+    }
+
+    fn credits(provider: &str, credits: f64) -> Self {
+        Self {
+            name: provider.chars().take(8).collect(),
+            value: format!("${credits:.2}"),
+            remaining_percent: None,
+        }
+    }
+}
+
+/// Cotas que cabem no widget da Dock.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DockQuotas {
+    pub rows: Vec<QuotaAlertSummary>,
+    pub tooltip: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -124,6 +169,85 @@ pub fn sample_cached_quotas(
         .map(|d| d.as_secs() as i64)
         .unwrap_or_default();
     summarize_quotas_list(&providers, now_secs, selected_windows, legacy_provider_ids)
+}
+
+/// Linhas de cota que cabem na altura de um ícone.
+const DOCK_QUOTA_ROWS: usize = 2;
+/// Leitura mais velha que isso tem a idade declarada na dica.
+const DOCK_QUOTA_STALE_MINUTES: i64 = 15;
+
+/// Cotas do widget da Dock, da última leitura em cache. Não dispara varredura:
+/// a consulta de cotas pode ligar o WSL, e isso só acontece por ação do usuário
+/// (abrir o popup ou o módulo). Por isso a dica declara a idade da leitura.
+pub fn sample_dock_quotas(
+    selected_windows: &[String],
+    legacy_provider_ids: &[String],
+) -> DockQuotas {
+    let providers = crate::subscription_usage::cached_providers_snapshot();
+    let now_ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|d| i64::try_from(d.as_millis()).ok())
+        .unwrap_or_default();
+    let age_minutes = crate::subscription_usage::cached_sampled_at_unix_ms()
+        .map(|at| now_ms.saturating_sub(at).max(0) / 60_000);
+    let rows = summarize_dock_quotas(
+        &providers,
+        now_ms / 1000,
+        selected_windows,
+        legacy_provider_ids,
+    );
+    DockQuotas {
+        tooltip: dock_quotas_tooltip(&rows, age_minutes),
+        rows,
+    }
+}
+
+/// Cotas fixadas na Barra Superior, na ordem do usuário; sem escolha, uma por
+/// provedor, das mais apertadas para as mais folgadas.
+fn summarize_dock_quotas(
+    providers: &[ProviderUsage],
+    now_unix_seconds: i64,
+    selected_windows: &[String],
+    legacy_provider_ids: &[String],
+) -> Vec<QuotaAlertSummary> {
+    let mut rows = if selected_windows.is_empty() && legacy_provider_ids.is_empty() {
+        let mut all: Vec<QuotaAlertSummary> = providers
+            .iter()
+            .filter_map(|provider| summarize_single_provider(provider, now_unix_seconds))
+            .collect();
+        // Saldo em dólares não se compara com percentual: fica depois.
+        let rank = |row: &QuotaAlertSummary| row.gauge.remaining_percent.unwrap_or(f64::MAX);
+        all.sort_by(|a, b| rank(a).total_cmp(&rank(b)));
+        all
+    } else {
+        summarize_quotas_list(
+            providers,
+            now_unix_seconds,
+            selected_windows,
+            legacy_provider_ids,
+        )
+    };
+    rows.truncate(DOCK_QUOTA_ROWS);
+    rows
+}
+
+fn dock_quotas_tooltip(rows: &[QuotaAlertSummary], age_minutes: Option<i64>) -> String {
+    if rows.is_empty() {
+        return "Cotas de IA: sem leitura".to_owned();
+    }
+    let mut parts: Vec<String> = rows
+        .iter()
+        .map(|row| format!("{} {}", row.gauge.name, row.gauge.value))
+        .collect();
+    if let Some(minutes) = age_minutes.filter(|m| *m >= DOCK_QUOTA_STALE_MINUTES) {
+        parts.push(match minutes {
+            m if m < 60 => format!("há {m} min"),
+            m if m < 24 * 60 => format!("há {} h", m / 60),
+            m => format!("há {} d", m / (24 * 60)),
+        });
+    }
+    parts.join(" · ")
 }
 
 fn provider_short_name(provider: &str) -> String {
@@ -279,6 +403,7 @@ fn summarize_window(
                 label: format!("{prefix} {short} {remaining:.0}%"),
                 tooltip: tooltip.join("\n"),
                 severity: quota_severity(remaining),
+                gauge: QuotaGauge::window(&prefix, &short, Some(remaining)),
             }
         }
         None => {
@@ -291,6 +416,7 @@ fn summarize_window(
                 label: format!("{prefix} {short} —"),
                 tooltip: tooltip.join("\n"),
                 severity: 0,
+                gauge: QuotaGauge::window(&prefix, &short, None),
             }
         }
     }
@@ -316,6 +442,7 @@ fn summarize_provider_credits(provider: &ProviderUsage) -> Option<QuotaAlertSumm
         label: format!("{} ${credits:.2}", provider_short_name(&provider.provider)),
         tooltip: tooltip.join("\n"),
         severity,
+        gauge: QuotaGauge::credits(&provider_short_name(&provider.provider), credits),
     })
 }
 
@@ -357,6 +484,7 @@ fn summarize_single_provider(
             ),
             tooltip: tooltip.join("\n"),
             severity: quota_severity(remaining),
+            gauge: QuotaGauge::window(&short_name, &window_short_label(window), Some(remaining)),
         });
     }
 
@@ -440,7 +568,7 @@ pub fn summarize_quotas(
     providers: &[crate::subscription_usage::ProviderUsage],
     now_unix_seconds: i64,
 ) -> Option<QuotaAlertSummary> {
-    let mut min_entry: Option<(f64, String, String)> = None;
+    let mut min_entry: Option<(f64, String, &QuotaWindow)> = None;
     let mut credits_entry: Option<(f64, String)> = None;
     let mut tip_lines: Vec<String> = Vec::new();
 
@@ -465,7 +593,7 @@ pub fn summarize_quotas(
             };
             tip_lines.push(format!("{} ({}): {:.0}%", p.provider, w.label, rem));
             if min_entry.as_ref().is_none_or(|(best, _, _)| rem < *best) {
-                min_entry = Some((rem, p.provider.clone(), w.label.clone()));
+                min_entry = Some((rem, p.provider.clone(), w));
             }
         }
 
@@ -482,7 +610,7 @@ pub fn summarize_quotas(
         }
     }
 
-    if let Some((rem, provider_name, _)) = min_entry {
+    if let Some((rem, provider_name, window)) = min_entry {
         let severity = if rem <= 0.5 {
             2
         } else if rem <= 20.0 {
@@ -506,6 +634,7 @@ pub fn summarize_quotas(
             label,
             tooltip: tip_lines.join("\n"),
             severity,
+            gauge: QuotaGauge::window(&short_name, &window_short_label(window), Some(rem)),
         });
     }
 
@@ -528,6 +657,7 @@ pub fn summarize_quotas(
             label: format!("{short_name} ${credits:.2}"),
             tooltip: tip_lines.join("\n"),
             severity,
+            gauge: QuotaGauge::credits(&short_name, credits),
         });
     }
 
@@ -649,6 +779,41 @@ mod tests {
             .expect("alerta crítico");
         assert_eq!(exhausted.severity, 2);
         assert_eq!(exhausted.label, "Codex 0%");
+    }
+
+    #[test]
+    fn dock_mostra_as_duas_cotas_mais_apertadas_e_respeita_as_fixadas() {
+        let providers = [
+            make_provider("claude", "Claude", 65.0),
+            make_provider("codex", "Codex", 12.0),
+            make_provider("antigravity", "Antigravity", 40.0),
+        ];
+        let auto = summarize_dock_quotas(&providers, 1_000_000, &[], &[]);
+        let percents: Vec<_> = auto.iter().map(|r| r.gauge.remaining_percent).collect();
+        assert_eq!(percents, vec![Some(12.0), Some(40.0)]);
+        assert_eq!(auto[0].severity, 1);
+        assert!(auto[1].gauge.name.starts_with("Antigr… "));
+
+        let pinned = summarize_dock_quotas(&providers, 1_000_000, &["claude::auto".into()], &[]);
+        assert_eq!(pinned.len(), 1);
+        assert_eq!(pinned[0].gauge.value, "65%");
+        assert!(summarize_dock_quotas(&[], 1_000_000, &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn dica_da_dock_declara_a_idade_da_leitura() {
+        assert_eq!(dock_quotas_tooltip(&[], None), "Cotas de IA: sem leitura");
+        let row = QuotaAlertSummary {
+            gauge: QuotaGauge::window("Claude", "5h", Some(42.0)),
+            ..QuotaAlertSummary::default()
+        };
+        let rows = [row];
+        assert_eq!(dock_quotas_tooltip(&rows, Some(3)), "Claude 5h 42%");
+        assert_eq!(
+            dock_quotas_tooltip(&rows, Some(130)),
+            "Claude 5h 42% · há 2 h"
+        );
+        assert_eq!(QuotaGauge::window("X", "5h", None).value, "—");
     }
 
     fn quota_providers() -> Vec<ProviderUsage> {

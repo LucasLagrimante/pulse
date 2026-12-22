@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Download, Music, Pause, Play, Trash2 } from "lucide-react";
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type PointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
+  countLabel,
   EMPTY_DOCK_WIDGETS_DATA,
   formatDockClock,
   parseDockWidgetsData,
@@ -69,6 +70,10 @@ export function widgetLabel(widget: DockWidgetId, data: DockWidgetsData, now: Da
     }
     case "system":
       return `CPU ${percentLabel(data.cpuPercent)} · RAM ${percentLabel(data.ramPercent)}`;
+    case "quotas":
+      return data.quotas?.tooltip || "Cotas de IA";
+    case "github":
+      return data.github?.tooltip || "GitHub";
     case "clock":
       return formatDockClock(now).date;
     case "downloads":
@@ -78,17 +83,19 @@ export function widgetLabel(widget: DockWidgetId, data: DockWidgetsData, now: Da
   }
 }
 
-function Meter({ label, value }: { label: string; value: number | null }) {
+type MeterProps = { label: string; value: number | null; text?: string; alert?: boolean };
+
+function Meter({ label, value, text, alert }: MeterProps) {
   const width = value == null ? 0 : Math.min(100, Math.max(0, value));
   return (
     <span className="shell-dock-meter">
       <span className="shell-dock-meter-row">
         <b>{label}</b>
-        <span>{percentLabel(value)}</span>
+        <span>{text ?? percentLabel(value)}</span>
       </span>
       <span className="shell-dock-meter-track">
         {/* Sem leitura, o trilho fica vazio: nada de barra em 0% fingida. */}
-        {value != null && <i style={{ width: `${width}%` }} />}
+        {value != null && <i className={alert ? "is-alert" : undefined} style={{ width: `${width}%` }} />}
       </span>
     </span>
   );
@@ -101,10 +108,21 @@ type DockWidgetProps = {
   height: number;
   onActivate: (widget: DockWidgetId, element: HTMLElement) => void;
   onMenu: (widget: DockWidgetId, event: MouseEvent<HTMLElement>) => void;
+  dragging: boolean;
+  onDragStart: (widget: DockWidgetId, event: PointerEvent<HTMLElement>) => void;
 };
 
 /** Um widget da Dock: botão com dica, clique e menu de contexto próprios. */
-export function DockWidget({ widget, data, width, height, onActivate, onMenu }: DockWidgetProps) {
+export function DockWidget({
+  widget,
+  data,
+  width,
+  height,
+  onActivate,
+  onMenu,
+  dragging,
+  onDragStart,
+}: DockWidgetProps) {
   const now = useClock(widget === "clock");
   const ref = useRef<HTMLButtonElement>(null);
   const label = widgetLabel(widget, data, now);
@@ -136,6 +154,48 @@ export function DockWidget({ widget, data, width, height, onActivate, onMenu }: 
         </span>
       );
       break;
+    case "quotas": {
+      const rows = data.quotas?.rows ?? [];
+      body = (
+        <span className="shell-dock-widget-tile shell-dock-widget-system">
+          {rows.length === 0 ? (
+            <Meter label="Cotas IA" value={null} />
+          ) : (
+            rows.map((row, index) => (
+              <Meter
+                key={`${index}-${row.name}`}
+                label={row.name}
+                value={row.remainingPercent}
+                text={row.value}
+                alert={row.severity > 0}
+              />
+            ))
+          )}
+        </span>
+      );
+      break;
+    }
+    case "github": {
+      const severity = data.github?.severity ?? 0;
+      body = (
+        <>
+          <span className="shell-dock-widget-tile shell-dock-widget-github">
+            <span className="shell-dock-meter-row">
+              <b>PRs</b>
+              <span>{countLabel(data.github?.openPrs ?? null)}</span>
+            </span>
+            <span className="shell-dock-meter-row">
+              <b>Revisar</b>
+              <span>{countLabel(data.github?.reviewRequests ?? null)}</span>
+            </span>
+          </span>
+          {severity > 0 && (
+            <i className={`shell-dock-github-dot${severity > 1 ? " is-alert" : ""}`} aria-hidden="true" />
+          )}
+        </>
+      );
+      break;
+    }
     case "clock": {
       const clock = formatDockClock(now);
       body = (
@@ -166,7 +226,8 @@ export function DockWidget({ widget, data, width, height, onActivate, onMenu }: 
     <button
       ref={ref}
       type="button"
-      className="shell-dock-item shell-dock-widget"
+      className={`shell-dock-item shell-dock-widget${dragging ? " is-dragging" : ""}`}
+      onPointerDown={event => onDragStart(widget, event)}
       data-widget={widget}
       style={{ width, height }}
       aria-label={label}

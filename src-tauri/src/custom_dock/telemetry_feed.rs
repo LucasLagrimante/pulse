@@ -4,8 +4,11 @@
 //! Barra Superior. Nunca inventa zeros: leituras ausentes ficam `None`.
 
 use super::shell_media::{sample_active_summary, ShellMediaSummary};
-use super::shell_widgets::{sample_cached_quotas, PeripheralSummary, QuotaAlertSummary};
+use super::shell_widgets::{
+    sample_cached_quotas, sample_dock_quotas, DockQuotas, PeripheralSummary, QuotaAlertSummary,
+};
 use crate::beta_features::BetaFeaturesConfig;
+use crate::github_activity::GithubDockSummary;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -61,6 +64,8 @@ pub struct ShellTelemetrySnapshot {
     pub media: Option<ShellMediaSummary>,
     /// Player principal para o widget da Dock (tocando ou pausado).
     pub dock_media: Option<ShellMediaSummary>,
+    pub dock_quotas: DockQuotas,
+    pub dock_github: GithubDockSummary,
 }
 
 struct FeedState {
@@ -309,6 +314,17 @@ fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
         };
         let media = active_media.clone().filter(|m| want_media && m.is_playing);
         let dock_media = active_media.filter(|_| want_dock_media);
+        let dock_quotas = if dock_wants("quotas") {
+            sample_dock_quotas(&cfg.top_bar_quota_windows, &cfg.top_bar_quota_providers)
+        } else {
+            DockQuotas::default()
+        };
+        let dock_github = if dock_wants("github") {
+            crate::github_activity::poll_in_background();
+            crate::github_activity::dock_summary()
+        } else {
+            GithubDockSummary::default()
+        };
 
         let next_snapshot = ShellTelemetrySnapshot {
             cpu_percent,
@@ -325,6 +341,8 @@ fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
             quotas,
             media,
             dock_media,
+            dock_quotas,
+            dock_github,
         };
 
         let (hwnd_raw, msg) = {

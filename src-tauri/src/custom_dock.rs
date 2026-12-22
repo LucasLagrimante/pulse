@@ -466,6 +466,7 @@ pub fn popup_mode(raw: &str) -> Option<&'static str> {
         "network",
         "brightness",
         "transcripts",
+        "github",
     ];
     MODES.iter().copied().find(|mode| *mode == raw)
 }
@@ -514,8 +515,8 @@ fn toggle_shell_popup(
             "peripherals" => (360.0, 320.0),
             // Painéis por recurso: 10 linhas + cabeçalho e rodapé.
             "cpu" | "ram" | "gpu" | "network" => (400.0, 560.0),
-            // Últimos ditados e reuniões: lista rolável com cópia.
-            "transcripts" => (400.0, 560.0),
+            // Listas roláveis: ditados e reuniões; PRs, revisões e CI.
+            "transcripts" | "github" => (400.0, 560.0),
             _ => (390.0, 620.0),
         };
         let _ = flyout.set_size(tauri::Size::Logical(tauri::LogicalSize::new(

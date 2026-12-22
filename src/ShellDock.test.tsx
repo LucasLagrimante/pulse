@@ -226,6 +226,43 @@ describe("ShellDock", () => {
     }
   });
 
+  it("arrastar um widget muda a ordem, salva e não abre o popup", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_dock_snapshot")
+        return Promise.resolve({ ...SNAPSHOT, widgets: ["clock", "trash"] }) as never;
+      if (command === "get_shell_dock_icons") return Promise.resolve({}) as never;
+      return Promise.resolve(undefined) as never;
+    });
+    // jsdom não faz layout: cada widget ganha uma posição pela ordem atual no DOM.
+    const rectSpy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const index = Array.from(document.querySelectorAll("[data-widget]")).indexOf(this);
+      const left = index < 0 ? 0 : index * 80;
+      return { left, right: left + 70, top: 0, bottom: 48, width: 70, height: 48, x: left, y: 0, toJSON: () => ({}) };
+    });
+    try {
+      const { container } = render(<ShellDock />);
+      const clock = await waitFor(() => {
+        const element = container.querySelector<HTMLElement>('[data-widget="clock"]');
+        expect(element).not.toBeNull();
+        return element!;
+      });
+      fireEvent.pointerDown(clock, { button: 0, isPrimary: true, pointerId: 1, clientX: 35 });
+      fireEvent.pointerMove(window, { pointerId: 1, clientX: 150 });
+      fireEvent.pointerUp(window, { pointerId: 1, clientX: 150 });
+      fireEvent.click(clock);
+      await waitFor(() => {
+        expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
+          patch: { dockWidgets: ["trash", "clock"] },
+        });
+      });
+      expect(invoke).not.toHaveBeenCalledWith("shell_dock_toggle_popup", expect.anything());
+      const order = Array.from(container.querySelectorAll<HTMLElement>("[data-widget]"), el => el.dataset.widget);
+      expect(order).toEqual(["trash", "clock"]);
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
   it("um clique sem arrastar continua abrindo o app", async () => {
     render(<ShellDock />);
     const dolphin = await screen.findByRole("button", { name: "Dolphin" });
@@ -236,5 +273,30 @@ describe("ShellDock", () => {
       expect(invoke).toHaveBeenCalledWith("shell_dock_activate", { key: SNAPSHOT.items[0].key });
     });
     expect(invoke).not.toHaveBeenCalledWith("shell_dock_reorder", expect.anything());
+  });
+
+  it("abre os popups de cotas e GitHub e sinaliza PR travada", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_dock_snapshot") {
+        return Promise.resolve({ ...SNAPSHOT, widgets: ["quotas", "github"] }) as never;
+      }
+      if (command === "get_shell_dock_widgets") {
+        return Promise.resolve({
+          quotas: {
+            rows: [{ gauge: { name: "Claude 5h", value: "12%", remainingPercent: 12 }, severity: 1 }],
+            tooltip: "Claude 5h 12%",
+          },
+          github: { openPrs: 2, reviewRequests: 1, severity: 2, tooltip: "2 PRs abertas" },
+        }) as never;
+      }
+      return Promise.resolve(command === "get_shell_dock_icons" ? {} : undefined) as never;
+    });
+    const { container } = render(<ShellDock />);
+    fireEvent.click(await screen.findByRole("button", { name: "Claude 5h 12%" }));
+    expect(invoke).toHaveBeenCalledWith("shell_dock_toggle_popup", expect.objectContaining({ mode: "quotas" }));
+    fireEvent.click(screen.getByRole("button", { name: "2 PRs abertas" }));
+    expect(invoke).toHaveBeenCalledWith("shell_dock_toggle_popup", expect.objectContaining({ mode: "github" }));
+    expect(container.querySelector(".shell-dock-github-dot.is-alert")).not.toBeNull();
+    expect(container.querySelector(".shell-dock-meter-track i.is-alert")).not.toBeNull();
   });
 });

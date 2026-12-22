@@ -1,4 +1,4 @@
-//! Execução de comandos do sistema (Linux/macOS) com tempo limite.
+//! Execução de comandos do sistema com tempo limite.
 //!
 //! As saídas de `systemctl show`, `apt list` e `flatpak` passam facilmente de
 //! 64 KiB — o tamanho do buffer de pipe do kernel. Esperar o processo terminar
@@ -133,7 +133,7 @@ pub fn describe_pkexec_exit(code: Option<i32>) -> Option<&'static str> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 

@@ -899,8 +899,7 @@ pub struct ShellDockSnapshot {
     /// Sessão Wayland: sem janelas de outros apps, só os fixados.
     pub windows_unavailable: bool,
     pub items: Vec<DockItem>,
-    /// Widgets ligados (`media`, `system`, `clock`, `downloads`, `trash`); as
-    /// leituras vêm de `get_shell_dock_widgets`.
+    /// Widgets ligados (ids de `ALL_DOCK_WIDGETS`); as leituras vêm de `get_shell_dock_widgets`.
     pub widgets: Vec<String>,
 }
 

@@ -572,6 +572,15 @@ unsafe extern "system" fn dock_wndproc(
                 }
             }
 
+            if let Some((_, start_x)) = state.widget_drag {
+                if state.dragging || (x - start_x).abs() >= 6.0 * state.scale {
+                    state.dragging = true;
+                    state.update_widget_drag_preview(x);
+                    state.render();
+                    return LRESULT(0);
+                }
+            }
+
             if !state.tracking_mouse {
                 let mut tme = TRACKMOUSEEVENT {
                     cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
@@ -626,7 +635,7 @@ unsafe extern "system" fn dock_wndproc(
         }
         WM_CAPTURECHANGED => {
             // Captura perdida (ex.: Alt+Tab): aborta o arraste sem fazer clique.
-            if state.dragging || state.drag_source.is_some() {
+            if state.dragging || state.drag_source.is_some() || state.widget_drag.is_some() {
                 state.cancel_drag();
                 state.render();
             }

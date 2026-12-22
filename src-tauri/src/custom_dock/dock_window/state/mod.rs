@@ -327,6 +327,10 @@ pub(super) struct DockState {
     pub(super) dragging: bool,
     /// Posição atual da prévia do arraste entre os outros blocos do grupo.
     pub(super) drag_slot: Option<usize>,
+    /// Widget pressionado (e o x inicial): vira arrasto depois do limiar.
+    pub(super) widget_drag: Option<(WidgetKind, f32)>,
+    /// Ordem dos widgets na prévia; `None` usa a salva.
+    pub(super) widget_order_preview: Option<Vec<String>>,
     pub(super) win_x: i32,
     pub(super) win_y: i32,
     pub(super) pill_rect: D2D_RECT_F,
@@ -745,15 +749,21 @@ impl DockState {
             } else {
                 x + m.sep_width
             };
+            let dragged_widget = self.widget_drag.filter(|_| self.dragging).map(|(k, _)| k);
             for kind in widget_kinds {
                 let w = kind.width_factor() * m.base_icon;
+                let lift = if dragged_widget == Some(kind) {
+                    drag_lift
+                } else {
+                    0.0
+                };
                 self.widgets.push(WidgetSlot {
                     kind,
                     rect: D2D_RECT_F {
                         left: wx,
-                        top: icon_bottom - m.base_icon,
+                        top: icon_bottom - m.base_icon - lift,
                         right: wx + w,
-                        bottom: icon_bottom,
+                        bottom: icon_bottom - lift,
                     },
                 });
                 wx += w + m.gap;
@@ -1486,6 +1496,20 @@ impl DockState {
     /// Inicia um candidato a arraste. Ícones sem origem (botão Arquivos) não
     /// participam: clique neles continua abrindo o módulo.
     pub(super) fn start_drag_candidate(&mut self, x: f32, y: f32) {
+        self.widget_drag = None;
+        self.widget_order_preview = None;
+        if let Some(kind) = self.widget_at(x, y) {
+            self.drag_source = None;
+            self.dragging = false;
+            self.widget_drag = Some((kind, x));
+            self.mouse_x_target = None;
+            self.hovered_index = None;
+            self.hover_target = 0.0;
+            unsafe {
+                let _ = SetCapture(self.hwnd);
+            }
+            return;
+        }
         let Some(idx) = self.item_index_at(x, y) else {
             self.drag_source = None;
             self.dragging = false;
@@ -1517,6 +1541,8 @@ impl DockState {
     pub(super) fn finish_drag_or_click(&mut self, x: f32, y: f32) {
         let was_dragging = self.dragging;
         let source = self.drag_source.take();
+        // Antes do `ReleaseCapture`: ele dispara `WM_CAPTURECHANGED`, que cancelaria.
+        let widget = self.widget_drag.take();
         self.dragging = false;
         unsafe {
             let _ = ReleaseCapture();
@@ -1525,6 +1551,8 @@ impl DockState {
         if was_dragging {
             if let Some((key, pinned, _)) = source {
                 self.commit_dock_reorder(&key, pinned);
+            } else if widget.is_some() {
+                self.commit_widget_reorder();
             }
             self.render();
             return;
@@ -1570,6 +1598,8 @@ impl DockState {
         let moved = self.drag_slot.take().is_some();
         self.dragging = false;
         self.drag_source = None;
+        self.widget_drag = None;
+        self.widget_order_preview = None;
         if moved {
             self.rebuild_items();
         }
@@ -1849,7 +1879,7 @@ impl DockState {
 
             let cmd = selected.0 as u32;
             if let Some(kind) = clicked_widget {
-                if (MENU_WIDGET_OPEN..=MENU_CLOCK_SETTINGS).contains(&cmd) {
+                if (MENU_WIDGET_OPEN..=MENU_WIDGET_LAST).contains(&cmd) {
                     self.run_widget_menu(kind, cmd);
                     return;
                 }
@@ -2062,6 +2092,7 @@ impl DockState {
             && !self.menu_open
             && self.preview_key.is_none()
             && self.drag_source.is_none()
+            && self.widget_drag.is_none()
             && has_cursor
         {
             // Fechada: reabre só encostando na borda inferior. Aberta: mantém só
@@ -2303,6 +2334,8 @@ pub(super) fn run_dock_loop(
         drag_source: None,
         dragging: false,
         drag_slot: None,
+        widget_drag: None,
+        widget_order_preview: None,
         win_x: 0,
         win_y: 0,
         pill_rect: D2D_RECT_F::default(),

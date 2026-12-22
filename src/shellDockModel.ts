@@ -34,14 +34,16 @@ export type ShellDockItem = {
 
 export type ShellDockTheme = "light" | "dark";
 
-/** Widgets da Dock, na ordem fixa de exibição (igual a `ALL_DOCK_WIDGETS` no Rust). */
-export const DOCK_WIDGET_IDS = ["media", "system", "clock", "downloads", "trash"] as const;
+/** Widgets da Dock, na ordem de fábrica (igual a `ALL_DOCK_WIDGETS` no Rust). */
+export const DOCK_WIDGET_IDS = ["media", "system", "quotas", "github", "clock", "downloads", "trash"] as const;
 export type DockWidgetId = (typeof DOCK_WIDGET_IDS)[number];
 
 /** Largura de cada widget em múltiplos do ícone (igual a `WidgetKind::width_factor`). */
 export const DOCK_WIDGET_WIDTH: Record<DockWidgetId, number> = {
   media: 1,
   system: 1.45,
+  quotas: 2.35,
+  github: 1.45,
   clock: 1.55,
   downloads: 1,
   trash: 1,
@@ -128,11 +130,11 @@ export function parseShellDockSnapshot(value: unknown): ShellDockSnapshot {
   };
 }
 
-/** Widgets ligados, sem repetição e sempre na ordem fixa. */
+/** Widgets ligados, sem repetição, na ordem salva pelo usuário. */
 export function parseDockWidgets(value: unknown): DockWidgetId[] {
   if (!Array.isArray(value)) return [];
-  const wanted = new Set(value.filter((id): id is string => typeof id === "string"));
-  return DOCK_WIDGET_IDS.filter(id => wanted.has(id));
+  const known = new Set<unknown>(DOCK_WIDGET_IDS);
+  return [...new Set(value.filter((id): id is DockWidgetId => known.has(id)))];
 }
 
 /** Evita re-renderizar a cada polling quando nada mudou. */
@@ -185,6 +187,26 @@ export function moveDockItem(items: readonly ShellDockItem[], key: string, group
   const groupStart = dragged.pinned ? 0 : rest.filter(item => item.pinned).length;
   rest.splice(groupStart + target, 0, dragged);
   return rest;
+}
+
+/**
+ * Nova ordem salva depois de soltar `dragged` na posição `slot` entre os outros
+ * widgets visíveis; os ocultos (tocador sem player) não saem do lugar.
+ * Igual a `reorder_widgets` no Rust.
+ */
+export function reorderDockWidgets(
+  order: readonly DockWidgetId[],
+  dragged: DockWidgetId,
+  visibleOthers: readonly DockWidgetId[],
+  slot: number,
+): DockWidgetId[] {
+  const next = order.filter(id => id !== dragged);
+  const before = visibleOthers[slot];
+  const after = visibleOthers[visibleOthers.length - 1];
+  // Sem vizinho visível não há para onde mover.
+  if (before === undefined && after === undefined) return [...order];
+  next.splice(before !== undefined ? next.indexOf(before) : next.indexOf(after) + 1, 0, dragged);
+  return next;
 }
 
 /** Mesma sequência de chaves (para saber se o snapshot já trouxe a ordem salva). */
@@ -351,12 +373,30 @@ export type DockMediaSummary = {
   isPlaying: boolean;
 };
 
+export type DockQuotaRow = {
+  name: string;
+  value: string;
+  remainingPercent: number | null;
+  severity: number;
+};
+
+export type DockQuotas = { rows: DockQuotaRow[]; tooltip: string };
+
+export type DockGithub = {
+  openPrs: number | null;
+  reviewRequests: number | null;
+  severity: number;
+  tooltip: string;
+};
+
 export type DockWidgetsData = {
   cpuPercent: number | null;
   ramPercent: number | null;
   media: DockMediaSummary | null;
   trashItems: number | null;
   trashBytes: number | null;
+  quotas: DockQuotas | null;
+  github: DockGithub | null;
 };
 
 export const EMPTY_DOCK_WIDGETS_DATA: DockWidgetsData = {
@@ -365,6 +405,8 @@ export const EMPTY_DOCK_WIDGETS_DATA: DockWidgetsData = {
   media: null,
   trashItems: null,
   trashBytes: null,
+  quotas: null,
+  github: null,
 };
 
 function finiteOrNull(value: unknown): number | null {
@@ -384,6 +426,42 @@ function parseMedia(value: unknown): DockMediaSummary | null {
   };
 }
 
+function parseQuotas(value: unknown): DockQuotas | null {
+  const raw = asRecord(value);
+  if (!raw) return null;
+  const rows = (Array.isArray(raw.rows) ? raw.rows : []).flatMap((entry): DockQuotaRow[] => {
+    const row = asRecord(entry);
+    const gauge = asRecord(row?.gauge);
+    if (!gauge || typeof gauge.name !== "string" || typeof gauge.value !== "string") return [];
+    return [
+      {
+        name: gauge.name,
+        value: gauge.value,
+        remainingPercent: finiteOrNull(gauge.remainingPercent),
+        severity: finiteOrNull(row?.severity) ?? 0,
+      },
+    ];
+  });
+  return { rows, tooltip: typeof raw.tooltip === "string" ? raw.tooltip : "" };
+}
+
+function parseGithub(value: unknown): DockGithub | null {
+  const raw = asRecord(value);
+  if (!raw) return null;
+  return {
+    openPrs: finiteOrNull(raw.openPrs),
+    reviewRequests: finiteOrNull(raw.reviewRequests),
+    severity: finiteOrNull(raw.severity) ?? 0,
+    tooltip: typeof raw.tooltip === "string" ? raw.tooltip : "",
+  };
+}
+
+/** Contagem do widget; sem leitura vira `—` (igual a `count_label` no Rust). */
+export function countLabel(value: number | null): string {
+  if (value == null) return "—";
+  return value > 99 ? "99+" : String(value);
+}
+
 export function parseDockWidgetsData(value: unknown): DockWidgetsData {
   const raw = asRecord(value) ?? {};
   return {
@@ -392,6 +470,8 @@ export function parseDockWidgetsData(value: unknown): DockWidgetsData {
     media: parseMedia(raw.media),
     trashItems: finiteOrNull(raw.trashItems),
     trashBytes: finiteOrNull(raw.trashBytes),
+    quotas: parseQuotas(raw.quotas),
+    github: parseGithub(raw.github),
   };
 }
 

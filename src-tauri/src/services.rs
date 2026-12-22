@@ -52,9 +52,10 @@ const SERVICES_CACHE_TTL: Duration = Duration::from_secs(15);
 #[cfg(windows)]
 const WMI_TIMEOUT: Duration = Duration::from_secs(20);
 
-/// Execução de comandos com tempo limite e saída drenada (Linux/macOS). Também
-/// usada por `startup_inventory`, `startup` e `app_updates`.
-#[cfg(unix)]
+/// Execução de comandos com tempo limite e saída drenada. Também usada por
+/// `startup_inventory`, `startup` e `app_updates` (Linux/macOS) e por
+/// `github_activity` (todas as plataformas; no Windows só `run` tem uso).
+#[cfg_attr(windows, allow(dead_code))]
 pub(crate) mod command;
 #[cfg(target_os = "linux")]
 pub(crate) mod linux;

@@ -107,7 +107,8 @@ html[data-window="shell-dock"] {
   cursor: grabbing;
 }
 
-.shell-dock-item.is-dragging .shell-dock-icon {
+.shell-dock-item.is-dragging .shell-dock-icon,
+.shell-dock-item.is-dragging .shell-dock-widget-tile {
   opacity: 0.85;
   transform: translateY(-6px) scale(1.06);
   transition: transform 90ms ease-out;
@@ -263,6 +264,7 @@ html[data-window="shell-dock"] {
   --dock-tile-fg: rgba(0, 0, 0, 0.82);
   --dock-tile-muted: rgba(0, 0, 0, 0.5);
   --dock-track: rgba(0, 0, 0, 0.12);
+  --dock-alert: rgb(204, 46, 46);
 }
 
 .shell-dock[data-theme="dark"] {
@@ -270,6 +272,7 @@ html[data-window="shell-dock"] {
   --dock-tile-fg: rgba(255, 255, 255, 0.92);
   --dock-tile-muted: rgba(255, 255, 255, 0.58);
   --dock-track: rgba(255, 255, 255, 0.16);
+  --dock-alert: rgb(245, 92, 87);
 }
 
 .shell-dock-widget-tile {
@@ -320,7 +323,8 @@ html[data-window="shell-dock"] {
   color: var(--dock-dot-active);
 }
 
-.shell-dock-widget-system {
+.shell-dock-widget-system,
+.shell-dock-widget-github {
   flex-direction: column;
   justify-content: center;
   gap: 4px;
@@ -344,6 +348,9 @@ html[data-window="shell-dock"] {
 .shell-dock-meter-row b {
   font-weight: 600;
   color: var(--dock-tile-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .shell-dock-meter-track {
@@ -359,6 +366,26 @@ html[data-window="shell-dock"] {
   border-radius: inherit;
   background: var(--dock-dot-active);
   transition: width 300ms ease-out;
+}
+
+.shell-dock-meter-track i.is-alert {
+  background: var(--dock-alert);
+}
+
+/* Fora da placa, que recorta o conteúdo no canto arredondado. */
+.shell-dock-github-dot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dock-dot-active);
+  pointer-events: none;
+}
+
+.shell-dock-github-dot.is-alert {
+  background: var(--dock-alert);
 }
 
 .shell-dock-widget-clock {
