@@ -260,6 +260,17 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   WorkingSet caiu 37% (310,4 → 195,8 MB) com a privada plana. O estado mudou em parte junto com a
   memória (barra superior oculta), então uma amostra não separa estado de tempo. Coluna por módulo
   segue pendente: exige UI dirigida, sessão manual.
+  **Progresso (2026-12-22, v1.16.0, pós-boot):** primeira amostra da v1.16.0, instalada como release
+  e aberta pelo arranque automático 64 s depois do boot da máquina (boot 09:25:26, app 09:26:30
+  BRT). Duas janelas de 30 s no mesmo boot: aos ~8 min, 12 processos (4 raízes `pulse-windows` + 8
+  WebView2, sem host de voz), WorkingSet 252,4 MB (248,2–260,2), privada 532,7 MB (530,7–535,5),
+  CPU **3,74% de 24 núcleos (89,9% de um núcleo)**; aos ~29 min, WorkingSet 305,3 MB (303,8–306,2),
+  privada 540,9 MB (539,3–542,2), CPU **3,61% (86,7% de um núcleo)**. Estado nas duas: só
+  `PulseTopBarClass` visível, `Shell_TrayWnd` oculta (`dockHideNativeTaskbar`), janela principal,
+  dock, flyout e tray ocultos. Atribuição aos 29 min (30 s, 24,38 s): `gpu-process` 13,69 s, dois
+  renderers 5,22 s e 5,06 s, `pulse-windows` 0,41 s — ~98% WebView2. O arranque frio reproduz os
+  ~90% de um núcleo da v1.13.8 aos 10 min e a queda é lenta (−3,2 pontos em 21 min), coerente com
+  os 64,2% de 3h20. Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
