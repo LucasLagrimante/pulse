@@ -303,6 +303,46 @@ Leitura:
   auto-update no intervalo. A sessão pode ter estado em uso pelo usuário (não
   confirmado), e mesmo assim a taxa caiu — o número é do app, não do boot.
 
+### Amostra 2026-12-22 (v1.16.0 — boot das 09:26 e relançamento das 12:16)
+
+Quatro amostras no mesmo dia, com um relançamento no meio: o app subiu com o
+boot da máquina às 09:26:30, foi relançado às 12:16:13 (processos novos,
+`shell-recovery.json` regravado; sem auto-update — `lastUpdatedAt` do
+`auto-update.json` é 09:26) e a última amostra é aos ~4h47 do boot novo. Mesmo
+estado de tela nas quatro (só `PulseTopBarClass` 3440×32 visível, `Shell_TrayWnd`
+do explorer oculta, main/flyout/dock/tray ocultos).
+
+| coleta (BRT) | desde o arranque | processos | WorkingSet méd | privada méd | CPU (% 1 núcleo) |
+| --- | --- | --- | --- | --- | --- |
+| 09:35 | ~8 min | 12 | 252,4 MB | 532,7 MB | 89,9% |
+| 09:56 | ~29 min | 12 | 305,3 MB | 540,9 MB | 86,7% |
+| 12:03 | ~156 min | 12 | 416,5 MB | 531,7 MB | 18,1% |
+| 17:03 | 4h47 (boot 12:16) | 13 | 221,5 MB | 625,4 MB | 13,3% |
+
+Atribuição da amostra das 17:03 (30 s, 13 processos: 4 `pulse-windows` + 9
+`msedgewebview2`):
+
+| processo | pid | privada | WorkingSet | CPU na janela |
+| --- | --- | --- | --- | --- |
+| `msedgewebview2` (gpu-process) | 34120 | 277,8 MB | 34,3 MB | 1,81 s |
+| `msedgewebview2` (renderer) | 32388 | 87,4 MB | 81,3 MB | 2,27 s |
+| `msedgewebview2` (browser/embedded) | 12608 | 43,1 MB | 31,0 MB | 0,02 s |
+| `pulse-windows` (principal) | 14572 | 68,4 MB | 44,1 MB | 0,58 s |
+| `msedgewebview2` (renderers pequenos) | 23028 / 27532 / 31544 | 48,7 / 41,9 / 29,1 MB | 5,7 / 5,6 / 5,2 MB | 0,00 s |
+| outros 5 (utility storage/network, crashpad, 3 auxiliares) | — | ~35 MB | ~15 MB | ≤0,03 s |
+
+Leitura:
+
+- **O piso das webviews ocultas na v1.16.0 é ~13–18% de um núcleo**: 89,9% aos
+  8 min, 86,7% aos 29 min, 18,1% aos 156 min e 13,3% aos 4h47. A queda concentra
+  entre a meia hora e as 2h30 e depois desacelera.
+- **Privada ≠ WorkingSet**: 625,4 MB contra 221,5 MB (2,8x). O commit está no
+  `gpu-process` (277,8 MB privados, 34,3 MB de WS); WorkingSet baixo não é app
+  leve.
+- **Relançamento no meio da série**: os processos das 12:16 têm PIDs novos; a
+  última amostra pertence a outro boot. Sem citar o relançamento no `note`, as
+  duas parecem 5h37 do mesmo boot quando a segunda é 4h47 de outro.
+
 ## Por módulo
 
 Pendente. O ciclo de cron não dirige a UI do app instalado (abrir a janela

@@ -228,6 +228,16 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   repouso com a janela minimizada, e o host de voz retém 1.237,5 MB privados com 6,4 MB de
   WorkingSet (outro modelo ASR, não confirmado qual). Coluna por módulo segue pendente: exige UI
   dirigida, sessão manual.
+  **Progresso (2026-12-22, v1.16.0, quatro amostras com relançamento no meio):** o app subiu com o boot
+  da máquina às 09:26:30 e foi relançado às 12:16:13 (`shell-recovery.json` regravado, sem auto-update);
+  mesma tela em todas (só `PulseTopBarClass` visível, `Shell_TrayWnd` oculta). CPU de um núcleo:
+  **89,9% aos ~8 min → 86,7% aos ~29 min → 18,1% aos 156 min (boot das 09:26) → 13,3% aos 4h47 do boot
+  novo**; WorkingSet 252,4 / 305,3 / 416,5 / 221,5 MB e privada 532,7 / 540,9 / 531,7 / 625,4 MB. A
+  queda concentra-se entre a meia hora e as 2h30; o piso das webviews ocultas na v1.16.0 é ~13–18% de
+  um núcleo. Na última amostra (13 processos, um `crashpad-handler` a mais) a privada é 2,8x o
+  WorkingSet e 44% dela (277,8 MB) vive no `gpu-process`, com 34,3 MB de WorkingSet e 1,81 s de CPU em
+  30 s contra 2,27 s do renderer grande. Coluna por módulo segue pendente: exige UI dirigida, sessão
+  manual.
   **Progresso (2026-12-17):** amostra nova em v1.12.4 (app em uso, host de voz carregado): 15
   processos, WorkingSet 511,6 MB, privada 4.827,1 MB, CPU 1,70% de 24 núcleos (40,8% de um núcleo).
   A bancada foi corrigida no mesmo dia: a BFS somava os apps abertos pelo launcher (68 processos /
