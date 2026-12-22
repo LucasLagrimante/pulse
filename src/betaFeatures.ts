@@ -12,8 +12,8 @@ export type TopBarWidgetId =
   | "battery"
   | "clock";
 
-/** Widgets da Dock, na ordem fixa de exibição (igual a `ALL_DOCK_WIDGETS` no Rust). */
-export type DockWidgetId = "media" | "system" | "clock" | "downloads" | "trash";
+/** Widgets da Dock, na ordem de fábrica (igual a `ALL_DOCK_WIDGETS` no Rust). */
+export type DockWidgetId = "media" | "system" | "quotas" | "github" | "clock" | "downloads" | "trash";
 
 export const DOCK_WIDGET_CATALOG: { id: DockWidgetId; label: string; description: string }[] = [
   {
@@ -26,6 +26,18 @@ export const DOCK_WIDGET_CATALOG: { id: DockWidgetId; label: string; description
     label: "CPU e RAM",
     description: "Uso de processador e memória ao vivo. Clique abre Desempenho.",
   },
+  {
+    id: "quotas",
+    label: "Cotas de IA",
+    description:
+      "As duas cotas mais apertadas, ou as fixadas na Barra Superior. Mostra a última leitura; o clique abre todas e atualiza.",
+  },
+  {
+    id: "github",
+    label: "GitHub",
+    description:
+      "Suas PRs abertas e revisões pedidas, com alerta de CI. Usa o login do GitHub CLI (gh) e consulta o GitHub a cada 5 minutos.",
+  },
   { id: "clock", label: "Relógio e data", description: "Hora grande e data. Clique abre o calendário." },
   { id: "downloads", label: "Downloads", description: "Abre a pasta Downloads." },
   {
@@ -35,7 +47,21 @@ export const DOCK_WIDGET_CATALOG: { id: DockWidgetId; label: string; description
   },
 ];
 
-export const DEFAULT_DOCK_WIDGETS: DockWidgetId[] = DOCK_WIDGET_CATALOG.map(widget => widget.id);
+/** Ligados de fábrica; cotas e GitHub dependem de contas e são opt-in (igual ao Rust). */
+export const DEFAULT_DOCK_WIDGETS: DockWidgetId[] = ["media", "system", "clock", "downloads", "trash"];
+
+/** Liga um widget antes do primeiro que o segue na ordem de fábrica, sem mexer na ordem dos outros. */
+export function insertDockWidget(
+  widgets: readonly DockWidgetId[],
+  id: DockWidgetId,
+  factoryOrder: readonly DockWidgetId[],
+): DockWidgetId[] {
+  if (widgets.includes(id)) return [...widgets];
+  const at = widgets.findIndex(w => factoryOrder.indexOf(w) > factoryOrder.indexOf(id));
+  const next = [...widgets];
+  next.splice(at < 0 ? next.length : at, 0, id);
+  return next;
+}
 
 export const TOP_BAR_WIDGET_CATALOG: {
   id: TopBarWidgetId;
@@ -125,7 +151,7 @@ export type BetaFeaturesConfig = {
   dockTheme: string;
   dockPinnedApps: string[];
   dockUnpinnedOrder?: string[];
-  /** Widgets ligados na Dock (ausente em backends antigos: todos). */
+  /** Widgets ligados na Dock, na ordem de exibição (ausente em backends antigos: todos). */
   dockWidgets?: DockWidgetId[];
   topBarWidgets: TopBarWidgetId[];
   /** Seleção antiga por provedor inteiro (mantida para retrocompatibilidade). */

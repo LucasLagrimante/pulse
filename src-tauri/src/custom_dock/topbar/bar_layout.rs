@@ -28,6 +28,8 @@ pub(super) struct BarLayoutInput<'a> {
     pub(super) clock_text: &'a str,
     pub(super) widgets: &'a [String],
     pub(super) peripheral_battery: bool,
+    /// (rótulo, dica) do layout de teclado; `None` com um único layout.
+    pub(super) keyboard: Option<(&'a str, &'a str)>,
     pub(super) tray_views: &'a [tray_proxy::TrayIconView],
     pub(super) telemetry: &'a ShellTelemetrySnapshot,
 }
@@ -113,6 +115,17 @@ pub(super) fn compute_bar_layout(
     let mut battery_placed = false;
 
     let push_battery = |specs: &mut Vec<RightSpec>| {
+        // Teclado fica junto da bateria e do relógio, fora da lista configurável.
+        if let Some((label, tooltip)) = input.keyboard {
+            specs.push(RightSpec {
+                action: HitAction::Keyboard,
+                width: measure(label, BarFont::Medium, 100.0 * s) + chip_pad * 2.0,
+                label: label.to_owned(),
+                tooltip: tooltip.to_owned(),
+                alert: 0,
+                icon: None,
+            });
+        }
         // Bateria de notebook (somente quando BatteryFlag != 128 && BatteryLifePercent <= 100)
         if let Some(ref bat) = input.telemetry.battery {
             let text = format!("{}%", bat.percent);
@@ -417,6 +430,7 @@ mod tests {
             clock_text: "12:34",
             widgets,
             peripheral_battery: false,
+            keyboard: None,
             tray_views: &[],
             telemetry: &telemetry,
         };

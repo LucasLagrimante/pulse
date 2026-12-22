@@ -154,6 +154,9 @@ pub(super) unsafe extern "system" fn topbar_wndproc(
                 }
                 TIMER_RECONCILE_ID => {
                     state.refresh_foreground_app();
+                    if state.refresh_keyboard() {
+                        state.build_layout_and_render();
+                    }
                     let on = crate::custom_dock::dock_window::is_foreground_fullscreen_on_primary(
                         state.hwnd,
                     );
@@ -195,6 +198,9 @@ pub(super) unsafe extern "system" fn topbar_wndproc(
         }
         WM_APP_FOREGROUND_CHANGED => {
             state.refresh_foreground_app();
+            if state.refresh_keyboard() {
+                state.build_layout_and_render();
+            }
             LRESULT(0)
         }
         WM_TIMECHANGE | WM_POWERBROADCAST => {

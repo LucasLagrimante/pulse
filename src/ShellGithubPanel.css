@@ -1,0 +1,152 @@
+/* Popup "GitHub" da Dock. Só tokens do tema. */
+
+.shell-github {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 10px;
+  min-height: 0;
+  padding: 4px 0 10px;
+  font-family: "Cascadia Mono", Consolas, monospace;
+}
+
+.shell-github-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--neu-text-primary);
+  font-size: .72rem;
+}
+
+.shell-github-head small,
+.shell-github-body small,
+.shell-github-muted {
+  color: var(--neu-text-muted);
+  font-size: .62rem;
+}
+
+.shell-github-muted,
+.shell-github-warning {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.shell-github-warning {
+  color: var(--neu-warning);
+  font-size: .62rem;
+  overflow-wrap: anywhere;
+}
+
+.shell-github-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell-github-row {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--neu-divider);
+  border-radius: 4px;
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  font: inherit;
+  font-size: .66rem;
+  text-align: left;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+
+.shell-github-row:hover,
+.shell-github-footer:hover {
+  background: var(--neu-surface-hover);
+}
+
+.shell-github-body {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.shell-github-text,
+.shell-github-body small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell-github-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shell-github-badges em {
+  color: var(--neu-text-secondary);
+  font-size: .58rem;
+  font-style: normal;
+}
+
+.shell-github .is-danger {
+  color: var(--neu-danger);
+}
+
+.shell-github .is-warning {
+  color: var(--neu-warning);
+}
+
+.shell-github .is-success {
+  color: var(--neu-success);
+}
+
+.shell-github-refresh,
+.shell-github-link {
+  border: 0;
+  background: none;
+  color: var(--neu-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.shell-github-refresh {
+  display: inline-flex;
+  padding: 4px;
+}
+
+.shell-github-link {
+  padding: 4px 0 0;
+  font-size: .62rem;
+}
+
+.shell-github-refresh:hover:not(:disabled),
+.shell-github-link:hover {
+  color: var(--neu-accent);
+}
+
+.shell-github-refresh:disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.shell-github-footer {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--neu-divider);
+  border-radius: 4px;
+  background: var(--neu-surface);
+  color: var(--neu-text-primary);
+  font: inherit;
+  font-size: .64rem;
+  cursor: pointer;
+}

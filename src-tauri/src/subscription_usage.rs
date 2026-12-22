@@ -415,6 +415,20 @@ pub fn cached_providers_snapshot() -> Vec<ProviderUsage> {
         .unwrap_or_default()
 }
 
+/// Instante (ms Unix) da última leitura conhecida, para a interface declarar a
+/// idade do dado. `None` sem leitura.
+pub fn cached_sampled_at_unix_ms() -> Option<i64> {
+    let in_memory = CACHE
+        .get()
+        .and_then(|cache| cache.lock().ok())
+        .and_then(|guard| {
+            guard
+                .as_ref()
+                .map(|cached| cached.report.sampled_at_unix_ms)
+        });
+    in_memory.or_else(|| load_persisted_cache().map(|report| report.sampled_at_unix_ms))
+}
+
 fn preferences_file() -> PathBuf {
     crate::storage::paths::pulse_local_dir().join("subscription-preferences.json")
 }

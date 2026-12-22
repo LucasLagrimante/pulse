@@ -7,6 +7,9 @@
 //! de CPU (sem intervalo de referência) e falhas viram `None`.
 
 use super::shell_media::{sample_active_summary, ShellMediaSummary};
+use super::shell_widgets::{sample_dock_quotas, DockQuotas};
+use crate::beta_features::BetaFeaturesConfig;
+use crate::github_activity::GithubDockSummary;
 use serde::Serialize;
 use std::{
     sync::{Mutex, OnceLock},
@@ -25,6 +28,9 @@ pub struct ShellDockWidgetsSnapshot {
     pub media: Option<ShellMediaSummary>,
     pub trash_items: Option<u64>,
     pub trash_bytes: Option<u64>,
+    /// `None` = widget desligado.
+    pub quotas: Option<DockQuotas>,
+    pub github: Option<GithubDockSummary>,
 }
 
 struct CpuSampler {
@@ -96,8 +102,8 @@ fn sample_trash(force: bool) -> Option<(u64, u64)> {
 }
 
 /// Coleta só o que os widgets ligados pedem.
-pub fn collect(widgets: &[String]) -> ShellDockWidgetsSnapshot {
-    let wants = |id: &str| widgets.iter().any(|w| w == id);
+pub fn collect(config: &BetaFeaturesConfig) -> ShellDockWidgetsSnapshot {
+    let wants = |id: &str| config.dock_widgets.iter().any(|w| w == id);
     let (cpu_percent, ram_percent) = if wants("system") {
         sample_cpu_ram()
     } else {
@@ -113,12 +119,24 @@ pub fn collect(widgets: &[String]) -> ShellDockWidgetsSnapshot {
     } else {
         None
     };
+    let quotas = wants("quotas").then(|| {
+        sample_dock_quotas(
+            &config.top_bar_quota_windows,
+            &config.top_bar_quota_providers,
+        )
+    });
+    let github = wants("github").then(|| {
+        crate::github_activity::poll_in_background();
+        crate::github_activity::dock_summary()
+    });
     ShellDockWidgetsSnapshot {
         cpu_percent,
         ram_percent,
         media,
         trash_items: trash.map(|(items, _)| items),
         trash_bytes: trash.map(|(_, bytes)| bytes),
+        quotas,
+        github,
     }
 }
 
@@ -126,12 +144,9 @@ pub fn collect(widgets: &[String]) -> ShellDockWidgetsSnapshot {
 #[tauri::command]
 pub async fn get_shell_dock_widgets() -> Result<ShellDockWidgetsSnapshot, String> {
     let started = Instant::now();
-    let result = tauri::async_runtime::spawn_blocking(|| {
-        let config = crate::beta_features::load();
-        collect(&config.dock_widgets)
-    })
-    .await
-    .map_err(|cause| format!("A leitura dos widgets da Dock falhou: {cause}"));
+    let result = tauri::async_runtime::spawn_blocking(|| collect(&crate::beta_features::load()))
+        .await
+        .map_err(|cause| format!("A leitura dos widgets da Dock falhou: {cause}"));
     if result.is_err() {
         crate::debug::record_result(
             "shell_dock_widgets",
@@ -192,7 +207,7 @@ fn open_trash() -> Result<(), String> {
 }
 
 /// Ação de um widget: `downloads:open`, `trash:open`, `trash:empty`,
-/// `system:open` ou `refresh`. Esvaziar só chega aqui depois da confirmação na Dock.
+/// `system:open`, `quotas:module`, `github:web` ou `refresh`. Esvaziar só chega aqui depois da confirmação na Dock.
 #[tauri::command]
 pub async fn shell_dock_widget_action(action: String) -> Result<ShellDockWidgetsSnapshot, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -200,6 +215,8 @@ pub async fn shell_dock_widget_action(action: String) -> Result<ShellDockWidgets
             "downloads:open" => open_downloads()?,
             "trash:open" => open_trash()?,
             "system:open" => super::open_main_module("Desempenho"),
+            "quotas:module" => super::open_main_module("Assinaturas"),
+            "github:web" => open_detached(crate::github_activity::GITHUB_PULLS_URL)?,
             // Só relê (depois de um comando de mídia, por exemplo).
             "refresh" => {}
             "trash:empty" => {
@@ -212,8 +229,7 @@ pub async fn shell_dock_widget_action(action: String) -> Result<ShellDockWidgets
             }
             other => return Err(format!("Ação de widget desconhecida: {other}")),
         }
-        let config = crate::beta_features::load();
-        Ok(collect(&config.dock_widgets))
+        Ok(collect(&crate::beta_features::load()))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -271,6 +287,10 @@ mod tests {
 
     #[test]
     fn widgets_desligados_nao_coletam_nada() {
-        assert_eq!(collect(&[]), ShellDockWidgetsSnapshot::default());
+        let config = BetaFeaturesConfig {
+            dock_widgets: Vec::new(),
+            ..BetaFeaturesConfig::default()
+        };
+        assert_eq!(collect(&config), ShellDockWidgetsSnapshot::default());
     }
 }

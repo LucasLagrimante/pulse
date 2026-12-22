@@ -161,6 +161,7 @@ impl TopBarState {
                 self.monitor,
                 self.scale,
             ),
+            HitAction::Keyboard => self.open_keyboard_menu(center_x),
             HitAction::Clock => crate::custom_dock::toggle_shell_popup_at(
                 "clock",
                 center_x,
@@ -202,6 +203,7 @@ impl TopBarState {
                 crate::custom_dock::open_main_module("Recursos Beta")
             }
             HitAction::PulseMenu => self.open_pulse_menu(),
+            HitAction::Keyboard => self.open_keyboard_menu(center_x),
             _ => self.open_bar_context_menu(center_x),
         }
     }

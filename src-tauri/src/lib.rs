@@ -15,6 +15,7 @@ pub mod domain;
 pub mod explorer_network;
 pub mod file_explorer;
 pub mod file_explorer_drag;
+pub mod github_activity;
 pub mod hardware_telemetry;
 pub mod launcher;
 pub mod network_security;
@@ -413,6 +414,7 @@ pub fn run() {
             custom_dock::shell_media_command,
             custom_dock::shell_dock_set_layout,
             custom_dock::dock_widgets::get_shell_dock_widgets,
+            github_activity::get_github_activity,
             custom_dock::dock_widgets::shell_dock_widget_action,
             custom_dock::dock_widgets::shell_dock_toggle_popup,
             file_explorer::explorer_get_quick_access,

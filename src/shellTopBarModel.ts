@@ -59,7 +59,8 @@ export type ShellPopupMode =
   | "gpu"
   | "network"
   | "brightness"
-  | "transcripts";
+  | "transcripts"
+  | "github";
 
 export type ShellNetKind = "wifi" | "ethernet" | "other" | "offline";
 

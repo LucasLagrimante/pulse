@@ -274,6 +274,7 @@ impl DockState {
         if self.preview_key.is_none()
             || self.menu_open
             || self.drag_source.is_some()
+            || self.widget_drag.is_some()
             || self.preview_rect.right <= self.preview_rect.left
         {
             return;

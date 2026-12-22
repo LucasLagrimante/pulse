@@ -28,10 +28,22 @@ pub const ALL_TOP_BAR_WIDGETS: [&str; 12] = [
 ];
 
 /// Widgets que a Dock pode exibir à direita dos apps, na ordem de pintura.
-pub const ALL_DOCK_WIDGETS: [&str; 5] = ["media", "system", "clock", "downloads", "trash"];
+pub const ALL_DOCK_WIDGETS: &[&str] = &[
+    "media",
+    "system",
+    "quotas",
+    "github",
+    "clock",
+    "downloads",
+    "trash",
+];
 
+/// Ligados de fábrica. `quotas` e `github` dependem de contas do usuário (e o
+/// GitHub usa a rede), então só entram quando ele os liga.
 pub fn default_dock_widgets() -> Vec<String> {
-    ALL_DOCK_WIDGETS.iter().map(|w| (*w).to_owned()).collect()
+    ["media", "system", "clock", "downloads", "trash"]
+        .map(str::to_owned)
+        .to_vec()
 }
 
 /// O tocador de mídia mora na Dock por padrão; na Barra Superior ele continua
@@ -102,8 +114,8 @@ pub struct BetaFeaturesConfig {
     /// reativá-lo caso o usuário o remova depois.
     #[serde(default)]
     pub top_bar_media_migrated: bool,
-    /// Widgets ligados na Dock (`media`, `system`, `clock`, `downloads`, `trash`).
-    /// A ordem de exibição é sempre a de [`ALL_DOCK_WIDGETS`].
+    /// Widgets ligados na Dock (ids de [`ALL_DOCK_WIDGETS`], que também define a
+    /// ordem de exibição).
     pub dock_widgets: Vec<String>,
     /// Migração única: o tocador sai da Barra Superior quando os widgets da
     /// Dock aparecem. Depois disso, recolocá-lo na Barra é respeitado.
@@ -250,11 +262,14 @@ impl BetaFeaturesConfig {
             .iter()
             .map(|w| w.trim().to_ascii_lowercase())
             .collect();
-        self.dock_widgets = ALL_DOCK_WIDGETS
-            .iter()
-            .filter(|id| wanted.iter().any(|w| w == *id))
-            .map(|id| (*id).to_owned())
-            .collect();
+        // A ordem é a do usuário (arrasto na Dock): só saem ids desconhecidos e repetidos.
+        let mut unique_dock = Vec::new();
+        for id in wanted {
+            if ALL_DOCK_WIDGETS.contains(&id.as_str()) && !unique_dock.contains(&id) {
+                unique_dock.push(id);
+            }
+        }
+        self.dock_widgets = unique_dock;
 
         let mut unique_quotas = Vec::new();
         for raw in self.top_bar_quota_providers {
@@ -411,6 +426,31 @@ pub fn toggle_pinned_app(exe_path: &str) -> Result<BetaFeaturesConfig, String> {
     Ok(updated)
 }
 
+/// Religa um widget antes do primeiro que o segue na ordem de fábrica, sem
+/// mexer na ordem que o usuário montou para os outros.
+fn insert_dock_widget(widgets: &mut Vec<String>, id: &str) {
+    if widgets.iter().any(|w| w == id) {
+        return;
+    }
+    let rank = |w: &str| ALL_DOCK_WIDGETS.iter().position(|known| *known == w);
+    let at = widgets
+        .iter()
+        .position(|w| rank(w) > rank(id))
+        .unwrap_or(widgets.len());
+    widgets.insert(at, id.to_owned());
+}
+
+/// Salva a ordem dos widgets depois de arrastar na Dock.
+#[cfg(windows)]
+pub fn save_dock_widgets(widgets: Vec<String>) -> Result<BetaFeaturesConfig, String> {
+    let _guard = lock().lock().unwrap_or_else(|e| e.into_inner());
+    let mut config = load_unlocked();
+    config.dock_widgets = widgets;
+    let sanitized = config.sanitized();
+    save_unlocked(&sanitized)?;
+    Ok(sanitized)
+}
+
 /// Liga ou desliga um widget da Dock (menu de contexto da própria Dock).
 pub fn set_dock_widget(id: &str, enabled: bool) -> Result<BetaFeaturesConfig, String> {
     if !ALL_DOCK_WIDGETS.contains(&id) {
@@ -418,9 +458,10 @@ pub fn set_dock_widget(id: &str, enabled: bool) -> Result<BetaFeaturesConfig, St
     }
     let _guard = lock().lock().unwrap_or_else(|e| e.into_inner());
     let mut config = load_unlocked();
-    config.dock_widgets.retain(|w| w != id);
-    if enabled {
-        config.dock_widgets.push(id.to_owned());
+    if !enabled {
+        config.dock_widgets.retain(|w| w != id);
+    } else {
+        insert_dock_widget(&mut config.dock_widgets, id);
     }
     let sanitized = config.sanitized();
     save_unlocked(&sanitized)?;
@@ -847,19 +888,29 @@ mod tests {
     }
 
     #[test]
-    fn widgets_da_dock_seguem_ordem_fixa_sem_duplicar_nem_aceitar_ids_invalidos() {
+    fn widgets_da_dock_preservam_a_ordem_sem_duplicar_nem_aceitar_ids_invalidos() {
         let cfg = BetaFeaturesConfig {
             dock_widgets: vec![
                 " TRASH ".to_owned(),
                 "clock".to_owned(),
                 "trash".to_owned(),
                 "invalido".to_owned(),
+                "github".to_owned(),
+                "quotas".to_owned(),
                 "media".to_owned(),
             ],
             ..BetaFeaturesConfig::default()
         }
         .sanitized();
-        assert_eq!(cfg.dock_widgets, vec!["media", "clock", "trash"]);
+        assert_eq!(
+            cfg.dock_widgets,
+            vec!["trash", "clock", "github", "quotas", "media"]
+        );
+
+        let mut order = vec!["trash".to_owned(), "clock".to_owned()];
+        insert_dock_widget(&mut order, "system");
+        insert_dock_widget(&mut order, "system");
+        assert_eq!(order, vec!["system", "trash", "clock"]);
 
         let none = BetaFeaturesConfig {
             dock_widgets: Vec::new(),

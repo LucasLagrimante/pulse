@@ -14,6 +14,7 @@ import {
   applyDockOrder,
   buildDockSlots,
   DOCK_DRAG_THRESHOLD,
+  reorderDockWidgets,
   dockDropIndex,
   moveDockItem,
   sameDockOrder,
@@ -50,6 +51,8 @@ const MENU_LEAVE_MS = 500;
 const MENU_SEPARATOR_HEIGHT = 9;
 /** Prefixo das chaves de menu dos widgets (não colide com chaves de app). */
 const WIDGET_MENU_PREFIX = "widget:";
+/** Widgets cujo clique abre um popup do `tray-flyout` com o mesmo nome. */
+type DockPopupWidget = Extract<DockWidgetId, "media" | "quotas" | "github" | "clock">;
 
 interface DockMenuEntry {
   label: string;
@@ -77,6 +80,18 @@ function widgetMenuEntries(widget: DockWidgetId, data: DockWidgetsData): DockMen
       ];
     case "system":
       return [{ label: "Abrir Desempenho", action: "system:open", group: "app" }, remove];
+    case "quotas":
+      return [
+        { label: "Ver cotas", action: "quotas:open", group: "app" },
+        { label: "Abrir Cotas de IA no Pulse", action: "quotas:module", group: "app" },
+        remove,
+      ];
+    case "github":
+      return [
+        { label: "Ver PRs e revisões", action: "github:open", group: "app" },
+        { label: "Abrir PRs no navegador", action: "github:web", group: "app" },
+        remove,
+      ];
     case "clock":
       return [{ label: "Abrir calendário", action: "clock:open", group: "app" }, remove];
     case "downloads":
@@ -122,6 +137,8 @@ function useDockSnapshot(): [ShellDockSnapshot | null, () => void, string | null
   const disposed = useRef(false);
 
   const refresh = useCallback(() => {
+    // As ações do menu agendam uma releitura que pode vencer depois da desmontagem.
+    if (disposed.current) return;
     invoke<unknown>("get_shell_dock_snapshot")
       .then(value => {
         if (disposed.current) return;
@@ -187,12 +204,14 @@ function DockIcon({ item, src, size }: { item: ShellDockItem; src: string | null
   );
 }
 
-/** Arrasto de um ícone: começa pendente e vira arrasto depois do limiar. */
+/** Arrasto de um ícone ou widget: começa pendente e vira arrasto depois do limiar. */
 interface DockDrag {
   key: string;
   pointerId: number;
   startX: number;
   active: boolean;
+  /** Preenchido quando o arrastado é um widget (`key` é o id dele). */
+  widget?: DockWidgetId;
 }
 
 /** Quanto tempo a ordem arrastada vale sem o snapshot confirmá-la. */
@@ -234,7 +253,19 @@ export function ShellDock() {
   const menuLeaveTimer = useRef(0);
   const inputMode = useRef("");
 
-  const enabledWidgets = useMemo(() => snapshot?.widgets ?? [], [snapshot]);
+  // Mesma ideia da ordem dos ícones, para os widgets.
+  const [widgetOrder, setWidgetOrder] = useState<{ ids: DockWidgetId[]; until: number } | null>(null);
+  const enabledWidgets = useMemo(() => widgetOrder?.ids ?? snapshot?.widgets ?? [], [snapshot, widgetOrder]);
+  useEffect(() => {
+    if (!widgetOrder || draggingKey) return undefined;
+    if (snapshot?.widgets.join() === widgetOrder.ids.join()) {
+      setWidgetOrder(null);
+      return undefined;
+    }
+    const timer = window.setTimeout(() => setWidgetOrder(null), Math.max(0, widgetOrder.until - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [widgetOrder, snapshot, draggingKey]);
+  const latestWidgets = useRef<DockWidgetId[]>([]);
   const [widgetsData, acceptWidgetsData] = useDockWidgetsData(enabledWidgets);
   const widgets = useMemo(() => visibleDockWidgets(enabledWidgets, widgetsData), [enabledWidgets, widgetsData]);
   const [launching, setLaunching] = useState<Record<string, LaunchBounce>>({});
@@ -347,8 +378,8 @@ export function ShellDock() {
       .catch(ignore);
   };
 
-  // Popup do tocador/relógio acima do widget (centro e topo da pílula, px CSS na janela).
-  const togglePopup = (mode: "media" | "clock", element: HTMLElement) => {
+  // Popup próprio acima do widget (centro e topo da pílula, px CSS na janela).
+  const togglePopup = (mode: DockPopupWidget, element: HTMLElement) => {
     const stage = stageRef.current?.getBoundingClientRect();
     const rect = element.getBoundingClientRect();
     const anchorX = rect.left + rect.width / 2 - (stage?.left ?? 0);
@@ -357,9 +388,12 @@ export function ShellDock() {
   };
 
   const activateWidget = (widget: DockWidgetId, element: HTMLElement) => {
+    if (suppressClick.current) return;
     closeMenu();
     switch (widget) {
       case "media":
+      case "quotas":
+      case "github":
       case "clock":
         togglePopup(widget, element);
         break;
@@ -391,9 +425,10 @@ export function ShellDock() {
         .finally(() => window.setTimeout(refresh, 150));
       return;
     }
-    if (action === "clock:open") {
-      const slot = stageRef.current?.querySelector<HTMLElement>('[data-widget="clock"]');
-      if (slot) togglePopup("clock", slot);
+    if (action === "clock:open" || action === "quotas:open" || action === "github:open") {
+      const mode = action.slice(0, action.indexOf(":")) as DockPopupWidget;
+      const slot = stageRef.current?.querySelector<HTMLElement>(`[data-widget="${mode}"]`);
+      if (slot) togglePopup(mode, slot);
       return;
     }
     if (action.startsWith("media:")) {
@@ -422,11 +457,12 @@ export function ShellDock() {
   // soltaria uma captura de ponteiro): leem a lista atual por ref.
   latestItems.current = items;
   latestSnapshotItems.current = snapshot?.items ?? [];
+  latestWidgets.current = enabledWidgets;
 
-  const startDrag = (item: ShellDockItem, event: ReactPointerEvent<HTMLButtonElement>) => {
+  const startDrag = (key: string, event: ReactPointerEvent<HTMLElement>, widget?: DockWidgetId) => {
     if (event.button !== 0 || !event.isPrimary) return;
     stopDragListeners.current();
-    drag.current = { key: item.key, pointerId: event.pointerId, startX: event.clientX, active: false };
+    drag.current = { key, widget, pointerId: event.pointerId, startX: event.clientX, active: false };
     const onMove = (e: PointerEvent) => moveDrag(e);
     const onUp = (e: PointerEvent) => endDrag(e, true);
     const onCancel = (e: PointerEvent) => endDrag(e, false);
@@ -451,6 +487,10 @@ export function ShellDock() {
       setPointerX(null);
       setDraggingKey(current.key);
     }
+    if (current.widget) {
+      moveWidgetDrag(current.widget, event.clientX);
+      return;
+    }
     const items = latestItems.current;
     const dragged = items.find(item => item.key === current.key);
     const stage = stageRef.current;
@@ -474,6 +514,33 @@ export function ShellDock() {
     }
   };
 
+  const moveWidgetDrag = (dragged: DockWidgetId, pointer: number) => {
+    const others = Array.from(stageRef.current?.querySelectorAll<HTMLElement>("[data-widget]") ?? []).filter(
+      element => element.dataset.widget !== dragged,
+    );
+    const centers = others.map(element => {
+      const rect = element.getBoundingClientRect();
+      return rect.left + rect.width / 2;
+    });
+    const ids = others.map(element => element.dataset.widget as DockWidgetId);
+    const next = reorderDockWidgets(latestWidgets.current, dragged, ids, dockDropIndex(centers, pointer));
+    if (next.join() === latestWidgets.current.join()) return;
+    latestWidgets.current = next;
+    setWidgetOrder({ ids: next, until: Number.MAX_SAFE_INTEGER });
+  };
+
+  const endWidgetDrag = (commit: boolean) => {
+    const ids = latestWidgets.current;
+    if (!commit || ids.join() === snapshot?.widgets.join()) {
+      setWidgetOrder(null);
+      return;
+    }
+    setWidgetOrder({ ids, until: Date.now() + PENDING_ORDER_MS });
+    void invoke("update_dock_settings", { patch: { dockWidgets: ids } })
+      .catch(() => setWidgetOrder(null))
+      .finally(() => window.setTimeout(refresh, 150));
+  };
+
   const endDrag = (event: PointerEvent, commit: boolean) => {
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
@@ -486,6 +553,10 @@ export function ShellDock() {
       suppressClick.current = false;
     }, 0);
     setDraggingKey(null);
+    if (current.widget) {
+      endWidgetDrag(commit);
+      return;
+    }
     const keys = latestItems.current.map(item => item.key);
     const original = latestSnapshotItems.current;
     if (!commit || sameDockOrder(original, keys)) {
@@ -596,6 +667,8 @@ export function ShellDock() {
                   height={iconSize}
                   onActivate={activateWidget}
                   onMenu={openWidgetMenu}
+                  dragging={draggingKey === slot.widget}
+                  onDragStart={(widget, event) => startDrag(widget, event, widget)}
                 />
               );
             }
@@ -628,7 +701,7 @@ export function ShellDock() {
                 data-running={item.running ? "true" : "false"}
                 data-dock-key={item.key}
                 data-dock-pinned={item.pinned ? "true" : "false"}
-                onPointerDown={event => startDrag(item, event)}
+                onPointerDown={event => startDrag(item.key, event)}
                 onClick={() => {
                   if (suppressClick.current) return;
                   closeMenu();

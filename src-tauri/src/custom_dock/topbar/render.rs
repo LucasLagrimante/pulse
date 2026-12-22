@@ -22,6 +22,8 @@ impl TopBarState {
         if self.fullscreen {
             return;
         }
+        let keyboard_label = self.keyboard.label();
+        let keyboard_tooltip = self.keyboard.tooltip();
         let layout = {
             let input = bar_layout::BarLayoutInput {
                 width: self.surface.width as f32,
@@ -31,6 +33,9 @@ impl TopBarState {
                 clock_text: &self.clock_text,
                 widgets: &self.config.top_bar_widgets,
                 peripheral_battery: self.config.peripheral_battery,
+                keyboard: keyboard_label
+                    .as_deref()
+                    .map(|label| (label, keyboard_tooltip.as_str())),
                 tray_views: &self.tray_views,
                 telemetry: &self.telemetry,
             };
@@ -445,7 +450,7 @@ impl TopBarState {
                     DWRITE_MEASURING_MODE_NATURAL,
                 );
             }
-            HitAction::Clock => {
+            HitAction::Clock | HitAction::Keyboard => {
                 let wide: Vec<u16> = label.encode_utf16().collect();
                 let tr = D2D_RECT_F {
                     left: item.left + chip_pad,

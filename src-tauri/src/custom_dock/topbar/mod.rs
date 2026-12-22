@@ -5,6 +5,7 @@
 mod bar_layout;
 mod events;
 mod input;
+mod keyboard;
 mod layout;
 mod menus;
 mod render;
@@ -287,6 +288,7 @@ enum HitAction {
     TrayIcon(String),
     Volume,
     Battery,
+    Keyboard,
     Clock,
 }
 
@@ -384,6 +386,7 @@ struct TopBarState {
     tray_views: Vec<tray_proxy::TrayIconView>,
     telemetry: ShellTelemetrySnapshot,
     active_app_name: String,
+    keyboard: keyboard::KeyboardState,
     clock_text: String,
     items: Vec<HitItem>,
     hovered: Option<HitAction>,
@@ -520,6 +523,7 @@ fn run_topbar_loop(
         tray_views: Vec::new(),
         telemetry: telemetry_feed::latest_snapshot(),
         active_app_name: "Pulse".to_owned(),
+        keyboard: Default::default(),
         clock_text,
         items: Vec::new(),
         hovered: None,
@@ -538,6 +542,7 @@ fn run_topbar_loop(
     state.sync_geometry();
     state.refresh_tray_views();
     state.refresh_foreground_app();
+    state.refresh_keyboard();
     state.build_layout_and_render();
 
     // Inicia reserva de WorkArea superior em thread dedicada (não bloqueia nem aqui nem no UI thread).
