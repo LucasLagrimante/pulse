@@ -15,11 +15,14 @@ import {
 } from "lucide-react";
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode, RefObject } from "react";
 
-import type { ExplorerTab, ViewMode } from "./types";
+import { GROUP_OPTIONS } from "./folderViewCache";
+import type { ExplorerTab, GroupBy, ViewMode } from "./types";
 
 type ViewActionsProps = {
   activeTab: ExplorerTab;
   viewMode: ViewMode;
+  groupBy: GroupBy;
+  onGroupBy: (group: GroupBy) => void;
   showHidden: boolean;
   previewOpen: boolean;
   onViewMode: (mode: ViewMode) => void;
@@ -31,6 +34,8 @@ type ViewActionsProps = {
 export function ExplorerViewActions({
   activeTab,
   viewMode,
+  groupBy,
+  onGroupBy,
   showHidden,
   previewOpen,
   onViewMode,
@@ -56,12 +61,23 @@ export function ExplorerViewActions({
           className={`fe-seg-btn${viewMode === "grid" ? " is-active" : ""}`}
           aria-label="Visualização em grade"
           aria-pressed={viewMode === "grid"}
-          title="Grade"
+          title="Ícones (Ctrl + roda do mouse muda o tamanho)"
           onClick={() => onViewMode("grid")}
         >
           <LayoutGrid size={14} aria-hidden="true" />
         </button>
       </div>
+
+      <label className="fe-group-select">
+        <span>Agrupar</span>
+        <select value={groupBy} onChange={e => onGroupBy(e.target.value as GroupBy)}>
+          {GROUP_OPTIONS.map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
 
       <button
         type="button"

@@ -1,8 +1,12 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { invoke } from "@tauri-apps/api/core";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ExplorerEntries } from "./ExplorerEntries";
+import { clearThumbnailCache } from "./thumbnailLoader";
 import type { DirectoryListing, ExplorerEntry, ExplorerTab } from "./types";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
 function makeEntry(overrides: Partial<ExplorerEntry> = {}): ExplorerEntry {
   return {
@@ -160,5 +164,57 @@ describe("ExplorerEntries — lista e grade", () => {
     expect(virtualRow).toHaveAttribute("draggable", "false");
     fireEvent.dragStart(virtualRow);
     expect(onStartDrag).not.toHaveBeenCalled();
+  });
+});
+
+describe("ExplorerEntries — ícones, miniaturas e grupos", () => {
+  const photo = makeEntry({ name: "praia.jpg", path: "C:\\Fotos\\praia.jpg", extension: "jpg" });
+  const doc = makeEntry({ name: "nota.txt", path: "C:\\Fotos\\nota.txt" });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    clearThumbnailCache();
+  });
+
+  it("Ctrl + roda muda o tamanho e bloqueia o zoom da página", () => {
+    const onZoom = vi.fn();
+    renderEntries({ visibleEntries: [photo], onZoom });
+    const area = screen.getByRole("table").parentElement!;
+
+    expect(fireEvent.wheel(area, { deltaY: -100, ctrlKey: true })).toBe(false);
+    expect(onZoom).toHaveBeenLastCalledWith(1);
+    fireEvent.wheel(area, { deltaY: 100, ctrlKey: true });
+    expect(onZoom).toHaveBeenLastCalledWith(-1);
+
+    onZoom.mockClear();
+    expect(fireEvent.wheel(area, { deltaY: 100 })).toBe(true);
+    // Pinça de touchpad: deltas pequenos somam até completar um degrau.
+    fireEvent.wheel(area, { deltaY: -15, ctrlKey: true });
+    expect(onZoom).not.toHaveBeenCalled();
+    fireEvent.wheel(area, { deltaY: -30, ctrlKey: true });
+    expect(onZoom).toHaveBeenCalledTimes(1);
+  });
+
+  it("pede miniatura só das imagens e mantém o ícone nas demais", async () => {
+    vi.mocked(invoke).mockResolvedValue("data:image/jpeg;base64,AAAA" as never);
+    renderEntries({ visibleEntries: [photo, doc], viewMode: "grid", iconSize: "large" });
+
+    await waitFor(() => expect(document.querySelector(".fe-thumb img")).not.toBeNull());
+    expect(document.querySelectorAll(".fe-thumb img")).toHaveLength(1);
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith("explorer_thumbnail", { path: photo.path, maxSide: 256 });
+  });
+
+  it.each(["list", "grid"] as const)("agrupa por tipo e recolhe o grupo (%s)", viewMode => {
+    vi.mocked(invoke).mockResolvedValue(null as never);
+    renderEntries({ visibleEntries: [photo, doc], viewMode, groupBy: "type" });
+    const header = screen.getByRole("button", { name: /Arquivos JPG/ });
+    expect(screen.getByRole("button", { name: /Arquivos TXT/ })).toBeInTheDocument();
+    expect(header).toHaveAttribute("aria-expanded", "true");
+
+    fireEvent.click(header);
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("praia.jpg")).not.toBeInTheDocument();
+    expect(screen.getByText("nota.txt")).toBeInTheDocument();
   });
 });

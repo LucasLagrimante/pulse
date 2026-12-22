@@ -90,6 +90,11 @@ export function FileExplorer() {
     visibleEntries,
     viewMode,
     setViewMode,
+    setViewLevel,
+    zoomView,
+    iconSize,
+    groupBy,
+    setGroupBy,
     showHidden,
     sortCol,
     sortDir,
@@ -219,6 +224,20 @@ export function FileExplorer() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+
+  // Ctrl + "+" / "−" / "0": mesmo zoom da roda do mouse, pelo teclado.
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (e.key === "+" || e.key === "=") zoomView(1);
+      else if (e.key === "-") zoomView(-1);
+      else if (e.key === "0") setViewLevel("list");
+      else return;
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [zoomView, setViewLevel]);
 
   // Botões laterais do mouse (Mouse 4 = Voltar, Mouse 5 = Avançar) e atalhos nativos de histórico.
   useEffect(() => {
@@ -441,6 +460,8 @@ export function FileExplorer() {
         <ExplorerViewActions
           activeTab={activeTab}
           viewMode={viewMode}
+          groupBy={groupBy}
+          onGroupBy={setGroupBy}
           showHidden={showHidden}
           previewOpen={previewOpen}
           onViewMode={setViewMode}
@@ -519,6 +540,9 @@ export function FileExplorer() {
             activeTab={activeTab}
             visibleEntries={visibleEntries}
             viewMode={viewMode}
+            iconSize={iconSize}
+            groupBy={groupBy}
+            onZoom={zoomView}
             sortCol={sortCol}
             sortDir={sortDir}
             filterQuery={filterQuery}

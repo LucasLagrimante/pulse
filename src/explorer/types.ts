@@ -121,6 +121,10 @@ export type FilePreview = {
 export type SortColumn = "name" | "modified" | "type" | "size";
 export type SortDirection = "asc" | "desc";
 export type ViewMode = "list" | "grid";
+/** Degraus do zoom, do mais compacto ao maior (Ctrl + roda do mouse). */
+export type ViewLevel = "list" | "small" | "medium" | "large" | "xlarge";
+export type IconSize = Exclude<ViewLevel, "list">;
+export type GroupBy = "none" | "name" | "type" | "modified" | "size";
 
 export type ExplorerTab = {
   id: string;
