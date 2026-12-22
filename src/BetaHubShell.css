@@ -1,0 +1,175 @@
+/* Tela do Pulse Shell (Recursos Beta): estado no topo e três abas. */
+
+.beta-shell-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.beta-shell-tabs {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 6px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--neu-surface-sunken);
+  box-shadow: var(--neu-shadow-inset-sm);
+}
+
+.beta-shell-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--neu-text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.beta-shell-tab:hover {
+  background: var(--neu-surface-hover);
+  color: var(--neu-text-primary);
+}
+
+.beta-shell-tab.is-active {
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  color: var(--neu-text-title);
+}
+
+.beta-shell-tab:focus-visible {
+  outline: 2px solid var(--neu-accent);
+  outline-offset: -2px;
+}
+
+.beta-shell-tab-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  aspect-ratio: 1;
+  border-radius: 9px;
+  background: var(--neu-surface-sunken);
+  color: var(--neu-text-muted);
+}
+
+.beta-shell-tab.is-active .beta-shell-tab-icon {
+  color: var(--neu-accent);
+}
+
+.beta-shell-tab-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.beta-shell-tab-text strong {
+  font-size: 0.8rem;
+}
+
+.beta-shell-tab-text small {
+  overflow: hidden;
+  color: var(--neu-text-muted);
+  font-size: 0.68rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.beta-shell-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.beta-shell-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
+.beta-shell-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.beta-shell-group > header,
+.beta-shell-group > legend {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0;
+}
+
+/* legend não participa do gap do fieldset */
+.beta-shell-group > legend {
+  margin-bottom: 8px;
+}
+
+.beta-shell-group > .beta-shell-group-action {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.beta-shell-group > :is(header, legend) strong {
+  color: var(--neu-text-title);
+  font-size: 0.8rem;
+}
+
+.beta-shell-group > :is(header, legend) span {
+  color: var(--neu-text-muted);
+  font-size: 0.68rem;
+}
+
+.beta-shell-group label.beta-order-main {
+  cursor: pointer;
+}
+
+.beta-shell-picker {
+  border: 1px solid var(--neu-border-subtle);
+  border-radius: 9px;
+  background: var(--neu-surface-sunken);
+}
+
+.beta-shell-picker > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 11px 12px;
+  cursor: pointer;
+}
+
+.beta-shell-picker > summary strong {
+  color: var(--neu-text-title);
+  font-size: 0.78rem;
+}
+
+.beta-shell-picker > summary span {
+  margin-left: auto;
+  color: var(--neu-text-muted);
+  font-size: 0.68rem;
+}
+
+.beta-shell-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 12px 12px;
+}

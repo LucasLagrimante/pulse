@@ -237,6 +237,7 @@ describe("BetaHub", () => {
     render(<BetaHub config={state} onConfigChange={vi.fn()} />);
     selectTab(/PULSE SHELL/i);
 
+    selectTab(/^Aplicativos/);
     const alert = await screen.findByText(/panic na varredura/);
     expect(alert).toHaveAttribute("role", "alert");
     expect(screen.queryByText(/Nenhuma janela elegível encontrada agora/)).not.toBeInTheDocument();
@@ -308,6 +309,7 @@ describe("BetaHub", () => {
 
     // Widgets da Dock: desligar e religar mantém a ordem fixa.
     rerender(<BetaHub config={state} onConfigChange={onConfigChange} />);
+    selectTab(/^Dock/);
     fireEvent.click(screen.getByLabelText("Widget Lixeira na Dock"));
     await waitFor(() => {
       expect(invoke).toHaveBeenCalledWith("update_dock_settings", {
@@ -691,6 +693,7 @@ describe("BetaHub", () => {
     render(<BetaHub config={state} onConfigChange={onConfigChange} />);
 
     selectTab(/PULSE SHELL/i);
+    selectTab(/^Aplicativos/);
     const moveBetaUp = await screen.findByRole("button", {
       name: "Mover aplicativo Beta para cima",
     });
@@ -746,10 +749,13 @@ describe("BetaHub", () => {
       expect(screen.getByText("No Linux o Pulse Shell oferece a Barra Superior e a Dock inferior.")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: /Restaurar painel do Plasma agora/i })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Restaurar barra do Windows agora/i })).not.toBeInTheDocument();
-      expect(screen.getByLabelText("Auto-ocultar Dock")).toBeInTheDocument();
-      expect(screen.getByText("Aplicativos fixados na Dock (ordem de exibição)")).toBeInTheDocument();
-      expect(screen.getByText("Aplicativos disponíveis para fixar")).toBeInTheDocument();
       expect(screen.getByText("Ícones de outros apps")).toBeInTheDocument();
+      selectTab(/^Dock/);
+      expect(screen.getByLabelText("Auto-ocultar Dock")).toBeInTheDocument();
+      selectTab(/^Aplicativos/);
+      expect(screen.getByText("Fixados na Dock")).toBeInTheDocument();
+      expect(screen.getByText("Disponíveis para fixar")).toBeInTheDocument();
+      selectTab(/^Barra Superior/);
 
       // Subir "Volume" passa por cima da bandeja (`tray`) na lista exibida.
       fireEvent.click(screen.getByRole("button", { name: "Mover widget Volume para cima" }));
