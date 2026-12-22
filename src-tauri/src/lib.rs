@@ -424,6 +424,7 @@ pub fn run() {
             file_explorer::explorer_list_directory,
             file_explorer::explorer_search_in_dir,
             file_explorer::explorer_preview_file,
+            file_explorer::thumbnails::explorer_thumbnail,
             file_explorer::explorer_open_entry,
             file_explorer::explorer_open_in_terminal,
             file_explorer::explorer_create_folder,

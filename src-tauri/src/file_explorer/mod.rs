@@ -8,6 +8,8 @@
 //! - Métricas indisponíveis (ex.: capacidade de volume sem acesso) retornam
 //!   `None` em vez de zero fictício.
 
+pub mod thumbnails;
+
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};

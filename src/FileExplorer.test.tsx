@@ -927,3 +927,43 @@ describe("FileExplorer network locations", () => {
     expect(screen.getByText("main.rs")).toBeInTheDocument();
   });
 });
+
+describe("FileExplorer — zoom e agrupamento", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  it("aplica o zoom por teclado e o agrupamento, lembrando por pasta", async () => {
+    const listings = makeListings();
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "explorer_get_quick_access") {
+        return Promise.resolve(makeQuickAccess()) as never;
+      }
+      if (command === "explorer_list_directory") {
+        const path = (args as { path: string }).path;
+        return Promise.resolve(listings[path]) as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+    const view = render(<FileExplorer />);
+    await screen.findByText("notas.md");
+
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    fireEvent.keyDown(window, { key: "=", ctrlKey: true });
+    expect(document.querySelector(".fe-grid")).toHaveClass("is-medium");
+    fireEvent.change(screen.getByRole("combobox", { name: "Agrupar" }), {
+      target: { value: "type" },
+    });
+    expect(screen.getByRole("button", { name: /Arquivos MD/ })).toBeInTheDocument();
+
+    view.unmount();
+    render(<FileExplorer />);
+    await screen.findByText("notas.md");
+    expect(document.querySelector(".fe-grid")).toHaveClass("is-medium");
+    expect(screen.getByRole("combobox", { name: "Agrupar" })).toHaveValue("type");
+
+    fireEvent.keyDown(window, { key: "0", ctrlKey: true });
+    expect(screen.getByRole("table")).toBeInTheDocument();
+  });
+});

@@ -930,6 +930,7 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: auto;
+  scrollbar-gutter: stable;
 }
 
 /* Tabela de Lista */
@@ -1072,12 +1073,98 @@
   flex-shrink: 0;
 }
 
-/* Modo Grade */
+/* Modo Grade (ícones). O padding cobre a sombra `raised-sm` do hover. */
 .fe-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  align-content: start;
   gap: 10px;
-  padding: 12px;
+  padding: 18px;
+}
+
+.fe-grid.is-small {
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+}
+
+.fe-grid.is-large {
+  grid-template-columns: repeat(auto-fill, minmax(188px, 1fr));
+}
+
+.fe-grid.is-xlarge {
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+}
+
+.fe-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.fe-thumb img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+/* Cabeçalhos de grupo */
+.fe-group-row th {
+  padding: 0;
+}
+
+.fe-group-header {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  padding: 9px 12px 5px;
+  border: 0;
+  border-bottom: 1px solid var(--neu-divider);
+  border-radius: 0;
+  background: transparent;
+  color: var(--neu-text-title);
+  font-size: 0.76rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fe-group-header:hover {
+  color: var(--neu-accent-text);
+}
+
+.fe-group-count {
+  color: var(--neu-text-muted);
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 0.66rem;
+  font-weight: 500;
+}
+
+.fe-group-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--neu-text-muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.fe-group-select select {
+  height: 30px;
+  min-height: 0;
+  padding-block: 0;
+  padding-inline: 8px;
+  line-height: 28px;
+  border-radius: 9px;
+  border: var(--neu-border);
+  background: var(--neu-surface);
+  box-shadow: var(--neu-shadow-raised-xs);
+  color: var(--neu-text-primary);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .fe-card {

@@ -9,6 +9,14 @@ import {
   type FolderSortCache,
 } from "./folderSortCache";
 import {
+  getFolderView,
+  loadFolderViewCache,
+  saveFolderViewCache,
+  setFolderView,
+  stepViewLevel,
+  type FolderView,
+} from "./folderViewCache";
+import {
   folderTitleFromPath,
   formatErrorMessage,
   matchesSearchQuery,
@@ -19,12 +27,15 @@ import {
 import type {
   DirectoryListing,
   ExplorerTab,
+  GroupBy,
+  IconSize,
   NetworkAuthRequest,
   SearchOutcome,
   SearchScope,
   SortColumn,
   SortDirection,
   StatusBanner,
+  ViewLevel,
   ViewMode,
 } from "./types";
 
@@ -94,7 +105,7 @@ export function useExplorerTabs({
     },
   ]);
   const [activeTabId, setActiveTabId] = useState<string>("tab-1");
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const [folderViewCache, setFolderViewCache] = useState(loadFolderViewCache);
   const [showHidden, setShowHidden] = useState(false);
   const [folderSortCache, setFolderSortCache] = useState<FolderSortCache>(() =>
     loadFolderSortCache(),
@@ -111,6 +122,45 @@ export function useExplorerTabs({
   const { col: sortCol, dir: sortDir } = useMemo(
     () => getFolderSort(folderSortCache, activeTab.currentPath),
     [folderSortCache, activeTab.currentPath],
+  );
+
+  const { level: viewLevel, group: groupBy } = getFolderView(
+    folderViewCache,
+    activeTab.currentPath,
+  );
+  const viewMode: ViewMode = viewLevel === "list" ? "list" : "grid";
+  const iconSize: IconSize = viewLevel === "list" ? "medium" : viewLevel;
+
+  const updateFolderView = useCallback(
+    (change: (current: FolderView) => Partial<FolderView>) => {
+      const path = activeTab.currentPath;
+      setFolderViewCache(prev => {
+        const next = setFolderView(prev, path, change(getFolderView(prev, path)));
+        saveFolderViewCache(next);
+        return next;
+      });
+    },
+    [activeTab.currentPath],
+  );
+
+  const setViewMode = useCallback(
+    (mode: ViewMode) =>
+      updateFolderView(current => ({
+        level: mode === "list" ? "list" : current.level === "list" ? "medium" : current.level,
+      })),
+    [updateFolderView],
+  );
+  const setViewLevel = useCallback(
+    (level: ViewLevel) => updateFolderView(() => ({ level })),
+    [updateFolderView],
+  );
+  const zoomView = useCallback(
+    (step: 1 | -1) => updateFolderView(current => ({ level: stepViewLevel(current.level, step) })),
+    [updateFolderView],
+  );
+  const setGroupBy = useCallback(
+    (group: GroupBy) => updateFolderView(() => ({ group })),
+    [updateFolderView],
   );
 
   const updateTab = useCallback((tabId: string, updater: (prev: ExplorerTab) => ExplorerTab) => {
@@ -437,6 +487,12 @@ export function useExplorerTabs({
     visibleEntries,
     viewMode,
     setViewMode,
+    viewLevel,
+    setViewLevel,
+    zoomView,
+    iconSize,
+    groupBy,
+    setGroupBy,
     showHidden,
     sortCol,
     sortDir,
