@@ -213,6 +213,14 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   repouso depende dos minutos desde o arranque (registrar no `note`). 98% da CPU segue no WebView2
   (`gpu-process` e dois renderers) e só a barra superior nativa está visível. Coluna por módulo
   segue pendente: exige UI dirigida, sessão manual.
+  **Progresso (2026-12-23, v1.16.1, aceite da issue #136):** o auto-update 1.16.0 → 1.16.1 (09:19 BRT)
+  aplicou a correção de `IsVisible(false)` + `TrySuspend` em toda janela oculta. Três amostras com o
+  app só na bandeja (apenas `PulseTopBarClass` visível, mesmos PIDs): **11,3% de um núcleo aos ~7 min
+  → 1,7% aos ~10 min → 1,7% aos ~62 min**, WorkingSet 285,0 / 286,3 / 196,8 MB e privada 351,6 / 379,9
+  / 383,6 MB. Contra a v1.16.0 (89,9% aos ~8 min, 13,3% aos 4h47), o piso de CPU caiu de ~13–18% para
+  1,7% de um núcleo: o critério de CPU (≤ 2%) fecha. O de WorkingSet (< 80 MB) não fecha e é
+  estrutural (13 processos, 9 WebView2) — meta em decisão do Lucas na issue #136. Coluna por módulo
+  segue pendente: exige UI dirigida, sessão manual.
   **Progresso (2026-12-21, 3h20 de arranque):** repetição no **mesmo boot** da amostra das ~10 min
   (app iniciado 09:40, sem auto-update nem relançamento): 11 processos, WorkingSet 340,3 MB
   (339,4–341,6), privada 507,2 MB, CPU 2,67% de 24 núcleos (64,2% de um núcleo). De 10 min para
