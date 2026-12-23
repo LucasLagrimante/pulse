@@ -431,6 +431,7 @@ pub fn place(window: &WebviewWindow, x: i32, y: i32, width: i32, height: i32) {
 /// `SW_SHOWNOACTIVATE`: o `show()` do Tauri ativaria a janela e tiraria o
 /// foco do app atual antes da escolha.
 pub fn show(window: &WebviewWindow) {
+    crate::webview_memory::on_window_shown(window);
     on_main(window, |w| {
         if let Ok(hwnd) = w.hwnd() {
             // SAFETY: janela própria.
@@ -461,6 +462,7 @@ pub fn hide(window: &WebviewWindow) {
             }
         }
     });
+    crate::webview_memory::on_window_hidden(window);
 }
 
 /// Busca: o painel recebe o foco para a digitação.

@@ -89,7 +89,7 @@ pub fn run() {
                 if startup::should_start_minimized(&std::env::args().collect::<Vec<_>>()) {
                     if let Some(window) = app.get_webview_window("main") {
                         let _ = window.hide();
-                        webview_memory::on_window_hidden(&window, true);
+                        webview_memory::on_window_hidden(&window);
                     }
                 } else {
                     // Splash nativa (só a marca, sem janela) até o painel ficar pronto.
@@ -113,7 +113,7 @@ pub fn run() {
             }
             if let Some(window) = app.get_webview_window("tray-flyout") {
                 window_shape::apply_to_known_window(&window);
-                webview_memory::on_window_hidden(&window, false);
+                webview_memory::on_window_hidden(&window);
             }
             // Autostart legado (HKCU\Run) migra para a tarefa de logon: o `Run`
             // só é disparado no fim da fila de inicialização do Windows. Fora do
@@ -145,7 +145,7 @@ pub fn run() {
                         let _ = window.emit("pulse://foreground-changed", false);
                         let _ = window.hide();
                         if let Some(wv) = window.app_handle().get_webview_window("main") {
-                            webview_memory::on_window_hidden(&wv, true);
+                            webview_memory::on_window_hidden(&wv);
                         } else {
                             self_memory::trim_working_set_tree();
                         }
@@ -195,7 +195,7 @@ pub fn run() {
                     // Fecha o painel rápido automaticamente ao clicar fora
                     let _ = window.hide();
                     if let Some(wv) = window.app_handle().get_webview_window("tray-flyout") {
-                        webview_memory::on_window_hidden(&wv, false);
+                        webview_memory::on_window_hidden(&wv);
                     }
                 }
             }
