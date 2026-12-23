@@ -9,7 +9,39 @@
 //!   incentivar GC agressivo e `TrySuspend()`. A janela `main` na bandeja ainda
 //!   devolve páginas ociosas ao Windows via `EmptyWorkingSet`.
 
+use std::collections::HashSet;
+use std::sync::{Mutex, OnceLock};
+
 use tauri::WebviewWindow;
+
+/// Janelas cujo WebView2 já foi suspenso por `on_window_hidden` e ainda não
+/// voltou. Restaurar a janela por fora do Tauri (`ShowWindow` da instância
+/// única, `SwitchToThisWindow` da Dock, bandeja) não passa por `show()`: sem
+/// este registro o `Resume` nunca é chamado e o app reabre com a tela em branco.
+fn suspended_windows() -> &'static Mutex<HashSet<String>> {
+    static SUSPENDED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    SUSPENDED.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+fn mark_suspended(label: &str) {
+    if let Ok(mut set) = suspended_windows().lock() {
+        set.insert(label.to_string());
+    }
+}
+
+fn forget_suspended(label: &str) {
+    if let Ok(mut set) = suspended_windows().lock() {
+        set.remove(label);
+    }
+}
+
+/// `true` enquanto o WebView2 desta janela estiver suspenso em repouso.
+pub fn is_suspended(label: &str) -> bool {
+    suspended_windows()
+        .lock()
+        .map(|set| set.contains(label))
+        .unwrap_or(false)
+}
 
 /// Argumentos de linha de comando compartilhados por todas as janelas WebView2.
 /// Deve coincidir exatamente com `additionalBrowserArgs` em `tauri.conf.json`:
@@ -60,6 +92,7 @@ pub fn on_window_shown(window: &WebviewWindow) {
     }
     #[cfg(not(windows))]
     let _ = window;
+    forget_suspended(window.label());
 }
 
 /// Janelas cuja ocultação é de repouso (bandeja): além de suspender, podem
@@ -104,6 +137,8 @@ pub fn on_window_hidden(window: &WebviewWindow) {
             }
         });
 
+        mark_suspended(window.label());
+
         if trims_working_set_on_hide(window.label()) {
             // Aguarda o TrySuspend liberar o heap interno antes de devolver
             // páginas ociosas ao Windows (evita re-paginação imediata).
@@ -120,6 +155,15 @@ pub fn on_window_hidden(window: &WebviewWindow) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn suspensao_e_rastreada_por_label() {
+        mark_suspended("main");
+        assert!(is_suspended("main"));
+        assert!(!is_suspended("tray-flyout"));
+        forget_suspended("main");
+        assert!(!is_suspended("main"));
+    }
 
     #[test]
     fn tauri_conf_windows_match_shared_browser_args() {

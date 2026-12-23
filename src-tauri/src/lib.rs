@@ -180,9 +180,26 @@ pub fn run() {
                 // acompanhar, senão os cantos voltam a aparecer no novo tamanho.
                 if let Some(webview) = window.app_handle().get_webview_window(window.label()) {
                     window_shape::apply_to_known_window(&webview);
+                    // Segunda rede para o mesmo caso do `Focused`: um show que não
+                    // veio do Tauri chega aqui pelo `WM_SIZE` da janela visível.
+                    if webview.is_visible().unwrap_or(false)
+                        && webview_memory::is_suspended(window.label())
+                    {
+                        webview_memory::on_window_shown(&webview);
+                    }
                 }
             }
             tauri::WindowEvent::Focused(focused) => {
+                // WebView2 suspenso na ocultação só volta a pintar com
+                // `SetIsVisible(true)` + `Resume`. Janelas restauradas por fora
+                // do Tauri (`ShowWindow` da instância única, `SwitchToThisWindow`
+                // da Dock, Alt+Tab) não passam por `on_window_shown`: ao ganhar
+                // foco, retoma aqui — senão reabrem com a tela em branco.
+                if *focused && webview_memory::is_suspended(window.label()) {
+                    if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
+                        webview_memory::on_window_shown(&wv);
+                    }
+                }
                 let _ = window.emit("pulse://foreground-changed", *focused);
                 if !*focused && window.label() == "launcher" {
                     // Fecha o Pulse Runner ao perder o foco e libera a Dock presa
