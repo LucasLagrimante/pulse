@@ -593,6 +593,9 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
     #[cfg(windows)]
     {
         let Some(h) = hwnd_of(&w) else { return true };
+        // O overlay mostra com `ShowWindow` direto: avisa o WebView2 para o
+        // documento voltar a ser visível (rAF e timers) antes de aparecer.
+        crate::webview_memory::on_window_shown(&w);
         let before = win::foreground();
         let (area, scale) = win::target_work_area();
         let pw = (width.clamp(48.0, 480.0) * scale).round() as i32;
@@ -745,6 +748,10 @@ pub fn hide(app: &AppHandle) {
     if let Some(h) = hwnd_of(&w) {
         win::set_keyboard(h, false);
         win::hide(h);
+        // `ShowWindow(SW_HIDE)` não passa pelo `hide()` do Tauri: sem esta
+        // notificação o controller segue com `IsVisible = true` e o Chromium
+        // continua pintando a pílula fora da tela (gpu + renderer em repouso).
+        crate::webview_memory::on_window_hidden(&w);
         return;
     }
     #[cfg(target_os = "linux")]

@@ -293,6 +293,9 @@ pub fn toggle_launcher_window(app: &AppHandle) {
     crate::window_shape::apply_rounded(&window, 20.0);
     let _ = window.unminimize();
     let _ = window.set_always_on_top(true);
+    // O Runner também mostra com `ShowWindow` direto no caminho sem foco:
+    // avisa o WebView2 antes de aparecer (visibilidade, rAF e timers).
+    crate::webview_memory::on_window_shown(&window);
     if diag.no_focus {
         show_launcher_without_activation(&window);
     } else {
@@ -574,6 +577,7 @@ pub fn hide_launcher_window(app: &AppHandle) {
     if let Some(window) = app.get_webview_window(LAUNCHER_WINDOW_LABEL) {
         let _ = window.emit("pulse://foreground-changed", false);
         let _ = window.hide();
+        crate::webview_memory::on_window_hidden(&window);
     }
 }
 

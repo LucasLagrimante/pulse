@@ -816,7 +816,7 @@ fn show_main_internal(app: &AppHandle) -> Result<(), String> {
     crate::splash::dismiss();
     if let Some(flyout) = app.get_webview_window("tray-flyout") {
         let _ = flyout.hide();
-        crate::webview_memory::on_window_hidden(&flyout, false);
+        crate::webview_memory::on_window_hidden(&flyout);
     }
     if let Some(window) = app.get_webview_window("main") {
         crate::webview_memory::on_window_shown(&window);
@@ -842,7 +842,7 @@ fn toggle_flyout_internal(app: &AppHandle) -> Result<(), String> {
         if is_visible {
             let _ = flyout.emit("pulse://foreground-changed", false);
             let _ = flyout.hide();
-            crate::webview_memory::on_window_hidden(&flyout, false);
+            crate::webview_memory::on_window_hidden(&flyout);
         } else {
             crate::webview_memory::on_window_shown(&flyout);
             // Posiciona a janela no canto inferior direito próximo à barra de tarefas
@@ -893,7 +893,7 @@ pub fn is_current_window_foreground(window: WebviewWindow) -> bool {
 pub fn minimize_to_tray(window: WebviewWindow) -> Result<(), String> {
     let _ = window.emit("pulse://foreground-changed", false);
     window.hide().map_err(|e| e.to_string())?;
-    crate::webview_memory::on_window_hidden(&window, window.label() == "main");
+    crate::webview_memory::on_window_hidden(&window);
     Ok(())
 }
 
