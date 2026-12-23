@@ -3197,7 +3197,7 @@ dependencies = [
 
 [[package]]
 name = "pulse-windows"
-version = "1.16.0"
+version = "1.16.1"
 dependencies = [
  "base64 0.22.1",
  "bzip2",
