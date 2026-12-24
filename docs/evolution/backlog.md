@@ -314,6 +314,17 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   provado no estado "relançado pelo update e nunca mostrado". Descoberta em
   `discoveries/2026-12-24-repouso-volta-apos-mostrar-janela.md`.
 
+  **Progresso (2026-12-24, v1.16.2, ~4h07 do mesmo boot):** repetição da amostra anterior no mesmo estado de tela
+  (só `PulseTopBarClass` visível) e 13 processos (3 `pulse-windows` + host de voz + 9 WebView2): WorkingSet
+  340,8 MB (244,6–371,4), privada 2.009,3 MB, **CPU 29,8% de um núcleo** (26,2% na bancada de 2 min antes) contra
+  16,7% aos ~2h06 — não é cauda de arranque nem de pós-show. Atribuição (30 s): renderer da sessão de 12:59:59
+  14,9% de um núcleo, `gpu-process` 7,2%, `pulse-windows` 4,8%; os outros 7 WebView2 da família em 0% (flyout,
+  launcher e Alt+Tab nunca mostrados seguem suspensos). O debug log mostra a janela mostrada de 16:17:10 a
+  16:33:00 (58 `system_overview`) e nenhuma operação de front depois: não é JS, é compositor — o `TrySuspend` não
+  segura depois de um `show()`. Como o retorno de `TrySuspend` e os chamadores de `on_window_shown` não são
+  logados, separar "suspend recusado" de "resume fora de hora" exige instrumentar antes de corrigir. Descoberta em
+  `discoveries/2026-12-24-repouso-continua-4h-renderer-unico.md`.
+
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
