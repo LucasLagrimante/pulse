@@ -298,6 +298,22 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   29 min) para um renderer (57%, 3,64 s de 6,41 s). A v1.13.8 às 3h20 deu 64,2% no mesmo estado,
   mas release e boot são outros — piso de repouso só se compara na mesma faixa de minutos.
   Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
+
+  **Progresso (2026-12-24, v1.16.2, repouso depois de abrir e fechar para a bandeja):** primeira amostra
+  de repouso da v1.16.2 e a primeira da série feita **depois de a janela ter sido mostrada**: app subiu
+  às 12:59:57 BRT (sessão de front 12:59:59), janela usada até ~13:08 e escondida; aos ~2h06, com apenas
+  `PulseTopBarClass` visível e `Shell_TrayWnd` oculta, 14 processos (4 `pulse-windows` +
+  `pulse-assistant-host` + 9 WebView2): WorkingSet 325,6 MB (269,7–356,6), privada 1.684,9 MB
+  (1.626,6–1.722,1), **CPU 16,7% de um núcleo** (0,70% de 24) — 9,8x os 1,7% de um núcleo da v1.16.1 aos
+  ~10 e ~62 min. Atribuição (30 s): `gpu-process` 11,5% de um núcleo, um renderer 6,6%,
+  `pulse-windows` 1,5%, host de voz 0% — ~98% WebView2, o piso de ~13–18% da v1.16.0. O front não
+  consulta o backend desde 13:09 (log de debug só com `peripheral_battery` a cada ~17 s e
+  `github_activity` a cada ~5 min, `rust-backend`), então o `TrySuspend` não segurou. Três variáveis
+  mudaram juntas — 1.16.2 com os ganchos de `Resume` do #141, host de voz carregado e o ciclo
+  mostrar→esconder —, então a amostra não isola a causa: o critério de CPU (≤2%) da issue #136 só está
+  provado no estado "relançado pelo update e nunca mostrado". Descoberta em
+  `discoveries/2026-12-24-repouso-volta-apos-mostrar-janela.md`.
+
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
