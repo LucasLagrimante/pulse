@@ -458,7 +458,11 @@ function MainApp({
     }
   };
 
+  const performanceInFlightRef = useRef(false);
+
   const loadPerformance = async () => {
+    if (performanceInFlightRef.current) return;
+    performanceInFlightRef.current = true;
     try {
       const result = await invoke<Performance>("get_performance_details");
       if (result && typeof result === "object") {
@@ -466,6 +470,8 @@ function MainApp({
       }
     } catch {
       // Continua seguro se falhar
+    } finally {
+      performanceInFlightRef.current = false;
     }
   };
 
