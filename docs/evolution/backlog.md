@@ -325,6 +325,15 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   logados, separar "suspend recusado" de "resume fora de hora" exige instrumentar antes de corrigir. Descoberta em
   `discoveries/2026-12-24-repouso-continua-4h-renderer-unico.md`.
 
+  **Progresso (2026-12-25, instrumentação):** o passo declarado na issue #136 entrou — `webview_memory`
+  grava no log de debug `webview_memory::hidden`, `webview_memory::suspend` (HRESULT e `isSuccessful` do
+  callback do `TrySuspend`, por `suspend_summary`, pura e testada com controle negativo) e
+  `webview_memory::resume` (motivo `show`/`focus`/`resize` + se `SetIsVisible(true)`/`Resume` retornaram
+  ok); os dois ganchos de `lib.rs` passam o motivo por `resume_with_reason`. A instrumentação só existe no
+  binário depois do merge (release automática) e só grava com o modo Debug ligado, como o resto do log —
+  a próxima amostra de repouso no estado "mostrou e escondeu" lê a sequência e separa recusa de resume
+  fora de hora. Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
+
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
