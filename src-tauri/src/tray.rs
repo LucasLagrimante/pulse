@@ -823,7 +823,11 @@ fn show_main_internal(app: &AppHandle) -> Result<(), String> {
     let started = std::time::Instant::now();
     // Qualquer caminho que abre a `main` (tray, 2ª instância, boot_complete)
     // encerra a splash; o fade roda por cima da janela já visível.
+    let t0 = std::time::Instant::now();
     crate::splash::dismiss();
+    let dismiss_ms = t0.elapsed().as_millis();
+
+    let t1 = std::time::Instant::now();
     if let Some(flyout) = app.get_webview_window("tray-flyout") {
         if flyout.is_visible().unwrap_or(false) {
             let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", false);
@@ -831,21 +835,41 @@ fn show_main_internal(app: &AppHandle) -> Result<(), String> {
             crate::webview_memory::on_window_hidden(&flyout);
         }
     }
+    let flyout_ms = t1.elapsed().as_millis();
+
     if let Some(window) = app.get_webview_window("main") {
         let was_visible = window.is_visible().unwrap_or(false);
         let was_suspended = crate::webview_memory::is_suspended("main");
         let elevated = crate::privileges::get_privilege_status().elevated;
-        crate::webview_memory::on_window_shown(&window);
+
+        let t2 = std::time::Instant::now();
+        if was_suspended {
+            crate::webview_memory::on_window_shown(&window);
+        }
+        let resume_ms = t2.elapsed().as_millis();
+
+        let t3 = std::time::Instant::now();
         restore_main_state_once(&window);
-        let res = (|| -> Result<(), String> {
-            window.show().map_err(|e| format!("show: {e}"))?;
-            window
-                .unminimize()
-                .map_err(|e| format!("unminimize: {e}"))?;
-            window.set_focus().map_err(|e| format!("set_focus: {e}"))?;
-            Ok(())
-        })();
-        if let Err(err) = res {
+        let restore_ms = t3.elapsed().as_millis();
+
+        let t4 = std::time::Instant::now();
+        let show_res = window.show().map_err(|e| format!("show: {e}"));
+        let show_ms = t4.elapsed().as_millis();
+
+        let t5 = std::time::Instant::now();
+        let unmin_res =
+            show_res.and_then(|()| window.unminimize().map_err(|e| format!("unminimize: {e}")));
+        let unmin_ms = t5.elapsed().as_millis();
+
+        let t6 = std::time::Instant::now();
+        let focus_res =
+            unmin_res.and_then(|()| window.set_focus().map_err(|e| format!("set_focus: {e}")));
+        let focus_ms = t6.elapsed().as_millis();
+
+        let stages = format!(
+            "dismiss={dismiss_ms}ms flyout={flyout_ms}ms resume={resume_ms}ms restore={restore_ms}ms show={show_ms}ms unmin={unmin_ms}ms focus={focus_ms}ms"
+        );
+        if let Err(err) = focus_res {
             crate::debug::record_failure(
                 "main_window_show",
                 started.elapsed().as_millis(),
@@ -853,7 +877,7 @@ fn show_main_internal(app: &AppHandle) -> Result<(), String> {
                     .stage("window_api")
                     .detail(err.clone())
                     .context(format!(
-                        "wasVisible={was_visible} wasSuspended={was_suspended} elevated={elevated}"
+                        "wasVisible={was_visible} wasSuspended={was_suspended} elevated={elevated} {stages}"
                     )),
             );
             return Err(err);
@@ -869,7 +893,7 @@ fn show_main_internal(app: &AppHandle) -> Result<(), String> {
             started.elapsed().as_millis(),
             if now_visible { "ok" } else { "error" },
             &format!(
-                "wasVisible={was_visible} nowVisible={now_visible} wasSuspended={was_suspended} elevated={elevated}"
+                "wasVisible={was_visible} nowVisible={now_visible} wasSuspended={was_suspended} elevated={elevated} {stages}"
             ),
         );
     }
@@ -975,11 +999,19 @@ pub fn show_main_module(app: AppHandle, module: String) -> Result<(), String> {
 /// Respeita o arranque minimizado (inicialização com o Windows / --minimized).
 #[tauri::command]
 pub fn frontend_ready(app: AppHandle) -> Result<bool, String> {
-    if crate::startup::should_start_minimized(&std::env::args().collect::<Vec<_>>()) {
+    let minimized = crate::startup::should_start_minimized(&std::env::args().collect::<Vec<_>>());
+    let splash_expected = crate::splash::is_expected();
+    crate::debug::record_message(
+        "boot_frontend_ready",
+        0,
+        "ok",
+        &format!("minimized={minimized} splashExpected={splash_expected}"),
+    );
+    if minimized {
         return Ok(false);
     }
     // Com a splash nativa ativa, a `main` só aparece em `boot_complete`.
-    if crate::splash::is_expected() {
+    if splash_expected {
         return Ok(true);
     }
     show_main_internal(&app)?;
@@ -990,7 +1022,14 @@ pub fn frontend_ready(app: AppHandle) -> Result<bool, String> {
 /// Idempotente; sem splash ativa não faz nada.
 #[tauri::command]
 pub fn boot_complete(app: AppHandle) -> Result<(), String> {
-    if crate::splash::is_expected() {
+    let splash_expected = crate::splash::is_expected();
+    crate::debug::record_message(
+        "boot_complete",
+        0,
+        "ok",
+        &format!("splashExpected={splash_expected}"),
+    );
+    if splash_expected {
         // Linux: espera o traço da marca terminar (ver `splash::defer_reveal`).
         let handle = app.clone();
         if crate::splash::defer_reveal(move || {
