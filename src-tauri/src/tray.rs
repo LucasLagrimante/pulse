@@ -399,7 +399,16 @@ pub fn setup_tray(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>
     let handle = app.handle();
     let menu = build_tray_menu(handle)?;
 
-    // Segunda instância aberta pelo usuário (Linux/macOS): foca a janela principal.
+    // Segunda instância aberta pelo usuário: foca a janela principal pelo
+    // caminho oficial (`show_main_internal`), que acorda o WebView2 e atravessa
+    // UIPI mesmo quando o Pulse roda elevado como administrador.
+    #[cfg(windows)]
+    {
+        let focus_app = handle.clone();
+        crate::single_instance::windows::set_focus_handler(move || {
+            let _ = show_main_internal(&focus_app);
+        });
+    }
     #[cfg(unix)]
     {
         let focus_app = handle.clone();
@@ -811,24 +820,58 @@ fn restore_main_state_once(window: &tauri::WebviewWindow) {
 }
 
 fn show_main_internal(app: &AppHandle) -> Result<(), String> {
+    let started = std::time::Instant::now();
     // Qualquer caminho que abre a `main` (tray, 2ª instância, boot_complete)
     // encerra a splash; o fade roda por cima da janela já visível.
     crate::splash::dismiss();
     if let Some(flyout) = app.get_webview_window("tray-flyout") {
-        let _ = flyout.hide();
-        crate::webview_memory::on_window_hidden(&flyout);
+        if flyout.is_visible().unwrap_or(false) {
+            let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", false);
+            let _ = flyout.hide();
+            crate::webview_memory::on_window_hidden(&flyout);
+        }
     }
     if let Some(window) = app.get_webview_window("main") {
+        let was_visible = window.is_visible().unwrap_or(false);
+        let was_suspended = crate::webview_memory::is_suspended("main");
+        let elevated = crate::privileges::get_privilege_status().elevated;
         crate::webview_memory::on_window_shown(&window);
         restore_main_state_once(&window);
-        window.show().map_err(|e| e.to_string())?;
-        window.unminimize().map_err(|e| e.to_string())?;
-        window.set_focus().map_err(|e| e.to_string())?;
+        let res = (|| -> Result<(), String> {
+            window.show().map_err(|e| format!("show: {e}"))?;
+            window
+                .unminimize()
+                .map_err(|e| format!("unminimize: {e}"))?;
+            window.set_focus().map_err(|e| format!("set_focus: {e}"))?;
+            Ok(())
+        })();
+        if let Err(err) = res {
+            crate::debug::record_failure(
+                "main_window_show",
+                started.elapsed().as_millis(),
+                crate::debug::Failure::new("Falha ao exibir a janela principal")
+                    .stage("window_api")
+                    .detail(err.clone())
+                    .context(format!(
+                        "wasVisible={was_visible} wasSuspended={was_suspended} elevated={elevated}"
+                    )),
+            );
+            return Err(err);
+        }
         // KWin nega o foco pedido por `set_focus` a um app em segundo plano:
         // sem a ativação EWMH, o clique no Pulse da barra não traz a janela.
         #[cfg(target_os = "linux")]
         crate::custom_dock::raise_own_window("Pulse");
-        let _ = window.emit("pulse://foreground-changed", true);
+        let _ = app.emit_to("main", "pulse://foreground-changed", true);
+        let now_visible = window.is_visible().unwrap_or(false);
+        crate::debug::record_message(
+            "main_window_show",
+            started.elapsed().as_millis(),
+            if now_visible { "ok" } else { "error" },
+            &format!(
+                "wasVisible={was_visible} nowVisible={now_visible} wasSuspended={was_suspended} elevated={elevated}"
+            ),
+        );
     }
     Ok(())
 }
@@ -840,13 +883,13 @@ fn toggle_flyout_internal(app: &AppHandle) -> Result<(), String> {
         crate::custom_dock::clear_popup_anchor();
         let is_visible = flyout.is_visible().unwrap_or(false);
         if is_visible {
-            let _ = flyout.emit("pulse://foreground-changed", false);
+            let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", false);
             let _ = flyout.hide();
             crate::webview_memory::on_window_hidden(&flyout);
         } else {
             crate::webview_memory::on_window_shown(&flyout);
             // Posiciona a janela no canto inferior direito próximo à barra de tarefas
-            let _ = flyout.emit("pulse://flyout-mode", "full");
+            let _ = app.emit_to("tray-flyout", "pulse://flyout-mode", "full");
             let custom_dock_on = crate::beta_features::load().custom_dock;
             let flyout_h = if custom_dock_on { 560.0 } else { 740.0 };
             let _ = flyout.set_size(tauri::Size::Logical(tauri::LogicalSize::new(
@@ -873,7 +916,7 @@ fn toggle_flyout_internal(app: &AppHandle) -> Result<(), String> {
             flyout_position::place(&flyout);
             flyout.show().map_err(|e| e.to_string())?;
             flyout.set_focus().map_err(|e| e.to_string())?;
-            let _ = flyout.emit("pulse://foreground-changed", true);
+            let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", true);
         }
     }
     Ok(())
@@ -891,7 +934,9 @@ pub fn is_current_window_foreground(window: WebviewWindow) -> bool {
 
 #[tauri::command]
 pub fn minimize_to_tray(window: WebviewWindow) -> Result<(), String> {
-    let _ = window.emit("pulse://foreground-changed", false);
+    let _ = window
+        .app_handle()
+        .emit_to(window.label(), "pulse://foreground-changed", false);
     window.hide().map_err(|e| e.to_string())?;
     crate::webview_memory::on_window_hidden(&window);
     Ok(())
@@ -966,8 +1011,11 @@ pub fn toggle_tray_flyout(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn hide_tray_flyout(app: AppHandle) -> Result<(), String> {
     if let Some(flyout) = app.get_webview_window("tray-flyout") {
-        let _ = flyout.emit("pulse://foreground-changed", false);
-        flyout.hide().map_err(|e| e.to_string())?;
+        if flyout.is_visible().unwrap_or(false) {
+            let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", false);
+            flyout.hide().map_err(|e| e.to_string())?;
+            crate::webview_memory::on_window_hidden(&flyout);
+        }
     }
     Ok(())
 }

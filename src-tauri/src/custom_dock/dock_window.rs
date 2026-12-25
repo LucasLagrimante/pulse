@@ -1255,6 +1255,16 @@ fn launch_source(source: &str) {
             .or_else(|| resolve_existing_exe_path(source))
             .unwrap_or_else(|| source.to_owned())
     };
+    // Clique no próprio Pulse fixado na Dock: abre a janela principal direto
+    // sem spawnar uma segunda instância (evita UIPI quando elevado).
+    if Path::new(&target)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("pulse-windows.exe"))
+    {
+        super::open_main_window();
+        return;
+    }
     // Pulse elevado: o app abre pelo Explorer, sem herdar o administrador.
     if crate::shell_launch::try_open_unelevated(&target, None) {
         return;
