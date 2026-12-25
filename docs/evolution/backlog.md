@@ -298,6 +298,42 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   29 min) para um renderer (57%, 3,64 s de 6,41 s). A v1.13.8 às 3h20 deu 64,2% no mesmo estado,
   mas release e boot são outros — piso de repouso só se compara na mesma faixa de minutos.
   Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
+
+  **Progresso (2026-12-24, v1.16.2, repouso depois de abrir e fechar para a bandeja):** primeira amostra
+  de repouso da v1.16.2 e a primeira da série feita **depois de a janela ter sido mostrada**: app subiu
+  às 12:59:57 BRT (sessão de front 12:59:59), janela usada até ~13:08 e escondida; aos ~2h06, com apenas
+  `PulseTopBarClass` visível e `Shell_TrayWnd` oculta, 14 processos (4 `pulse-windows` +
+  `pulse-assistant-host` + 9 WebView2): WorkingSet 325,6 MB (269,7–356,6), privada 1.684,9 MB
+  (1.626,6–1.722,1), **CPU 16,7% de um núcleo** (0,70% de 24) — 9,8x os 1,7% de um núcleo da v1.16.1 aos
+  ~10 e ~62 min. Atribuição (30 s): `gpu-process` 11,5% de um núcleo, um renderer 6,6%,
+  `pulse-windows` 1,5%, host de voz 0% — ~98% WebView2, o piso de ~13–18% da v1.16.0. O front não
+  consulta o backend desde 13:09 (log de debug só com `peripheral_battery` a cada ~17 s e
+  `github_activity` a cada ~5 min, `rust-backend`), então o `TrySuspend` não segurou. Três variáveis
+  mudaram juntas — 1.16.2 com os ganchos de `Resume` do #141, host de voz carregado e o ciclo
+  mostrar→esconder —, então a amostra não isola a causa: o critério de CPU (≤2%) da issue #136 só está
+  provado no estado "relançado pelo update e nunca mostrado". Descoberta em
+  `discoveries/2026-12-24-repouso-volta-apos-mostrar-janela.md`.
+
+  **Progresso (2026-12-24, v1.16.2, ~4h07 do mesmo boot):** repetição da amostra anterior no mesmo estado de tela
+  (só `PulseTopBarClass` visível) e 13 processos (3 `pulse-windows` + host de voz + 9 WebView2): WorkingSet
+  340,8 MB (244,6–371,4), privada 2.009,3 MB, **CPU 29,8% de um núcleo** (26,2% na bancada de 2 min antes) contra
+  16,7% aos ~2h06 — não é cauda de arranque nem de pós-show. Atribuição (30 s): renderer da sessão de 12:59:59
+  14,9% de um núcleo, `gpu-process` 7,2%, `pulse-windows` 4,8%; os outros 7 WebView2 da família em 0% (flyout,
+  launcher e Alt+Tab nunca mostrados seguem suspensos). O debug log mostra a janela mostrada de 16:17:10 a
+  16:33:00 (58 `system_overview`) e nenhuma operação de front depois: não é JS, é compositor — o `TrySuspend` não
+  segura depois de um `show()`. Como o retorno de `TrySuspend` e os chamadores de `on_window_shown` não são
+  logados, separar "suspend recusado" de "resume fora de hora" exige instrumentar antes de corrigir. Descoberta em
+  `discoveries/2026-12-24-repouso-continua-4h-renderer-unico.md`.
+
+  **Progresso (2026-12-25, instrumentação):** o passo declarado na issue #136 entrou — `webview_memory`
+  grava no log de debug `webview_memory::hidden`, `webview_memory::suspend` (HRESULT e `isSuccessful` do
+  callback do `TrySuspend`, por `suspend_summary`, pura e testada com controle negativo) e
+  `webview_memory::resume` (motivo `show`/`focus`/`resize` + se `SetIsVisible(true)`/`Resume` retornaram
+  ok); os dois ganchos de `lib.rs` passam o motivo por `resume_with_reason`. A instrumentação só existe no
+  binário depois do merge (release automática) e só grava com o modo Debug ligado, como o resto do log —
+  a próxima amostra de repouso no estado "mostrou e escondeu" lê a sequência e separa recusa de resume
+  fora de hora. Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
+
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória

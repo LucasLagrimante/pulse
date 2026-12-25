@@ -89,11 +89,22 @@ pub fn apply_shared_browser_args<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     }
 }
 
+/// Motivos registrados no log de debug quando o WebView2 é retomado. Sem isso
+/// uma amostra de repouso não separa "o suspend foi recusado" de "alguém
+/// retomou depois de esconder" — os dois defeitos pedem correções diferentes.
+pub const RESUME_REASON_SHOW: &str = "show";
+pub const RESUME_REASON_FOCUS: &str = "focus";
+pub const RESUME_REASON_RESIZE: &str = "resize";
+
 /// Restaura o WebView2 ao modo normal antes/ao exibir a janela.
 pub fn on_window_shown(window: &WebviewWindow) {
-    let label = window.label().to_string();
-    let _ = bump_generation(&label);
-    forget_suspended(&label);
+    let _ = bump_generation(window.label());
+    resume_with_reason(window, RESUME_REASON_SHOW);
+}
+
+/// Igual a `on_window_shown`, mas registra no log de debug qual caminho
+/// retomou o WebView2 (`show`, `Focused(true)` ou `Resized` do gancho).
+pub fn resume_with_reason(window: &WebviewWindow, reason: &str) {
     #[cfg(windows)]
     {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -101,25 +112,54 @@ pub fn on_window_shown(window: &WebviewWindow) {
         };
         use windows::core::Interface;
 
-        let _ = window.with_webview(|wv| unsafe {
+        let label = window.label().to_string();
+        let reason = reason.to_string();
+        let _ = window.with_webview(move |wv| unsafe {
             // Sobe a visibilidade do controller ANTES do `Resume`: janelas que
             // foram escondidas por `ShowWindow` direto nunca tinham sido
             // marcadas invisíveis, e o par fica consistente para qualquer uma.
-            let _ = wv.controller().SetIsVisible(true);
+            let visible = wv.controller().SetIsVisible(true).is_ok();
             let Ok(core) = wv.controller().CoreWebView2() else {
+                crate::debug::record_message(
+                    "webview_memory::resume",
+                    0,
+                    "error",
+                    &format!("{label}: CoreWebView2 indisponível ({reason})"),
+                );
                 return;
             };
-            if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
-                let _ = core3.Resume();
-            }
+            let resumed = core
+                .cast::<ICoreWebView2_3>()
+                .map(|core3| core3.Resume().is_ok())
+                .unwrap_or(false);
             if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
                 let _ =
                     core19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
             }
+            let outcome = if visible && resumed { "ok" } else { "error" };
+            crate::debug::record_message(
+                "webview_memory::resume",
+                0,
+                outcome,
+                &format!("{label}: retomado por {reason} (visivel={visible} resume={resumed})"),
+            );
         });
     }
     #[cfg(not(windows))]
-    let _ = window;
+    let _ = reason;
+    forget_suspended(window.label());
+}
+
+/// Resumo do callback assíncrono do `TrySuspend` para o log de debug:
+/// `failure` é o HRESULT quando a chamada foi recusada e `suspended` é o
+/// `isSuccessful` devolvido pelo WebView2.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn suspend_summary(label: &str, failure: Option<u32>, suspended: bool) -> String {
+    match (failure, suspended) {
+        (Some(code), _) => format!("{label}: TrySuspend recusado (HRESULT 0x{code:08X})"),
+        (None, false) => format!("{label}: TrySuspend aceito mas a WebView não suspendeu"),
+        (None, true) => format!("{label}: WebView suspenso"),
+    }
 }
 
 /// Janelas cuja ocultação é de repouso (bandeja): além de suspender, podem
@@ -151,6 +191,12 @@ pub fn on_window_hidden(window: &WebviewWindow) {
         use windows::core::Interface;
 
         let label_for_cb = label.clone();
+        crate::debug::record_message(
+            "webview_memory::hidden",
+            0,
+            "ok",
+            &format!("{label}: SetIsVisible(false) + TrySuspend"),
+        );
         let _ = window.with_webview(move |wv| unsafe {
             // Se a janela já foi reaberta enquanto o callback esperava na fila
             // da UI thread, aborta para não suspender uma janela visível.
@@ -164,6 +210,12 @@ pub fn on_window_hidden(window: &WebviewWindow) {
             // fora da tela e o `TrySuspend` era recusado.
             let _ = wv.controller().SetIsVisible(false);
             let Ok(core) = wv.controller().CoreWebView2() else {
+                crate::debug::record_message(
+                    "webview_memory::suspend",
+                    0,
+                    "error",
+                    &format!("{label_for_cb}: CoreWebView2 indisponível"),
+                );
                 return;
             };
             if let Ok(core19) = core.cast::<ICoreWebView2_19>() {
@@ -171,20 +223,39 @@ pub fn on_window_hidden(window: &WebviewWindow) {
                     core19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
             }
             if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
-                let suspend_label = label_for_cb.clone();
-                let handler = TrySuspendCompletedHandler::create(Box::new(move |hr, ok| {
-                    if hr.is_err() || !ok {
+                let label = label_for_cb.clone();
+                let handler = TrySuspendCompletedHandler::create(Box::new(move |hr, suspended| {
+                    let failure = hr.as_ref().err().map(|e| e.code().0 as u32);
+                    let outcome = if failure.is_some() || !suspended {
+                        "error"
+                    } else {
+                        "ok"
+                    };
+                    crate::debug::record_message(
+                        "webview_memory::suspend",
+                        0,
+                        outcome,
+                        &suspend_summary(&label, failure, suspended),
+                    );
+                    if failure.is_some() || !suspended {
                         crate::debug::record_failure(
                             "webview_suspend",
                             0,
                             crate::debug::Failure::new("WebView2 não suspendeu ao ocultar janela")
                                 .stage("try_suspend")
-                                .detail(format!("label={suspend_label} hr={hr:?} ok={ok}")),
+                                .detail(format!("label={label} hr={hr:?} ok={suspended}")),
                         );
                     }
                     Ok(())
                 }));
                 let _ = core3.TrySuspend(&handler);
+            } else {
+                crate::debug::record_message(
+                    "webview_memory::suspend",
+                    0,
+                    "error",
+                    &format!("{label_for_cb}: ICoreWebView2_3 indisponível"),
+                );
             }
         });
 
@@ -215,6 +286,50 @@ mod tests {
         assert!(!is_suspended("tray-flyout"));
         forget_suspended("main");
         assert!(!is_suspended("main"));
+    }
+
+    #[test]
+    fn suspend_summary_separa_recusa_de_suspensao_ausente() {
+        let suspenso = suspend_summary("main", None, true);
+        assert!(suspenso.contains("suspenso"), "{suspenso}");
+        assert!(!suspenso.contains("recusado"), "{suspenso}");
+
+        let recusado = suspend_summary("main", Some(0x8007_139F), false);
+        assert!(recusado.contains("recusado"), "{recusado}");
+        assert!(recusado.contains("0x8007139F"), "{recusado}");
+
+        let aceito = suspend_summary("main", None, false);
+        assert!(aceito.contains("não suspendeu"), "{aceito}");
+        assert!(!aceito.contains("recusado"), "{aceito}");
+    }
+
+    /// O log de debug é a única forma de saber, sem build instrumentado, se o
+    /// `TrySuspend` foi recusado ou se alguém retomou o WebView2 depois de
+    /// esconder. Os três eventos têm de continuar registrados no texto.
+    #[test]
+    fn suspensao_e_retomada_registram_no_log_de_debug() {
+        let full = include_str!("webview_memory.rs");
+        // Recorta só a metade de produção: os literais procurados abaixo vivem
+        // no corpo deste teste, então ler o arquivo inteiro passaria sempre.
+        let text = full.split("#[cfg(test)]").next().unwrap_or(full);
+        assert!(
+            text.len() < full.len(),
+            "o módulo de testes sumiu: o recorte da produção não é mais confiável"
+        );
+        for operation in [
+            "webview_memory::hidden",
+            "webview_memory::suspend",
+            "webview_memory::resume",
+        ] {
+            assert!(
+                text.contains(operation),
+                "evento '{operation}' sumiu do log de debug"
+            );
+        }
+        assert!(
+            text.contains("suspend_summary(&label"),
+            "resumo do TrySuspend não é mais registrado"
+        );
     }
 
     #[test]

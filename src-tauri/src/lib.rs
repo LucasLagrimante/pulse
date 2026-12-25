@@ -196,7 +196,10 @@ pub fn run() {
                     if webview.is_visible().unwrap_or(false)
                         && webview_memory::is_suspended(window.label())
                     {
-                        webview_memory::on_window_shown(&webview);
+                        webview_memory::resume_with_reason(
+                            &webview,
+                            webview_memory::RESUME_REASON_RESIZE,
+                        );
                     }
                 }
             }
@@ -208,7 +211,10 @@ pub fn run() {
                 // foco, retoma aqui — senão reabrem com a tela em branco.
                 if *focused && webview_memory::is_suspended(window.label()) {
                     if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
-                        webview_memory::on_window_shown(&wv);
+                        webview_memory::resume_with_reason(
+                            &wv,
+                            webview_memory::RESUME_REASON_FOCUS,
+                        );
                     }
                 }
                 let _ = window.app_handle().emit_to(
