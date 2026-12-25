@@ -261,7 +261,14 @@ mod tests {
     /// esconder. Os três eventos têm de continuar registrados no texto.
     #[test]
     fn suspensao_e_retomada_registram_no_log_de_debug() {
-        let text = include_str!("webview_memory.rs");
+        let full = include_str!("webview_memory.rs");
+        // Recorta só a metade de produção: os literais procurados abaixo vivem
+        // no corpo deste teste, então ler o arquivo inteiro passaria sempre.
+        let text = full.split("#[cfg(test)]").next().unwrap_or(full);
+        assert!(
+            text.len() < full.len(),
+            "o módulo de testes sumiu: o recorte da produção não é mais confiável"
+        );
         for operation in [
             "webview_memory::hidden",
             "webview_memory::suspend",

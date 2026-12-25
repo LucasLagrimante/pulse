@@ -12,6 +12,9 @@
   - Regra que fica: **quando o dado que separa duas hipóteses não é logado, instrumente antes de
     propor correção.** Um teste de varredura em `webview_memory.rs` trava os três nomes de evento —
     a instrumentação revertida por engano reprova no gate, não numa amostra de CPU dias depois.
+    A varredura lê só a metade antes de `#[cfg(test)]` (`split` + guarda de que o recorte encurtou):
+    ler o arquivo inteiro deixa o teste vacuamente verdadeiro, porque os literais procurados vivem
+    no corpo do próprio teste.
   - Limite conhecido: `record_message` só grava com o modo Debug ligado (como o resto do log) e a
     instrumentação só chega ao binário com a release da `main`; a próxima amostra tem de ser no
     mesmo estado (app na bandeja **depois** de mostrar e esconder) e do mesmo boot das anteriores.
