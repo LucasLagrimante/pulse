@@ -745,7 +745,15 @@ fn run_proxy_thread(ready: mpsc::Sender<isize>) {
     PROXY_HWND.set(proxy.0 as isize);
     unsafe {
         let _ = SetPropW(proxy, PROXY_PROP, Some(HANDLE_ONE));
-        let _ = ChangeWindowMessageFilterEx(proxy, WM_COPYDATA, MSGFLT_ALLOW, None);
+        if let Err(err) = ChangeWindowMessageFilterEx(proxy, WM_COPYDATA, MSGFLT_ALLOW, None) {
+            crate::debug::record_failure(
+                "tray_proxy_uipi_filter",
+                0,
+                crate::debug::Failure::new("Falha ao liberar WM_COPYDATA no proxy da bandeja")
+                    .stage("uipi_filter")
+                    .detail(format!("{err:?}")),
+            );
+        }
         if taskbar_created != 0 {
             let _ = ChangeWindowMessageFilterEx(control, taskbar_created, MSGFLT_ALLOW, None);
         }
@@ -910,6 +918,15 @@ unsafe extern "system" fn control_wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             // para ícones que chegaram via NIM_MODIFY sem NIF_MESSAGE (callback == 0).
             if ticks >= 3 {
                 ask_missing_callbacks();
+            }
+            if ticks == 4 {
+                let entry_count = shared_state().entries.lock().map(|g| g.len()).unwrap_or(0);
+                let proxy_is_top = FindWindowW(w!("Shell_TrayWnd"), None).ok() == Some(proxy);
+                let elevated = crate::privileges::get_privilege_status().elevated;
+                let summary =
+                    format!("entries={entry_count} proxyIsTop={proxy_is_top} elevated={elevated}");
+                shell_log::info("tray_proxy", format!("Snapshot pós-broadcast: {summary}"));
+                crate::debug::record_message("tray_proxy_snapshot", 0, "ok", &summary);
             }
             if ticks.is_multiple_of(5) {
                 let mut changed = false;
