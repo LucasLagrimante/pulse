@@ -153,12 +153,16 @@ for step in "${STEPS[@]}"; do
       # Em série: em paralelo a suíte cai com STATUS_ACCESS_VIOLATION de forma
       # intermitente (já no v1.5.0; ver ../pulse-docs/memory/build/rust-check-testes-de-maquina.md).
       echo "==> cargo test --lib (em série)"
+      # O build.rs só embute o manifest de Common-Controls v6 no link do exe
+      # de teste quando esta env existe (no binário do app seria duplicado).
+      # Env exportada no bash não chega ao cmd.exe do interop: vai no `set`.
+      TEST_ENV="set PULSE_TEST_MANIFEST=1&&"
       SKIPS=""
       for t in "${MACHINE_TESTS[@]}"; do SKIPS="$SKIPS --skip $t"; done
-      run_cargo "cargo test --lib -q -- --test-threads=1$SKIPS"
+      run_cargo "${TEST_ENV} cargo test --lib -q -- --test-threads=1$SKIPS"
       # Testes que dependem do estado do Windows: rodam, mas só avisam.
       for t in "${MACHINE_TESTS[@]}"; do
-        if run_cargo "cargo test --lib -q -- --exact $t" > /dev/null 2>&1; then
+        if run_cargo "${TEST_ENV} cargo test --lib -q -- --exact $t" > /dev/null 2>&1; then
           echo "    ok (máquina): $t"
         else
           echo "    AVISO (máquina, não bloqueia): $t falhou — citar no relatório"
