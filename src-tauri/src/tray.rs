@@ -1145,7 +1145,7 @@ pub fn show_files_window_sync(app: AppHandle, initial_path: Option<String>) -> R
         window.show().map_err(|e| e.to_string())?;
         window.unminimize().map_err(|e| e.to_string())?;
         window.set_focus().map_err(|e| e.to_string())?;
-        let _ = window.emit("pulse://foreground-changed", true);
+        let _ = app.emit_to(window.label(), "pulse://foreground-changed", true);
         if let Some(path) = initial_path {
             let _ = window.emit("pulse://files-navigate", path);
         }
@@ -1168,7 +1168,7 @@ pub fn show_files_window_sync(app: AppHandle, initial_path: Option<String>) -> R
     .build()
     .map_err(|e| format!("Não foi possível abrir Pulse Arquivos: {e}"))?;
     let _ = window.set_focus();
-    let _ = window.emit("pulse://foreground-changed", true);
+    let _ = app.emit_to(window.label(), "pulse://foreground-changed", true);
     if let Some(path) = initial_path {
         let win = window.clone();
         std::thread::spawn(move || {

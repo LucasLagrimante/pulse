@@ -410,7 +410,10 @@ pub fn on_host_event(event: &host::protocol::Event) -> bool {
                 ..DictationState::default()
             });
             schedule_overlay_hide(Duration::from_secs(3));
-            true
+            // `microphone`/`microphone_stream` também são tratados pela sessão do
+            // assistente (`fail()`); consumir o evento a deixava presa em
+            // `listening`. `listen`/`stt`/`asr` continuam exclusivos do ditado.
+            !matches!(stage.as_str(), "microphone" | "microphone_stream")
         }
         Event::AsrState { state, error } if state == "unloaded" => {
             // O processo de voz encerrou/caiu no meio de um ditado: libera o
@@ -2015,7 +2018,8 @@ mod tests {
                 ..DictationState::default()
             };
         }
-        assert!(on_host_event(&Event::Error {
+        // A sessão do assistente também precisa ver este erro (fail()).
+        assert!(!on_host_event(&Event::Error {
             stage: "microphone".into(),
             message: "Microfone indisponível".into(),
             id: None,
