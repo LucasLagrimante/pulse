@@ -1,5 +1,10 @@
 use serde::Serialize;
-use std::time::Instant;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const PERFORMANCE_CACHE_TTL: Duration = Duration::from_secs(3);
+static PERFORMANCE_CACHE: Mutex<Option<(Instant, PerformanceDetails)>> = Mutex::new(None);
+static PERFORMANCE_COLLECT_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +41,33 @@ pub mod linux;
 mod macos;
 
 pub fn get_performance_details_sync() -> PerformanceDetails {
+    if let Ok(guard) = PERFORMANCE_CACHE.lock() {
+        if let Some((collected_at, cached)) = guard.as_ref() {
+            if collected_at.elapsed() < PERFORMANCE_CACHE_TTL {
+                return cached.clone();
+            }
+        }
+    }
+    // Serializa coletas concorrentes (double-checked locking): uma rajada de
+    // chamadas IPC após acordar do `TrySuspend` dispara só um subprocesso.
+    let _collect_guard = PERFORMANCE_COLLECT_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Ok(guard) = PERFORMANCE_CACHE.lock() {
+        if let Some((collected_at, cached)) = guard.as_ref() {
+            if collected_at.elapsed() < PERFORMANCE_CACHE_TTL {
+                return cached.clone();
+            }
+        }
+    }
+    let fresh = collect_performance_details_uncached();
+    if let Ok(mut guard) = PERFORMANCE_CACHE.lock() {
+        *guard = Some((Instant::now(), fresh.clone()));
+    }
+    fresh
+}
+
+fn collect_performance_details_uncached() -> PerformanceDetails {
     #[cfg(windows)]
     {
         windows_details()
