@@ -108,6 +108,17 @@ pub fn should_resume_on_focus(suspended: bool, visible: bool) -> bool {
     suspended && visible
 }
 
+/// Decide se a re-tentativa pendente do `TrySuspend` ainda deve chamar
+/// `on_window_hidden`. A geração e a marca não bastam: reabrir a `main` pela
+/// bandeja depois de uma recusa limpa a marca (`register_suspend_failure`) sem
+/// passar por `on_window_shown`/`resume_with_reason`, então a geração fica
+/// intacta — sem a checagem de visibilidade o retry esconderia e suspenderia
+/// uma janela **visível** (`SetIsVisible(false)` + `TrySuspend`), deixando-a em
+/// branco até o próximo `Focused(true)`/`Resized`.
+pub fn should_retry_suspend(same_generation: bool, suspended: bool, visible: bool) -> bool {
+    same_generation && !suspended && !visible
+}
+
 /// Restaura o WebView2 ao modo normal antes/ao exibir a janela.
 pub fn on_window_shown(window: &WebviewWindow) {
     let _ = bump_generation(window.label());
@@ -320,9 +331,11 @@ pub fn on_window_hidden(window: &WebviewWindow) {
                             let retry_window = retry_window.clone();
                             std::thread::spawn(move || {
                                 std::thread::sleep(delay);
-                                if current_generation(&retry_label) == gen
-                                    && !is_suspended(&retry_label)
-                                {
+                                if should_retry_suspend(
+                                    current_generation(&retry_label) == gen,
+                                    is_suspended(&retry_label),
+                                    retry_window.is_visible().unwrap_or(false),
+                                ) {
                                     on_window_hidden(&retry_window);
                                 }
                             });
@@ -417,6 +430,38 @@ mod tests {
         assert!(!should_resume_on_focus(true, false));
         assert!(!should_resume_on_focus(false, true));
         assert!(!should_resume_on_focus(false, false));
+    }
+
+    /// Reopen pela bandeja depois de uma recusa: `register_suspend_failure`
+    /// limpou a marca e `on_window_shown` não roda (era `was_suspended ==
+    /// false`), então geração intacta + marca limpa parecem permitir o retry —
+    /// mas a janela está **visível**. O retry não pode escondê-la.
+    #[test]
+    fn retry_do_suspende_nao_esconde_janela_visivel() {
+        assert!(
+            !should_retry_suspend(true, false, true),
+            "janela visível não pode ser suspensa pelo retry"
+        );
+        assert!(should_retry_suspend(true, false, false));
+        assert!(!should_retry_suspend(false, false, false));
+        assert!(!should_retry_suspend(true, true, false));
+    }
+
+    /// Trava de ligação: o guard do retry tem de consultar a visibilidade pelo
+    /// predicado (e não só geração/marca), senão o teste acima vira decoração.
+    #[test]
+    fn retry_consulta_visibilidade_pelo_predicado() {
+        let full = include_str!("webview_memory.rs");
+        let text = full.split("#[cfg(test)]").next().unwrap_or(full);
+        assert!(text.len() < full.len(), "módulo de testes sumiu do recorte");
+        assert!(
+            text.contains("should_retry_suspend(\n"),
+            "o retry do TrySuspend não passa por should_retry_suspend"
+        );
+        assert!(
+            text.contains(".is_visible().unwrap_or(false)"),
+            "o retry não consulta a visibilidade da janela"
+        );
     }
 
     #[test]
