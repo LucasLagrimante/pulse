@@ -357,6 +357,21 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   `discoveries/2026-12-26-log-debug-satura-e-cala-o-dia.md`. Coluna por módulo segue pendente: exige
   UI dirigida, sessão manual.
 
+  **Progresso (2026-12-26, decisão do Lucas na #136 + re-tentativa do `TrySuspend`):** o Lucas
+  destravou a #136 — meta de memória passa a WS ≤ 250 MB + privada ≤ 450–500 MB sem crescimento
+  contínuo (o texto do `AGENTS.md §performance` fica para sessão manual: editar `AGENTS.md` é
+  proibido no ciclo) e o escopo restante é a janela `main` pós-`show()` com meta ≤ 2% de CPU em 1h+.
+  Leitura do log disponível: um ciclo da `main` em 1.16.4 (12:39–12:42) suspendeu ok e foi retomado
+  por `focus`; depois disso o arquivo saturou às 12:42:44, e o binário em uso desde 15:41 (1.16.5 sem
+  a rotação — o literal `debug-{day}.{rotation}.jsonl` não está no `.exe`) não grava desde o teto.
+  Defeito corrigido no caminho de recusa do `TrySuspend`: a recusa mantinha `is_suspended` verdadeiro
+  (as ocultações seguintes retornavam cedo) e não re-tentava — recusa é transitória por contrato do
+  WebView2, então a janela oculta seguia viva até o próximo `show()`. Agora recusa libera a marca,
+  conta por label e agenda nova tentativa (linear, teto de 4, cancelada se a geração mudou); sucesso
+  e `resume_with_reason` zeram o contador; linha `webview_memory::suspend_retry` no log. Descoberta em
+  `discoveries/2026-12-26-trysuspend-recusado-nunca-retenta.md`. Coluna por módulo segue pendente:
+  exige UI dirigida, sessão manual.
+
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória

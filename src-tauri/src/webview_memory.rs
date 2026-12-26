@@ -108,6 +108,17 @@ pub fn should_resume_on_focus(suspended: bool, visible: bool) -> bool {
     suspended && visible
 }
 
+/// Decide se a re-tentativa pendente do `TrySuspend` ainda deve chamar
+/// `on_window_hidden`. A geração e a marca não bastam: reabrir a `main` pela
+/// bandeja depois de uma recusa limpa a marca (`register_suspend_failure`) sem
+/// passar por `on_window_shown`/`resume_with_reason`, então a geração fica
+/// intacta — sem a checagem de visibilidade o retry esconderia e suspenderia
+/// uma janela **visível** (`SetIsVisible(false)` + `TrySuspend`), deixando-a em
+/// branco até o próximo `Focused(true)`/`Resized`.
+pub fn should_retry_suspend(same_generation: bool, suspended: bool, visible: bool) -> bool {
+    same_generation && !suspended && !visible
+}
+
 /// Restaura o WebView2 ao modo normal antes/ao exibir a janela.
 pub fn on_window_shown(window: &WebviewWindow) {
     let _ = bump_generation(window.label());
@@ -160,6 +171,7 @@ pub fn resume_with_reason(window: &WebviewWindow, reason: &str) {
     #[cfg(not(windows))]
     let _ = reason;
     forget_suspended(window.label());
+    reset_suspend_attempts(window.label());
 }
 
 /// Resumo do callback assíncrono do `TrySuspend` para o log de debug:
@@ -180,6 +192,56 @@ fn suspend_summary(label: &str, failure: Option<u32>, suspended: bool) -> String
 /// próxima abertura.
 pub fn trims_working_set_on_hide(label: &str) -> bool {
     label == "main"
+}
+
+/// Teto de re-tentativas do `TrySuspend` depois de uma recusa e intervalo base
+/// entre elas. O WebView2 recusa o pedido quando a página ainda está ocupada —
+/// típico logo depois de um `show()` — e a recusa é transitória. Sem re-tentar,
+/// a janela oculta seguia viva (renderer + gpu pintando) até o usuário abrir de
+/// novo (issue #136).
+const SUSPEND_MAX_RETRIES: u32 = 4;
+const SUSPEND_RETRY_DELAY_MS: u64 = 2_000;
+
+fn suspend_attempts() -> &'static Mutex<HashMap<String, u32>> {
+    static ATTEMPTS: OnceLock<Mutex<HashMap<String, u32>>> = OnceLock::new();
+    ATTEMPTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+/// Espera até a próxima tentativa depois de `attempts` recusas seguidas
+/// (cresce linearmente); `None` quando o teto de re-tentativas acabou.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn suspend_retry_delay(attempts: u32) -> Option<std::time::Duration> {
+    if attempts > SUSPEND_MAX_RETRIES {
+        None
+    } else {
+        Some(std::time::Duration::from_millis(
+            SUSPEND_RETRY_DELAY_MS * u64::from(attempts.max(1)),
+        ))
+    }
+}
+
+/// Registra uma recusa do `TrySuspend`: libera a marca de "suspensa" (senão as
+/// ocultações seguintes retornam cedo e a janela nunca é suspensa de novo) e
+/// devolve a espera até a próxima tentativa, se ainda houver orçamento.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn register_suspend_failure(label: &str) -> Option<std::time::Duration> {
+    forget_suspended(label);
+    let attempts = suspend_attempts()
+        .lock()
+        .map(|mut map| {
+            let entry = map.entry(label.to_string()).or_insert(0);
+            *entry += 1;
+            *entry
+        })
+        .unwrap_or(u32::MAX);
+    suspend_retry_delay(attempts)
+}
+
+/// Zera o contador de recusas depois de uma suspensão aceita ou de um `show`.
+fn reset_suspend_attempts(label: &str) {
+    if let Ok(mut map) = suspend_attempts().lock() {
+        map.remove(label);
+    }
 }
 
 /// Coloca o WebView2 em modo de baixo consumo de memória quando oculto.
@@ -203,6 +265,7 @@ pub fn on_window_hidden(window: &WebviewWindow) {
         use windows::core::Interface;
 
         let label_for_cb = label.clone();
+        let retry_window = window.clone();
         crate::debug::record_message(
             "webview_memory::hidden",
             0,
@@ -238,18 +301,15 @@ pub fn on_window_hidden(window: &WebviewWindow) {
                 let label = label_for_cb.clone();
                 let handler = TrySuspendCompletedHandler::create(Box::new(move |hr, suspended| {
                     let failure = hr.as_ref().err().map(|e| e.code().0 as u32);
-                    let outcome = if failure.is_some() || !suspended {
-                        "error"
-                    } else {
-                        "ok"
-                    };
+                    let failed = failure.is_some() || !suspended;
+                    let outcome = if failed { "error" } else { "ok" };
                     crate::debug::record_message(
                         "webview_memory::suspend",
                         0,
                         outcome,
                         &suspend_summary(&label, failure, suspended),
                     );
-                    if failure.is_some() || !suspended {
+                    if failed {
                         crate::debug::record_failure(
                             "webview_suspend",
                             0,
@@ -257,6 +317,31 @@ pub fn on_window_hidden(window: &WebviewWindow) {
                                 .stage("try_suspend")
                                 .detail(format!("label={label} hr={hr:?} ok={suspended}")),
                         );
+                        if let Some(delay) = register_suspend_failure(&label) {
+                            crate::debug::record_message(
+                                "webview_memory::suspend_retry",
+                                0,
+                                "ok",
+                                &format!(
+                                    "{label}: TrySuspend recusado; nova tentativa em {} ms",
+                                    delay.as_millis()
+                                ),
+                            );
+                            let retry_label = label.clone();
+                            let retry_window = retry_window.clone();
+                            std::thread::spawn(move || {
+                                std::thread::sleep(delay);
+                                if should_retry_suspend(
+                                    current_generation(&retry_label) == gen,
+                                    is_suspended(&retry_label),
+                                    retry_window.is_visible().unwrap_or(false),
+                                ) {
+                                    on_window_hidden(&retry_window);
+                                }
+                            });
+                        }
+                    } else {
+                        reset_suspend_attempts(&label);
                     }
                     Ok(())
                 }));
@@ -300,6 +385,43 @@ mod tests {
         assert!(!is_suspended("main"));
     }
 
+    /// Recusa do `TrySuspend` não pode deixar a janela marcada como suspensa:
+    /// as ocultações seguintes retornariam cedo e a janela ficaria viva até o
+    /// próximo `show()`. E precisa pedir re-tentativa — a recusa é transitória.
+    #[test]
+    fn recusa_do_suspende_libera_a_marca_e_pede_retentativa() {
+        reset_suspend_attempts("retry-case");
+        mark_suspended("retry-case");
+        let delay = register_suspend_failure("retry-case").expect("primeira recusa re-tenta");
+        assert_eq!(
+            delay,
+            std::time::Duration::from_millis(SUSPEND_RETRY_DELAY_MS)
+        );
+        assert!(!is_suspended("retry-case"));
+
+        let mut last = Some(delay);
+        for _ in 0..SUSPEND_MAX_RETRIES {
+            last = register_suspend_failure("retry-case");
+        }
+        assert!(
+            last.is_none(),
+            "o teto de re-tentativas tem de parar o laço"
+        );
+    }
+
+    /// Um `show()` entre recusas zera o orçamento: o contador é do período
+    /// oculto, não da vida da janela.
+    #[test]
+    fn show_zera_o_orcamento_de_retentativas() {
+        reset_suspend_attempts("retry-reset");
+        for _ in 0..=SUSPEND_MAX_RETRIES {
+            let _ = register_suspend_failure("retry-reset");
+        }
+        assert!(register_suspend_failure("retry-reset").is_none());
+        reset_suspend_attempts("retry-reset");
+        assert!(register_suspend_failure("retry-reset").is_some());
+    }
+
     /// Controle negativo do laço do #146: WebView suspenso de janela oculta
     /// não retoma por foco — só janela visível retoma.
     #[test]
@@ -308,6 +430,38 @@ mod tests {
         assert!(!should_resume_on_focus(true, false));
         assert!(!should_resume_on_focus(false, true));
         assert!(!should_resume_on_focus(false, false));
+    }
+
+    /// Reopen pela bandeja depois de uma recusa: `register_suspend_failure`
+    /// limpou a marca e `on_window_shown` não roda (era `was_suspended ==
+    /// false`), então geração intacta + marca limpa parecem permitir o retry —
+    /// mas a janela está **visível**. O retry não pode escondê-la.
+    #[test]
+    fn retry_do_suspende_nao_esconde_janela_visivel() {
+        assert!(
+            !should_retry_suspend(true, false, true),
+            "janela visível não pode ser suspensa pelo retry"
+        );
+        assert!(should_retry_suspend(true, false, false));
+        assert!(!should_retry_suspend(false, false, false));
+        assert!(!should_retry_suspend(true, true, false));
+    }
+
+    /// Trava de ligação: o guard do retry tem de consultar a visibilidade pelo
+    /// predicado (e não só geração/marca), senão o teste acima vira decoração.
+    #[test]
+    fn retry_consulta_visibilidade_pelo_predicado() {
+        let full = include_str!("webview_memory.rs");
+        let text = full.split("#[cfg(test)]").next().unwrap_or(full);
+        assert!(text.len() < full.len(), "módulo de testes sumiu do recorte");
+        assert!(
+            text.contains("should_retry_suspend(\n"),
+            "o retry do TrySuspend não passa por should_retry_suspend"
+        );
+        assert!(
+            text.contains(".is_visible().unwrap_or(false)"),
+            "o retry não consulta a visibilidade da janela"
+        );
     }
 
     #[test]
@@ -341,6 +495,7 @@ mod tests {
         for operation in [
             "webview_memory::hidden",
             "webview_memory::suspend",
+            "webview_memory::suspend_retry",
             "webview_memory::resume",
         ] {
             assert!(
