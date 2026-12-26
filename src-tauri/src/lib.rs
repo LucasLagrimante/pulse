@@ -209,7 +209,15 @@ pub fn run() {
                 // do Tauri (`ShowWindow` da instância única, `SwitchToThisWindow`
                 // da Dock, Alt+Tab) não passam por `on_window_shown`: ao ganhar
                 // foco, retoma aqui — senão reabrem com a tela em branco.
-                if *focused && webview_memory::is_suspended(window.label()) {
+                // Só janela visível retoma: `SetIsVisible(true)` num WebView
+                // oculto devolve o foco ao topo e o `Focused(false)` esconde de
+                // novo — laço de ~58 ciclos/s medido em 1.16.4 (issue #146).
+                if *focused
+                    && webview_memory::should_resume_on_focus(
+                        webview_memory::is_suspended(window.label()),
+                        window.is_visible().unwrap_or(false),
+                    )
+                {
                     if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
                         webview_memory::resume_with_reason(
                             &wv,
@@ -230,10 +238,15 @@ pub fn run() {
                     // Busca do Pulse Alt+Tab: clicar fora fecha sem trocar.
                     window_switcher::on_focus_lost();
                 } else if !*focused && window.label() == "tray-flyout" {
-                    // Fecha o painel rápido automaticamente ao clicar fora
-                    let _ = window.hide();
-                    if let Some(wv) = window.app_handle().get_webview_window("tray-flyout") {
-                        webview_memory::on_window_hidden(&wv);
+                    // Fecha o painel rápido automaticamente ao clicar fora.
+                    // Só com a janela visível: `Focused(false)` de janela já
+                    // oculta re-suspende o WebView a cada evento e alimenta o
+                    // laço de hide/resume do #146.
+                    if window.is_visible().unwrap_or(false) {
+                        let _ = window.hide();
+                        if let Some(wv) = window.app_handle().get_webview_window("tray-flyout") {
+                            webview_memory::on_window_hidden(&wv);
+                        }
                     }
                 }
             }

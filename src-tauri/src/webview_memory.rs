@@ -96,6 +96,18 @@ pub const RESUME_REASON_SHOW: &str = "show";
 pub const RESUME_REASON_FOCUS: &str = "focus";
 pub const RESUME_REASON_RESIZE: &str = "resize";
 
+/// Decide se um ganho de foco deve retomar o WebView2.
+///
+/// Janela **oculta** não retoma: `SetIsVisible(true)` num WebView escondido
+/// devolve o foco ao topo, o gancho `Focused(false)` esconde de novo e o par
+/// vira laço. Medido em 1.16.4 (log de debug): `tray-flyout` oculto
+/// (`IsWindowVisible=false`) alternou `resume` (motivo `focus`) e `hidden` a
+/// ~58 ciclos/s — 32.881 eventos e 10 MB de log em 3 min 24 s, com todos os
+/// `TrySuspend` aceitos. O ramo `Resized` ao lado já exigia janela visível.
+pub fn should_resume_on_focus(suspended: bool, visible: bool) -> bool {
+    suspended && visible
+}
+
 /// Restaura o WebView2 ao modo normal antes/ao exibir a janela.
 pub fn on_window_shown(window: &WebviewWindow) {
     let _ = bump_generation(window.label());
@@ -286,6 +298,16 @@ mod tests {
         assert!(!is_suspended("tray-flyout"));
         forget_suspended("main");
         assert!(!is_suspended("main"));
+    }
+
+    /// Controle negativo do laço do #146: WebView suspenso de janela oculta
+    /// não retoma por foco — só janela visível retoma.
+    #[test]
+    fn foco_so_retoma_webview_de_janela_visivel() {
+        assert!(should_resume_on_focus(true, true));
+        assert!(!should_resume_on_focus(true, false));
+        assert!(!should_resume_on_focus(false, true));
+        assert!(!should_resume_on_focus(false, false));
     }
 
     #[test]
