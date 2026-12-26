@@ -334,6 +334,17 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   a próxima amostra de repouso no estado "mostrou e escondeu" lê a sequência e separa recusa de resume
   fora de hora. Coluna por módulo segue pendente: exige UI dirigida, sessão manual.
 
+  **Progresso (2026-12-26, primeira leitura da instrumentação, v1.16.4):** o log de debug respondeu
+  a pergunta que a instrumentação abriu — o `TrySuspend` **não** é recusado. No boot de 12:39:20 BRT
+  (app na bandeja), o `tray-flyout` oculto (`IsWindowVisible=false`) alternou `webview_memory::resume`
+  (motivo `focus`) e `webview_memory::hidden` a ~58 ciclos/s por 3 min 24 s: 32.881 eventos e 10 MB
+  no `debug-2026-12-26.jsonl`, todos `ok`, com o `shell-trace.log` ocioso. O gancho `Focused(true)` de
+  `lib.rs` retomava sem conferir visibilidade (o ramo `Resized` já conferia) e o `Focused(false)` do
+  flyout escondia/suspendia janela já oculta. Corrigido na issue #146 (`should_resume_on_focus` puro
+  + guarda de visibilidade nos dois ramos). Descoberta em
+  `discoveries/2026-12-26-laco-foco-tray-flyout.md`. Coluna por módulo segue pendente: exige UI
+  dirigida, sessão manual.
+
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
