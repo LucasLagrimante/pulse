@@ -9,7 +9,7 @@
 //!   incentivar GC agressivo e `TrySuspend()`. A janela `main` na bandeja ainda
 //!   devolve páginas ociosas ao Windows via `EmptyWorkingSet`.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 use tauri::WebviewWindow;
@@ -21,6 +21,31 @@ use tauri::WebviewWindow;
 fn suspended_windows() -> &'static Mutex<HashSet<String>> {
     static SUSPENDED: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
     SUSPENDED.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+/// Geração monotônica por janela: impede que um `on_window_hidden` enfileirado
+/// na UI thread suspenda a janela depois que `on_window_shown` já a reabriu.
+fn window_generations() -> &'static Mutex<HashMap<String, u64>> {
+    static GENS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
+    GENS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn bump_generation(label: &str) -> u64 {
+    window_generations()
+        .lock()
+        .map(|mut map| {
+            let entry = map.entry(label.to_string()).or_insert(0);
+            *entry = entry.wrapping_add(1);
+            *entry
+        })
+        .unwrap_or(0)
+}
+
+fn current_generation(label: &str) -> u64 {
+    window_generations()
+        .lock()
+        .map(|map| map.get(label).copied().unwrap_or(0))
+        .unwrap_or(0)
 }
 
 fn mark_suspended(label: &str) {
@@ -73,6 +98,7 @@ pub const RESUME_REASON_RESIZE: &str = "resize";
 
 /// Restaura o WebView2 ao modo normal antes/ao exibir a janela.
 pub fn on_window_shown(window: &WebviewWindow) {
+    let _ = bump_generation(window.label());
     resume_with_reason(window, RESUME_REASON_SHOW);
 }
 
@@ -150,6 +176,12 @@ pub fn trims_working_set_on_hide(label: &str) -> bool {
 /// invisível no controller, o que estrangula timers/rAF e para a pintura. Só a
 /// janela `main` paga o trim de WorkingSet (ver `trims_working_set_on_hide`).
 pub fn on_window_hidden(window: &WebviewWindow) {
+    let label = window.label().to_string();
+    if is_suspended(&label) {
+        return;
+    }
+    let gen = bump_generation(&label);
+    mark_suspended(&label);
     #[cfg(windows)]
     {
         use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -158,7 +190,7 @@ pub fn on_window_hidden(window: &WebviewWindow) {
         use webview2_com::TrySuspendCompletedHandler;
         use windows::core::Interface;
 
-        let label = window.label().to_string();
+        let label_for_cb = label.clone();
         crate::debug::record_message(
             "webview_memory::hidden",
             0,
@@ -166,6 +198,11 @@ pub fn on_window_hidden(window: &WebviewWindow) {
             &format!("{label}: SetIsVisible(false) + TrySuspend"),
         );
         let _ = window.with_webview(move |wv| unsafe {
+            // Se a janela já foi reaberta enquanto o callback esperava na fila
+            // da UI thread, aborta para não suspender uma janela visível.
+            if current_generation(&label_for_cb) != gen {
+                return;
+            }
             // Marca a WebView como invisível no controller. `window.hide()` do
             // Tauri já faz isso, mas popups escondidos por `ShowWindow` direto
             // (overlay do assistente, alt-tab, launcher sem foco) ficavam com
@@ -177,7 +214,7 @@ pub fn on_window_hidden(window: &WebviewWindow) {
                     "webview_memory::suspend",
                     0,
                     "error",
-                    &format!("{label}: CoreWebView2 indisponível"),
+                    &format!("{label_for_cb}: CoreWebView2 indisponível"),
                 );
                 return;
             };
@@ -186,9 +223,9 @@ pub fn on_window_hidden(window: &WebviewWindow) {
                     core19.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
             }
             if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
-                let label = label.clone();
+                let label = label_for_cb.clone();
                 let handler = TrySuspendCompletedHandler::create(Box::new(move |hr, suspended| {
-                    let failure = hr.err().map(|e| e.code().0 as u32);
+                    let failure = hr.as_ref().err().map(|e| e.code().0 as u32);
                     let outcome = if failure.is_some() || !suspended {
                         "error"
                     } else {
@@ -200,6 +237,15 @@ pub fn on_window_hidden(window: &WebviewWindow) {
                         outcome,
                         &suspend_summary(&label, failure, suspended),
                     );
+                    if failure.is_some() || !suspended {
+                        crate::debug::record_failure(
+                            "webview_suspend",
+                            0,
+                            crate::debug::Failure::new("WebView2 não suspendeu ao ocultar janela")
+                                .stage("try_suspend")
+                                .detail(format!("label={label} hr={hr:?} ok={suspended}")),
+                        );
+                    }
                     Ok(())
                 }));
                 let _ = core3.TrySuspend(&handler);
@@ -208,24 +254,25 @@ pub fn on_window_hidden(window: &WebviewWindow) {
                     "webview_memory::suspend",
                     0,
                     "error",
-                    &format!("{label}: ICoreWebView2_3 indisponível"),
+                    &format!("{label_for_cb}: ICoreWebView2_3 indisponível"),
                 );
             }
         });
 
-        mark_suspended(window.label());
-
-        if trims_working_set_on_hide(window.label()) {
+        if trims_working_set_on_hide(&label) {
             // Aguarda o TrySuspend liberar o heap interno antes de devolver
             // páginas ociosas ao Windows (evita re-paginação imediata).
-            std::thread::spawn(|| {
+            let trim_label = label;
+            std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_millis(450));
-                crate::self_memory::trim_working_set_tree();
+                if current_generation(&trim_label) == gen && is_suspended(&trim_label) {
+                    crate::self_memory::trim_working_set_tree();
+                }
             });
         }
     }
     #[cfg(not(windows))]
-    let _ = window;
+    let _ = (window, gen);
 }
 
 #[cfg(test)]
@@ -344,6 +391,34 @@ mod tests {
             assert!(
                 text.contains("webview_memory::on_window_shown"),
                 "{who}: mostra a janela sem avisar o WebView2 (on_window_shown)"
+            );
+        }
+    }
+
+    #[test]
+    fn geracao_invalida_suspensao_antiga() {
+        let g1 = bump_generation("test-gen");
+        assert_eq!(current_generation("test-gen"), g1);
+        let g2 = bump_generation("test-gen");
+        assert_ne!(g1, g2);
+        assert_eq!(current_generation("test-gen"), g2);
+    }
+
+    /// `window.emit("pulse://foreground-changed", ...)` no Tauri v2 faz
+    /// broadcast para TODAS as janelas: abrir o flyout ou o runner acordava o
+    /// polling da `main` oculta. Todo envio desse evento precisa usar `emit_to`.
+    #[test]
+    fn foreground_changed_never_uses_global_broadcast() {
+        let sources: [(&str, &str); 4] = [
+            ("lib.rs", include_str!("lib.rs")),
+            ("tray.rs", include_str!("tray.rs")),
+            ("launcher.rs", include_str!("launcher.rs")),
+            ("custom_dock.rs", include_str!("custom_dock.rs")),
+        ];
+        for (who, text) in sources {
+            assert!(
+                !text.contains(".emit(\"pulse://foreground-changed\""),
+                "{who}: usou .emit() global em pulse://foreground-changed; use emit_to(label, ...)"
             );
         }
     }

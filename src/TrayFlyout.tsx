@@ -423,79 +423,88 @@ export function TrayFlyout({
   useEffect(() => {
     if (isForeground !== true) return;
     let disposed = false;
+    let thermalInFlight = false;
     const timers: number[] = [];
     const loadThermal = async () => {
+      if (thermalInFlight) return;
+      thermalInFlight = true;
       try {
-        const result = await invoke<Performance>("get_performance_details");
-        if (disposed || !result || typeof result !== "object") return;
-        const sensors = Array.isArray(result.thermalSensors)
-          ? result.thermalSensors.filter(
-              (sensor): sensor is ThermalSensor =>
-                !!sensor &&
-                typeof sensor.celsius === "number" &&
-                Number.isFinite(sensor.celsius) &&
-                typeof sensor.label === "string" &&
-                sensor.label.length > 0,
-            )
-          : [];
-        setThermalSensors(sensors);
-        const cpuT = sensors.find(s => /cpu|package|tctl|tdie|core/i.test(s.label));
-        const gpuT = sensors.find(s => /gpu|nvidia|radeon|amdgpu/i.test(s.label));
-        if (cpuT || gpuT) {
-          setFlyoutMetricHistories(prev => ({
-            ...prev,
-            ...(cpuT ? { "cpu.temp": [...(prev["cpu.temp"] ?? []), cpuT.celsius].slice(-20) } : {}),
-            ...(gpuT ? { "gpu.temp": [...(prev["gpu.temp"] ?? []), gpuT.celsius].slice(-20) } : {}),
-          }));
-        }
-      } catch {
-        // Continua silencioso no flyout
-      }
-      try {
-        const hw = await invoke<HardwareTelemetrySnapshot>("get_hardware_telemetry");
-        if (!disposed && hw && typeof hw === "object" && Array.isArray(hw.metrics)) {
-          setHardwareTelemetry(hw);
-          setFlyoutMetricHistories(prev => {
-            const next = { ...prev };
-            for (const item of hw.metrics) {
-              if (typeof item.value === "number" && Number.isFinite(item.value)) {
-                next[item.id] = [...(next[item.id] ?? []), item.value].slice(-20);
-              }
-            }
-            return next;
-          });
-        }
-      } catch {
-        // Continua silencioso se o comando não estiver disponível
-      }
-      try {
-        const dev = await invoke<PerformanceDevices>("get_performance_devices");
-        if (!disposed && dev && typeof dev === "object") {
-          setFlyoutDevices(dev);
-          const adapters = Array.isArray(dev.adapters?.value) ? dev.adapters.value : [];
-          let dl = 0;
-          let ul = 0;
-          let hasNet = false;
-          for (const adapter of adapters) {
-            if (typeof adapter?.receivedBps?.value === "number" && Number.isFinite(adapter.receivedBps.value)) {
-              dl += adapter.receivedBps.value;
-              hasNet = true;
-            }
-            if (typeof adapter?.sentBps?.value === "number" && Number.isFinite(adapter.sentBps.value)) {
-              ul += adapter.sentBps.value;
-              hasNet = true;
-            }
-          }
-          if (hasNet) {
+        try {
+          const result = await invoke<Performance>("get_performance_details");
+          if (disposed || !result || typeof result !== "object") return;
+          const sensors = Array.isArray(result.thermalSensors)
+            ? result.thermalSensors.filter(
+                (sensor): sensor is ThermalSensor =>
+                  !!sensor &&
+                  typeof sensor.celsius === "number" &&
+                  Number.isFinite(sensor.celsius) &&
+                  typeof sensor.label === "string" &&
+                  sensor.label.length > 0,
+              )
+            : [];
+          setThermalSensors(sensors);
+          const cpuT = sensors.find(s => /cpu|package|tctl|tdie|core/i.test(s.label));
+          const gpuT = sensors.find(s => /gpu|nvidia|radeon|amdgpu/i.test(s.label));
+          if (cpuT || gpuT) {
             setFlyoutMetricHistories(prev => ({
               ...prev,
-              "net.download": [...(prev["net.download"] ?? []), Math.round(dl)].slice(-20),
-              "net.upload": [...(prev["net.upload"] ?? []), Math.round(ul)].slice(-20),
+              ...(cpuT ? { "cpu.temp": [...(prev["cpu.temp"] ?? []), cpuT.celsius].slice(-20) } : {}),
+              ...(gpuT ? { "gpu.temp": [...(prev["gpu.temp"] ?? []), gpuT.celsius].slice(-20) } : {}),
             }));
           }
+        } catch {
+          // Continua silencioso no flyout
         }
-      } catch {
-        // Continua silencioso no flyout
+        if (disposed) return;
+        try {
+          const hw = await invoke<HardwareTelemetrySnapshot>("get_hardware_telemetry");
+          if (!disposed && hw && typeof hw === "object" && Array.isArray(hw.metrics)) {
+            setHardwareTelemetry(hw);
+            setFlyoutMetricHistories(prev => {
+              const next = { ...prev };
+              for (const item of hw.metrics) {
+                if (typeof item.value === "number" && Number.isFinite(item.value)) {
+                  next[item.id] = [...(next[item.id] ?? []), item.value].slice(-20);
+                }
+              }
+              return next;
+            });
+          }
+        } catch {
+          // Continua silencioso se o comando não estiver disponível
+        }
+        if (disposed) return;
+        try {
+          const dev = await invoke<PerformanceDevices>("get_performance_devices");
+          if (!disposed && dev && typeof dev === "object") {
+            setFlyoutDevices(dev);
+            const adapters = Array.isArray(dev.adapters?.value) ? dev.adapters.value : [];
+            let dl = 0;
+            let ul = 0;
+            let hasNet = false;
+            for (const adapter of adapters) {
+              if (typeof adapter?.receivedBps?.value === "number" && Number.isFinite(adapter.receivedBps.value)) {
+                dl += adapter.receivedBps.value;
+                hasNet = true;
+              }
+              if (typeof adapter?.sentBps?.value === "number" && Number.isFinite(adapter.sentBps.value)) {
+                ul += adapter.sentBps.value;
+                hasNet = true;
+              }
+            }
+            if (hasNet) {
+              setFlyoutMetricHistories(prev => ({
+                ...prev,
+                "net.download": [...(prev["net.download"] ?? []), Math.round(dl)].slice(-20),
+                "net.upload": [...(prev["net.upload"] ?? []), Math.round(ul)].slice(-20),
+              }));
+            }
+          }
+        } catch {
+          // Continua silencioso no flyout
+        }
+      } finally {
+        thermalInFlight = false;
       }
     };
     timers.push(

@@ -142,7 +142,11 @@ pub fn run() {
                 if window.label() == "main" {
                     api.prevent_close();
                     if tray::should_minimize_on_close() {
-                        let _ = window.emit("pulse://foreground-changed", false);
+                        let _ = window.app_handle().emit_to(
+                            window.label(),
+                            "pulse://foreground-changed",
+                            false,
+                        );
                         let _ = window.hide();
                         if let Some(wv) = window.app_handle().get_webview_window("main") {
                             webview_memory::on_window_hidden(&wv);
@@ -164,8 +168,15 @@ pub fn run() {
                     if window.label() == "launcher" {
                         custom_dock::set_dock_hold(false);
                     }
-                    let _ = window.emit("pulse://foreground-changed", false);
+                    let _ = window.app_handle().emit_to(
+                        window.label(),
+                        "pulse://foreground-changed",
+                        false,
+                    );
                     let _ = window.hide();
+                    if let Some(wv) = window.app_handle().get_webview_window(window.label()) {
+                        webview_memory::on_window_hidden(&wv);
+                    }
                 }
                 // `"files"` fecha de verdade (sem prevent_close) para liberar
                 // o WebView2 do Explorador de Arquivos quando o usuário sair.
@@ -206,7 +217,11 @@ pub fn run() {
                         );
                     }
                 }
-                let _ = window.emit("pulse://foreground-changed", *focused);
+                let _ = window.app_handle().emit_to(
+                    window.label(),
+                    "pulse://foreground-changed",
+                    *focused,
+                );
                 if !*focused && window.label() == "launcher" {
                     // Fecha o Pulse Runner ao perder o foco e libera a Dock presa
                     // por ele (senão ela ficava visível sozinha, sem o runner).

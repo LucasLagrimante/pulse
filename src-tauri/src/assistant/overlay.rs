@@ -593,9 +593,6 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
     #[cfg(windows)]
     {
         let Some(h) = hwnd_of(&w) else { return true };
-        // O overlay mostra com `ShowWindow` direto: avisa o WebView2 para o
-        // documento voltar a ser visível (rAF e timers) antes de aparecer.
-        crate::webview_memory::on_window_shown(&w);
         let before = win::foreground();
         let (area, scale) = win::target_work_area();
         let pw = (width.clamp(48.0, 480.0) * scale).round() as i32;
@@ -621,6 +618,11 @@ pub fn show(app: &AppHandle, width: f64, height: f64) -> bool {
         }
         let rect = (x, y, pw, ph);
         let visible = w.is_visible().unwrap_or(false);
+        // Só acorda o WebView2 quando está oculto ou suspenso: `tick()` chama
+        // `show()` 5x/s para acompanhar a Dock e não deve postar `Resume` toda vez.
+        if !visible || crate::webview_memory::is_suspended(w.label()) {
+            crate::webview_memory::on_window_shown(&w);
+        }
         let mut last = LAST_RECT.lock().unwrap_or_else(|e| e.into_inner());
         if visible && *last == Some(rect) {
             // Mesmo lugar e tamanho: reposicionar só faria a janela piscar.

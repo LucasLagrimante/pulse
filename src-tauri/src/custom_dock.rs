@@ -363,8 +363,11 @@ pub fn hide_shell_popup() {
     if let Some(app) = clone_app_handle() {
         tauri::async_runtime::spawn(async move {
             if let Some(flyout) = app.get_webview_window("tray-flyout") {
-                let _ = flyout.emit("pulse://foreground-changed", false);
-                let _ = flyout.hide();
+                if flyout.is_visible().unwrap_or(false) {
+                    let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", false);
+                    let _ = flyout.hide();
+                    crate::webview_memory::on_window_hidden(&flyout);
+                }
             }
             if let Ok(mut mode) = popup_mode_slot().lock() {
                 mode.clear();
@@ -496,8 +499,9 @@ fn toggle_shell_popup(
 
         if was_visible && same_mode {
             clear_popup_anchor();
-            let _ = flyout.emit("pulse://foreground-changed", false);
+            let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", false);
             let _ = flyout.hide();
+            crate::webview_memory::on_window_hidden(&flyout);
             return;
         }
         if let Ok(mut g) = mode_slot.lock() {
@@ -536,7 +540,7 @@ fn toggle_shell_popup(
         let pos_y = popup_y_for_anchor(PopupAnchor { edge, monitor }, logical_h, s);
 
         crate::webview_memory::on_window_shown(&flyout);
-        let _ = flyout.emit("pulse://flyout-mode", mode);
+        let _ = app.emit_to("tray-flyout", "pulse://flyout-mode", mode);
         // O tamanho muda por modo: recorta de novo antes de mostrar.
         crate::window_shape::apply_rounded(&flyout, 20.0);
         let _ = flyout.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(
@@ -544,7 +548,7 @@ fn toggle_shell_popup(
         )));
         let _ = flyout.show();
         let _ = flyout.set_focus();
-        let _ = flyout.emit("pulse://foreground-changed", true);
+        let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", true);
     });
 }
 

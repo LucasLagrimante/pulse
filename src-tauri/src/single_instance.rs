@@ -2,15 +2,32 @@
 pub mod windows {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::OnceLock;
 
     type Handle = *mut std::ffi::c_void;
     type Hwnd = *mut std::ffi::c_void;
     type Bool = i32;
     type Dword = u32;
     type Lpcwstr = *const u16;
+    type FocusHandler = Box<dyn Fn() + Send + Sync>;
 
     const ERROR_ALREADY_EXISTS: Dword = 183;
     const SW_RESTORE: i32 = 9;
+    const EVENT_MODIFY_STATE: Dword = 0x0002;
+    const SDDL_REVISION_1: Dword = 1;
+    const INFINITE: Dword = 0xFFFF_FFFF;
+    const WAIT_OBJECT_0: Dword = 0;
+
+    static FOCUS_HANDLER: OnceLock<FocusHandler> = OnceLock::new();
+    static PENDING_FOCUS: AtomicBool = AtomicBool::new(false);
+
+    #[repr(C)]
+    struct SecurityAttributes {
+        n_length: Dword,
+        lp_security_descriptor: *mut std::ffi::c_void,
+        b_inherit_handle: Bool,
+    }
 
     extern "system" {
         fn CreateMutexW(
@@ -18,11 +35,138 @@ pub mod windows {
             b_initial_owner: Bool,
             lp_name: Lpcwstr,
         ) -> Handle;
+        fn CreateEventW(
+            lp_event_attributes: *const SecurityAttributes,
+            b_manual_reset: Bool,
+            b_initial_state: Bool,
+            lp_name: Lpcwstr,
+        ) -> Handle;
+        fn OpenEventW(dw_desired_access: Dword, b_inherit_handle: Bool, lp_name: Lpcwstr)
+            -> Handle;
+        fn SetEvent(h_event: Handle) -> Bool;
+        fn WaitForSingleObject(h_handle: Handle, dw_milliseconds: Dword) -> Dword;
         fn GetLastError() -> Dword;
         fn CloseHandle(h_object: Handle) -> Bool;
+        fn LocalFree(h_mem: *mut std::ffi::c_void) -> *mut std::ffi::c_void;
         fn FindWindowW(lp_class_name: Lpcwstr, lp_window_name: Lpcwstr) -> Hwnd;
         fn ShowWindow(h_wnd: Hwnd, n_cmd_show: i32) -> Bool;
         fn SetForegroundWindow(h_wnd: Hwnd) -> Bool;
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            string_security_descriptor: Lpcwstr,
+            string_sd_revision: Dword,
+            security_descriptor: *mut *mut std::ffi::c_void,
+            security_descriptor_size: *mut Dword,
+        ) -> Bool;
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        OsStr::new(s)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    fn show_event_name(mutex_name: &str) -> String {
+        format!("{mutex_name}_ShowMain")
+    }
+
+    fn request_focus() {
+        match FOCUS_HANDLER.get() {
+            Some(handler) => handler(),
+            None => PENDING_FOCUS.store(true, Ordering::SeqCst),
+        }
+    }
+
+    /// Registra a ação de "trazer o Pulse para a frente" no processo dono.
+    /// Funciona mesmo quando o Pulse roda elevado (Admin) e a 2ª instância
+    /// foi aberta sem elevação (atravessa UIPI via Named Event).
+    pub fn set_focus_handler(handler: impl Fn() + Send + Sync + 'static) {
+        if FOCUS_HANDLER.set(Box::new(handler)).is_ok()
+            && PENDING_FOCUS.swap(false, Ordering::SeqCst)
+        {
+            request_focus();
+        }
+    }
+
+    fn create_cross_uipi_event(event_name: &str) -> Handle {
+        // Permite `EVENT_MODIFY_STATE` (0x0002) e `SYNCHRONIZE` (0x00100000) ao
+        // usuário autenticado na sessão e marca Low Mandatory Label para que uma
+        // 2ª instância não-elevada (Medium) consiga sinalizar o Pulse elevado (High).
+        let sddl = wide("D:(A;;GA;;;OW)(A;;0x00100002;;;AU)S:(ML;;NW;;;LW)");
+        let mut sd: *mut std::ffi::c_void = std::ptr::null_mut();
+        let name_w = wide(event_name);
+        unsafe {
+            let ok = ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                sddl.as_ptr(),
+                SDDL_REVISION_1,
+                &mut sd,
+                std::ptr::null_mut(),
+            );
+            let sa = if ok != 0 && !sd.is_null() {
+                Some(SecurityAttributes {
+                    n_length: std::mem::size_of::<SecurityAttributes>() as Dword,
+                    lp_security_descriptor: sd,
+                    b_inherit_handle: 0,
+                })
+            } else {
+                None
+            };
+            let sa_ptr = sa
+                .as_ref()
+                .map(|s| s as *const SecurityAttributes)
+                .unwrap_or(std::ptr::null());
+            let ev = CreateEventW(sa_ptr, 0, 0, name_w.as_ptr());
+            if !sd.is_null() {
+                LocalFree(sd);
+            }
+            ev
+        }
+    }
+
+    fn start_focus_listener(mutex_name: &str) -> Handle {
+        let ev = create_cross_uipi_event(&show_event_name(mutex_name));
+        if ev.is_null() {
+            return std::ptr::null_mut();
+        }
+        let raw = ev as usize;
+        let _ = std::thread::Builder::new()
+            .name("pulse-single-instance-win".into())
+            .spawn(move || {
+                let handle = raw as Handle;
+                loop {
+                    let wait = unsafe { WaitForSingleObject(handle, INFINITE) };
+                    if wait != WAIT_OBJECT_0 {
+                        break;
+                    }
+                    request_focus();
+                }
+            });
+        ev
+    }
+
+    fn signal_existing(mutex_name: &str) {
+        let name_w = wide(&show_event_name(mutex_name));
+        unsafe {
+            let ev = OpenEventW(EVENT_MODIFY_STATE, 0, name_w.as_ptr());
+            if !ev.is_null() {
+                let signaled = SetEvent(ev) != 0;
+                CloseHandle(ev);
+                if signaled {
+                    return;
+                }
+            }
+            // Fallback para instâncias antigas sem o Named Event.
+            let title = wide("Pulse");
+            let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
+            if !hwnd.is_null() {
+                ShowWindow(hwnd, SW_RESTORE);
+                SetForegroundWindow(hwnd);
+            }
+        }
     }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,34 +177,25 @@ pub mod windows {
 
     pub struct InstanceGuard {
         handle: Handle,
+        show_event: Handle,
     }
 
     impl InstanceGuard {
         pub fn acquire(name: &str) -> Result<Self, AcquireError> {
-            let wide_name: Vec<u16> = OsStr::new(name)
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
+            let wide_name = wide(name);
             let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 1, wide_name.as_ptr()) };
             if handle.is_null() {
                 return Err(AcquireError::CreationFailed);
             }
             if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+                signal_existing(name);
                 unsafe {
-                    let title: Vec<u16> = OsStr::new("Pulse")
-                        .encode_wide()
-                        .chain(std::iter::once(0))
-                        .collect();
-                    let hwnd = FindWindowW(std::ptr::null(), title.as_ptr());
-                    if !hwnd.is_null() {
-                        ShowWindow(hwnd, SW_RESTORE);
-                        SetForegroundWindow(hwnd);
-                    }
                     CloseHandle(handle);
                 }
                 return Err(AcquireError::AlreadyRunning);
             }
-            Ok(Self { handle })
+            let show_event = start_focus_listener(name);
+            Ok(Self { handle, show_event })
         }
 
         /// Usado pela cópia elevada do Pulse: a instância anterior ainda está
@@ -70,10 +205,7 @@ pub mod windows {
             name: &str,
             timeout: std::time::Duration,
         ) -> Result<Self, AcquireError> {
-            let wide_name: Vec<u16> = OsStr::new(name)
-                .encode_wide()
-                .chain(std::iter::once(0))
-                .collect();
+            let wide_name = wide(name);
             let started = std::time::Instant::now();
             while started.elapsed() < timeout {
                 let handle = unsafe { CreateMutexW(std::ptr::null_mut(), 1, wide_name.as_ptr()) };
@@ -81,7 +213,8 @@ pub mod windows {
                     return Err(AcquireError::CreationFailed);
                 }
                 if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
-                    return Ok(Self { handle });
+                    let show_event = start_focus_listener(name);
+                    return Ok(Self { handle, show_event });
                 }
                 unsafe {
                     CloseHandle(handle);
@@ -94,6 +227,11 @@ pub mod windows {
 
     impl Drop for InstanceGuard {
         fn drop(&mut self) {
+            if !self.show_event.is_null() {
+                unsafe {
+                    CloseHandle(self.show_event);
+                }
+            }
             if !self.handle.is_null() {
                 unsafe {
                     CloseHandle(self.handle);

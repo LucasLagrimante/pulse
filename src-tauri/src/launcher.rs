@@ -308,8 +308,12 @@ pub fn toggle_launcher_window(app: &AppHandle) {
     if !diag.no_dock && window.is_visible().unwrap_or(false) {
         crate::custom_dock::set_dock_hold(true);
     }
-    let _ = window.emit("pulse://foreground-changed", true);
-    let _ = window.emit(EVENT_LAUNCHER_OPENED, ());
+    let _ = window
+        .app_handle()
+        .emit_to(window.label(), "pulse://foreground-changed", true);
+    let _ = window
+        .app_handle()
+        .emit_to(window.label(), EVENT_LAUNCHER_OPENED, ());
 
     // O WebView2 suspende o renderer enquanto a janela está oculta: o `emit`
     // feito logo após `show()` chega antes de o JS voltar a rodar e o reset da
@@ -575,7 +579,9 @@ mod focus {
 pub fn hide_launcher_window(app: &AppHandle) {
     crate::custom_dock::set_dock_hold(false);
     if let Some(window) = app.get_webview_window(LAUNCHER_WINDOW_LABEL) {
-        let _ = window.emit("pulse://foreground-changed", false);
+        let _ = window
+            .app_handle()
+            .emit_to(window.label(), "pulse://foreground-changed", false);
         let _ = window.hide();
         crate::webview_memory::on_window_hidden(&window);
     }

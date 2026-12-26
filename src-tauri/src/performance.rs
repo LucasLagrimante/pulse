@@ -1,5 +1,10 @@
 use serde::Serialize;
-use std::time::Instant;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+const PERFORMANCE_CACHE_TTL: Duration = Duration::from_secs(3);
+static PERFORMANCE_CACHE: Mutex<Option<(Instant, PerformanceDetails)>> = Mutex::new(None);
+static PERFORMANCE_COLLECT_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -36,6 +41,37 @@ pub mod linux;
 mod macos;
 
 pub fn get_performance_details_sync() -> PerformanceDetails {
+    get_performance_details_sync_cached().0
+}
+
+fn get_performance_details_sync_cached() -> (PerformanceDetails, bool) {
+    if let Ok(guard) = PERFORMANCE_CACHE.lock() {
+        if let Some((collected_at, cached)) = guard.as_ref() {
+            if collected_at.elapsed() < PERFORMANCE_CACHE_TTL {
+                return (cached.clone(), true);
+            }
+        }
+    }
+    // Serializa coletas concorrentes (double-checked locking): uma rajada de
+    // chamadas IPC após acordar do `TrySuspend` dispara só um subprocesso.
+    let _collect_guard = PERFORMANCE_COLLECT_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Ok(guard) = PERFORMANCE_CACHE.lock() {
+        if let Some((collected_at, cached)) = guard.as_ref() {
+            if collected_at.elapsed() < PERFORMANCE_CACHE_TTL {
+                return (cached.clone(), true);
+            }
+        }
+    }
+    let fresh = collect_performance_details_uncached();
+    if let Ok(mut guard) = PERFORMANCE_CACHE.lock() {
+        *guard = Some((Instant::now(), fresh.clone()));
+    }
+    (fresh, false)
+}
+
+fn collect_performance_details_uncached() -> PerformanceDetails {
     #[cfg(windows)]
     {
         windows_details()
@@ -383,12 +419,21 @@ fn sanitize_id(raw: &str) -> String {
 }
 
 #[tauri::command]
-pub async fn get_performance_details(app: tauri::AppHandle) -> PerformanceDetails {
+pub async fn get_performance_details(
+    app: tauri::AppHandle,
+    window: tauri::WebviewWindow,
+) -> PerformanceDetails {
     let started = Instant::now();
-    let details = tauri::async_runtime::spawn_blocking(get_performance_details_sync)
-        .await
-        .unwrap_or_else(|_| unavailable("Falha na execução em segundo plano"));
-    crate::debug::record("performance_details", started.elapsed().as_millis(), Ok(()));
+    let (details, from_cache) =
+        tauri::async_runtime::spawn_blocking(get_performance_details_sync_cached)
+            .await
+            .unwrap_or_else(|_| (unavailable("Falha na execução em segundo plano"), false));
+    crate::debug::record_message(
+        "performance_details",
+        started.elapsed().as_millis(),
+        "ok",
+        &format!("window={} cached={from_cache}", window.label()),
+    );
     // Tooltip do tray de carona na leitura que a UI já pediu: zero
     // subprocesso extra, só reaproveita os sensores recém-coletados.
     if let Some(tray) = app.tray_by_id("main-tray") {

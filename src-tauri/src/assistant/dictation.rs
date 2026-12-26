@@ -76,9 +76,14 @@ impl DictationState {
     }
 }
 
+/// Tempo máximo tolerado em fase `"transcribing"`/`"polishing"` antes de o
+/// próximo atalho destravar o ditado (protege contra travamento do processo de voz).
+const STUCK_PHASE_TIMEOUT: Duration = Duration::from_secs(45);
+
 struct Runtime {
     active: bool,
     state: DictationState,
+    phase_changed_at: Option<Instant>,
     app: Option<AppHandle>,
     /// Arquivo pedido ao processo de voz para guardar o áudio deste ditado.
     audio_file: Option<String>,
@@ -94,6 +99,7 @@ fn rt() -> &'static Mutex<Runtime> {
         Mutex::new(Runtime {
             active: false,
             state: DictationState::idle(),
+            phase_changed_at: None,
             app: None,
             audio_file: None,
             stt_model: None,
@@ -133,9 +139,18 @@ fn emit_changed() {
 
 fn set_state(state: DictationState) {
     if let Ok(mut guard) = rt().lock() {
+        if guard.state.phase != state.phase {
+            guard.phase_changed_at = Some(Instant::now());
+        }
         guard.state = state.clone();
     }
     emit_state(&state);
+}
+
+fn phase_elapsed() -> Option<Duration> {
+    rt().lock()
+        .ok()
+        .and_then(|g| g.phase_changed_at.map(|t| t.elapsed()))
 }
 
 /// Alterna o ditado: se ocioso, começa a ouvir; se ouvindo, encerra e transcreve.
@@ -144,12 +159,55 @@ pub fn toggle(app: &AppHandle) -> Result<DictationState, String> {
     let phase = current_state().phase;
     match phase.as_str() {
         "listening" => {
-            stop_and_transcribe()?;
+            if let Err(e) = stop_and_transcribe() {
+                crate::debug::record_failure(
+                    "dictation_toggle",
+                    0,
+                    crate::debug::Failure::new("Falha ao encerrar a gravação do ditado")
+                        .stage("stop")
+                        .detail(e.clone()),
+                );
+                cancel_inner(true);
+                return Err(e);
+            }
             Ok(current_state())
         }
-        "transcribing" | "polishing" => Ok(current_state()),
+        "transcribing" | "polishing" => {
+            if phase_elapsed().is_some_and(|d| d >= STUCK_PHASE_TIMEOUT) {
+                crate::debug::record_failure(
+                    "dictation_toggle",
+                    0,
+                    crate::debug::Failure::new(
+                        "Ditado destravado após tempo excedido na transcrição",
+                    )
+                    .stage("watchdog")
+                    .detail(format!("phase={phase}")),
+                );
+                cancel_inner(false);
+                if let Err(e) = start(app) {
+                    crate::debug::record_failure(
+                        "dictation_start",
+                        0,
+                        crate::debug::Failure::new("Falha ao iniciar o ditado")
+                            .stage("start")
+                            .detail(e.clone()),
+                    );
+                    return Err(e);
+                }
+            }
+            Ok(current_state())
+        }
         _ => {
-            start(app)?;
+            if let Err(e) = start(app) {
+                crate::debug::record_failure(
+                    "dictation_start",
+                    0,
+                    crate::debug::Failure::new("Falha ao iniciar o ditado")
+                        .stage("start")
+                        .detail(e.clone()),
+                );
+                return Err(e);
+            }
             Ok(current_state())
         }
     }
@@ -192,10 +250,19 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         last_error: None,
         post_processed: false,
     };
-    set_state(next);
     overlay::set_anchor(overlay::Anchor::BottomCenter);
     overlay::set_pill(true);
+    // Acorda o WebView2 do overlay antes de emitir o estado para o evento não
+    // se perder enquanto o renderer ainda está saindo do `TrySuspend`.
     let _ = overlay::show(app, 176.0, 42.0);
+    set_state(next.clone());
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(120));
+        let st = current_state();
+        if st.phase == "listening" {
+            emit_state(&st);
+        }
+    });
     if let Err(e) = host::send(&Command::ListenStart {
         wait_seconds: 25.0,
         max_seconds: 60.0,
@@ -215,6 +282,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
         overlay::hide(app);
         return Err(e);
     }
+    crate::debug::record("dictation_start", 0, Ok(()));
     Ok(())
 }
 
@@ -319,18 +387,71 @@ pub fn on_host_event(event: &host::protocol::Event) -> bool {
             }
             true
         }
-        Event::Error { stage, message, .. } if stage == "listen" || stage == "stt" => {
+        Event::Error { stage, message, .. }
+            if matches!(
+                stage.as_str(),
+                "listen" | "stt" | "microphone" | "microphone_stream" | "asr"
+            ) =>
+        {
             if let Ok(mut guard) = rt().lock() {
                 guard.active = false;
             }
             discard_audio();
+            crate::debug::record_failure(
+                "dictation_host_error",
+                0,
+                crate::debug::Failure::new("Falha no processo de voz durante o ditado")
+                    .stage(stage.clone())
+                    .detail(message.clone()),
+            );
             set_state(DictationState {
                 phase: "error".into(),
                 last_error: Some(message.clone()),
                 ..DictationState::default()
             });
             schedule_overlay_hide(Duration::from_secs(3));
-            true
+            // `microphone`/`microphone_stream` também são tratados pela sessão do
+            // assistente (`fail()`); consumir o evento a deixava presa em
+            // `listening`. `listen`/`stt`/`asr` continuam exclusivos do ditado.
+            !matches!(stage.as_str(), "microphone" | "microphone_stream")
+        }
+        Event::AsrState { state, error } if state == "unloaded" => {
+            // O processo de voz encerrou/caiu no meio de um ditado: libera o
+            // estado ativo para o próximo atalho não ficar preso para sempre.
+            if let Ok(mut guard) = rt().lock() {
+                guard.active = false;
+            }
+            discard_audio();
+            let detail = error
+                .clone()
+                .unwrap_or_else(|| "O processo de voz encerrou durante o ditado.".into());
+            crate::debug::record_failure(
+                "dictation_host_unloaded",
+                0,
+                crate::debug::Failure::new("Processo de voz encerrou durante o ditado")
+                    .stage("host_exit")
+                    .detail(detail.clone()),
+            );
+            set_state(DictationState {
+                phase: "error".into(),
+                last_error: Some(detail),
+                ..DictationState::default()
+            });
+            schedule_overlay_hide(Duration::from_secs(3));
+            // Retorna `false` para `session::on_host_event` também atualizar o
+            // estado do modelo de voz para `unloaded`.
+            false
+        }
+        Event::Unloaded => {
+            if let Ok(mut guard) = rt().lock() {
+                guard.active = false;
+            }
+            discard_audio();
+            set_state(DictationState::idle());
+            if let Some(app) = rt().lock().ok().and_then(|g| g.app.clone()) {
+                overlay::hide(&app);
+            }
+            false
         }
         _ => false,
     }
@@ -1884,6 +2005,47 @@ mod tests {
     fn strips_think_blocks_and_invisible_chars() {
         let raw = "<think>raciocinando aqui</think>\n\u{200B}Olá, mundo!\u{FEFF}";
         assert_eq!(strip_think_blocks(raw), "Olá, mundo!");
+    }
+
+    #[test]
+    fn host_microphone_error_and_unload_clear_active_dictation() {
+        use host::protocol::Event;
+        {
+            let mut g = rt().lock().unwrap();
+            g.active = true;
+            g.state = DictationState {
+                phase: "listening".into(),
+                ..DictationState::default()
+            };
+        }
+        // A sessão do assistente também precisa ver este erro (fail()).
+        assert!(!on_host_event(&Event::Error {
+            stage: "microphone".into(),
+            message: "Microfone indisponível".into(),
+            id: None,
+        }));
+        assert!(!is_active());
+        assert_eq!(current_state().phase, "error");
+
+        {
+            let mut g = rt().lock().unwrap();
+            g.active = true;
+            g.state = DictationState {
+                phase: "transcribing".into(),
+                ..DictationState::default()
+            };
+        }
+        // `AsrState { state: "unloaded" }` devolve `false` para também atualizar `session`,
+        // mas precisa limpar `active` para o próximo atalho não ficar preso.
+        assert!(!on_host_event(&Event::AsrState {
+            state: "unloaded".into(),
+            error: None,
+        }));
+        assert!(!is_active());
+        assert_eq!(current_state().phase, "error");
+
+        // Restaura estado limpo para outros testes no mesmo processo.
+        set_state(DictationState::idle());
     }
 
     #[test]
