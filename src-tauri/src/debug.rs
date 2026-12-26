@@ -16,6 +16,10 @@ const MAX_ENTRIES: usize = 500;
 const LOG_RETENTION_DAYS: i64 = 7;
 /// Teto por arquivo diário: um laço de erro não pode encher o disco.
 const MAX_LOG_FILE_BYTES: u64 = 10 * 1024 * 1024;
+/// Arquivos extras do mesmo dia (`debug-AAAA-MM-DD.1.jsonl`…). Encher o teto
+/// do arquivo base silenciava o resto do dia; rotacionar mantém a auditoria
+/// viva com o disco ainda limitado a `MAX_LOG_FILE_BYTES * (1 + MAX_LOG_ROTATIONS)`.
+const MAX_LOG_ROTATIONS: u32 = 4;
 const MAX_MESSAGE_CHARS: usize = 320;
 const MAX_DETAIL_CHARS: usize = 600;
 const MAX_CONTEXT_CHARS: usize = 200;
@@ -193,11 +197,35 @@ pub fn context_window(payload: &str, byte_offset: usize, radius: usize) -> Strin
     )
 }
 
-fn log_file_for(dir: &Path, date: chrono::NaiveDate) -> PathBuf {
-    dir.join(format!("debug-{}.jsonl", date.format("%Y-%m-%d")))
+fn log_file_for(dir: &Path, date: chrono::NaiveDate, rotation: u32) -> PathBuf {
+    let day = date.format("%Y-%m-%d");
+    if rotation == 0 {
+        dir.join(format!("debug-{day}.jsonl"))
+    } else {
+        dir.join(format!("debug-{day}.{rotation}.jsonl"))
+    }
 }
 
-/// Apaga `debug-AAAA-MM-DD.jsonl` mais antigos que a retenção. Outros arquivos
+/// Data de um arquivo de log diário (base ou rotacionado); `None` para
+/// qualquer outro arquivo da pasta.
+fn log_date_from_name(name: &str) -> Option<chrono::NaiveDate> {
+    let rest = name.strip_prefix("debug-")?.strip_suffix(".jsonl")?;
+    let day = rest.split('.').next()?;
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()
+}
+
+/// Próximo arquivo do dia abaixo do teto; `None` quando todas as rotações
+/// encheram (o disco não passa do limite do dia).
+fn next_log_file(dir: &Path, date: chrono::NaiveDate, max_bytes: u64) -> Option<PathBuf> {
+    (0..=MAX_LOG_ROTATIONS)
+        .map(|rotation| log_file_for(dir, date, rotation))
+        .find(|path| match fs::metadata(path) {
+            Ok(meta) => meta.len() < max_bytes,
+            Err(_) => true,
+        })
+}
+
+/// Apaga `debug-AAAA-MM-DD*.jsonl` mais antigos que a retenção. Outros arquivos
 /// da pasta nunca são tocados.
 fn prune_old_logs(dir: &Path, today: chrono::NaiveDate) {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -206,11 +234,7 @@ fn prune_old_logs(dir: &Path, today: chrono::NaiveDate) {
     for entry in entries.flatten() {
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
-        let Some(date) = name
-            .strip_prefix("debug-")
-            .and_then(|rest| rest.strip_suffix(".jsonl"))
-            .and_then(|date| chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok())
-        else {
+        let Some(date) = log_date_from_name(name) else {
             continue;
         };
         if (today - date).num_days() >= LOG_RETENTION_DAYS {
@@ -229,10 +253,10 @@ fn persist_entry(entry: &DebugEntry) {
     if fs::create_dir_all(&dir).is_err() {
         return;
     }
-    let path = log_file_for(&dir, chrono::Local::now().date_naive());
-    if fs::metadata(&path).is_ok_and(|meta| meta.len() >= MAX_LOG_FILE_BYTES) {
+    let Some(path) = next_log_file(&dir, chrono::Local::now().date_naive(), MAX_LOG_FILE_BYTES)
+    else {
         return;
-    }
+    };
     let line = PersistedEntry {
         entry,
         app_version: env!("CARGO_PKG_VERSION"),
@@ -459,7 +483,8 @@ pub fn clear_debug_log() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        category_for, context_window, log_file_for, prune_old_logs, sanitize_text, DebugEntry,
+        category_for, context_window, log_date_from_name, log_file_for, next_log_file,
+        prune_old_logs, sanitize_text, DebugEntry, MAX_LOG_ROTATIONS,
     };
     use chrono::NaiveDate;
 
@@ -540,16 +565,60 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pulse-debug-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let today = NaiveDate::from_ymd_opt(2026, 11, 13).unwrap();
-        let old = log_file_for(&dir, NaiveDate::from_ymd_opt(2026, 11, 6).unwrap());
-        let recent = log_file_for(&dir, NaiveDate::from_ymd_opt(2026, 11, 7).unwrap());
+        let old = log_file_for(&dir, NaiveDate::from_ymd_opt(2026, 11, 6).unwrap(), 0);
+        let old_rotated = log_file_for(&dir, NaiveDate::from_ymd_opt(2026, 11, 6).unwrap(), 1);
+        let recent = log_file_for(&dir, NaiveDate::from_ymd_opt(2026, 11, 7).unwrap(), 0);
         let other = dir.join("notas.jsonl");
-        for path in [&old, &recent, &other] {
+        for path in [&old, &old_rotated, &recent, &other] {
             std::fs::write(path, "{}\n").unwrap();
         }
         prune_old_logs(&dir, today);
         assert!(!old.exists());
+        assert!(!old_rotated.exists());
         assert!(recent.exists());
         assert!(other.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn log_date_recognizes_rotated_files_only() {
+        let date = NaiveDate::from_ymd_opt(2026, 11, 13).unwrap();
+        assert_eq!(log_date_from_name("debug-2026-11-13.jsonl"), Some(date));
+        assert_eq!(log_date_from_name("debug-2026-11-13.2.jsonl"), Some(date));
+        assert_eq!(log_date_from_name("notas.jsonl"), None);
+        assert_eq!(log_date_from_name("debug-2026-11-13.txt"), None);
+        assert_eq!(log_date_from_name("debug-resumo.jsonl"), None);
+    }
+
+    #[test]
+    fn rotates_to_next_file_when_the_day_file_is_full() {
+        let dir = std::env::temp_dir().join(format!("pulse-debug-rotate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let date = NaiveDate::from_ymd_opt(2026, 11, 13).unwrap();
+        let limit = 16u64;
+        assert_eq!(
+            next_log_file(&dir, date, limit),
+            Some(log_file_for(&dir, date, 0)),
+            "sem arquivo do dia, escreve no base"
+        );
+        for rotation in 0..=MAX_LOG_ROTATIONS {
+            std::fs::write(
+                log_file_for(&dir, date, rotation),
+                "x".repeat(limit as usize),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            next_log_file(&dir, date, limit),
+            None,
+            "teto de todas as rotações: para em vez de crescer sem limite"
+        );
+        std::fs::write(log_file_for(&dir, date, 1), "curto").unwrap();
+        assert_eq!(
+            next_log_file(&dir, date, limit),
+            Some(log_file_for(&dir, date, 1)),
+            "rotação com folga volta a aceitar o dia"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -345,6 +345,18 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   `discoveries/2026-12-26-laco-foco-tray-flyout.md`. Coluna por módulo segue pendente: exige UI
   dirigida, sessão manual.
 
+  **Progresso (2026-12-26, log de debug saturado, issue #148):** o mesmo laço de 12:39:20 encheu o
+  teto de 10 MiB do `debug-2026-12-26.jsonl` (10.485.965 bytes) às 12:42:44 e, a partir daí,
+  `persist_entry` parou de gravar pelo resto do dia — o app seguiu rodando (mesmos PIDs,
+  `debug-mode`=1, `win-key-trace.log` escrevendo às 14:57) sem um único evento novo, nem
+  `peripheral_battery` (~17 s). Sem rotação, um laço (ou qualquer defeito de tarde) deixa a
+  aceite da #136 cega: a ausência de `webview_memory::resume` no arquivo pareceria estado limpo.
+  Correção na issue #148: rotação `debug-AAAA-MM-DD.1..4.jsonl` quando o arquivo base enche (teto de
+  50 MB/dia), poda por retenção reconhecendo as rotações, `next_log_file` e `log_date_from_name`
+  puros e testados (rotaciona, para no limite das rotações, aceita rotação com folga). Descoberta em
+  `discoveries/2026-12-26-log-debug-satura-e-cala-o-dia.md`. Coluna por módulo segue pendente: exige
+  UI dirigida, sessão manual.
+
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
   Fechado em 2026-12-05: `src/bootTimeline.ts` cronometra o arranque só em memória
