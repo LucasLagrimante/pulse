@@ -343,6 +343,27 @@ Leitura:
   última amostra pertence a outro boot. Sem citar o relançamento no `note`, as
   duas parecem 5h37 do mesmo boot quando a segunda é 4h47 de outro.
 
+### Amostra 2026-12-27 (v1.16.7 — bandeja pós-arranque, janela nunca exibida)
+
+Boot em bandeja depois do auto-update 1.16.5 → 1.16.7 (07:39 BRT), com
+`webview_memory::hidden` + `suspend` ok em `main` e `tray-flyout`. A janela
+principal não foi exibida nenhuma vez desde o arranque, então o número é o piso
+do estado oculto, não o repouso pós-uso.
+
+| coleta (BRT) | desde o arranque | processos | WorkingSet méd | privada méd | CPU (% 1 núcleo) |
+| --- | --- | --- | --- | --- | --- |
+| 08:05 | ~26 min | 12 | 160,7 MB | 267,4 MB | 0,9% |
+
+Leitura:
+
+- **Dentro da meta revisada da issue #136** (WS ≤ 250 MB, privada ≤ 450–500 MB):
+  160,7 MB e 267,4 MB, os menores valores da série na bandeja (196,8 / 383,6 MB
+  na v1.16.1, 325,6 / 1.684,9 MB na v1.16.2 pós-`show()`).
+- **Não responde o critério pós-`show()`**: o log de debug de hoje não tem
+  `main_window_show` nem `system_overview`, ou seja, a janela não foi aberta
+  desde o boot. O aceite (≤ 2% de um núcleo após abrir → usar → ocultar, 1h+ de
+  repouso) segue aguardando esse ciclo numa versão com rotação de log (1.16.6+).
+
 ## Por módulo
 
 Pendente. O ciclo de cron não dirige a UI do app instalado (abrir a janela

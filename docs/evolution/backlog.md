@@ -371,6 +371,14 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   e `resume_with_reason` zeram o contador; linha `webview_memory::suspend_retry` no log. Descoberta em
   `discoveries/2026-12-26-trysuspend-recusado-nunca-retenta.md`. Coluna por módulo segue pendente:
   exige UI dirigida, sessão manual.
+  **Progresso (2026-12-27, v1.16.7, bandeja pós-arranque):** amostra aos ~26 min do boot em bandeja
+  (auto-update 1.16.5 → 1.16.7 às 07:39 BRT; `webview_memory::hidden` + `suspend` ok em `main` e
+  `tray-flyout`, janela principal nunca exibida): 12 processos, WorkingSet 160,7 MB, privada
+  267,4 MB, **0,9% de um núcleo**. Fica dentro da meta revisada (WS ≤ 250 MB, privada ≤ 450–500 MB)
+  e é o menor WS/privada da série na bandeja (196,8/383,6 MB na 1.16.1) — é o piso do arranque
+  oculto, não o critério da issue: o ciclo pós-`show()` da `main` em 1.16.7 segue sem dados (o log
+  de debug de hoje não tem `main_window_show` nem `system_overview`). Coluna por módulo segue
+  pendente: exige UI dirigida, sessão manual.
 
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
