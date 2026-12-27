@@ -345,6 +345,49 @@ it("defers collection in the tray and refreshes as soon as the main window retur
   clearTimeoutSpy.mockRestore();
 });
 
+it("does not poll the Debug audit while the main window is out of the foreground", async () => {
+  vi.mocked(invoke).mockImplementation((command: string) => {
+    if (command === "get_current_window_label") return Promise.resolve("main") as never;
+    if (command === "is_current_window_foreground") return Promise.resolve(false) as never;
+    if (command === "get_debug_mode") return Promise.resolve(true) as never;
+    if (command === "get_debug_log") return Promise.resolve([]) as never;
+    if (command === "get_debug_audit_info") return Promise.resolve({}) as never;
+    if (command === "get_startup_registration") {
+      return Promise.resolve({ enabled: false }) as never;
+    }
+    if (command === "get_performance_details") return Promise.resolve({}) as never;
+    return Promise.resolve([]) as never;
+  });
+
+  const setIntervalSpy = vi.spyOn(window, "setInterval");
+  const debugPollIntervals = () =>
+    setIntervalSpy.mock.calls.filter(([, delay]) => delay === 2000).length;
+
+  render(<App />);
+
+  await waitFor(() => {
+    expect(registeredEventListeners["pulse://foreground-changed"]).toBeDefined();
+  });
+  const debugButton = await screen.findByRole("button", { name: /Debug/ });
+  const before = debugPollIntervals();
+
+  act(() => {
+    fireEvent.click(debugButton);
+  });
+  await waitFor(() => {
+    expect(invoke).toHaveBeenCalledWith("get_debug_log");
+  });
+  expect(debugPollIntervals()).toBe(before);
+
+  act(() => {
+    registeredEventListeners["pulse://foreground-changed"]({ payload: true });
+  });
+  await waitFor(() => {
+    expect(debugPollIntervals()).toBe(before + 1);
+  });
+  setIntervalSpy.mockRestore();
+});
+
 it("starts the initial collection with the splash active and reveals the main window when the boot ends", async () => {
   vi.mocked(invoke).mockImplementation((command: string) => {
     if (command === "get_current_window_label") return Promise.resolve("main") as never;

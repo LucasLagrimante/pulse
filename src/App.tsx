@@ -811,12 +811,14 @@ function MainApp({
   }, [activeArea, loadDebugAudit]);
 
   useEffect(() => {
-    if (activeArea !== "Debug" || !debugEnabled) return;
+    // `get_debug_log` devolve o buffer inteiro (até 500 entradas) a cada volta: em segundo
+    // plano o poll de 2 s só mantém o WebView ocupado e atrapalha o `TrySuspend` (#136).
+    if (activeArea !== "Debug" || !debugEnabled || isWindowForeground === false) return;
     const refreshTimer = window.setInterval(() => {
       void loadDebugAudit();
     }, 2000);
     return () => window.clearInterval(refreshTimer);
-  }, [activeArea, debugEnabled, loadDebugAudit]);
+  }, [activeArea, debugEnabled, isWindowForeground, loadDebugAudit]);
 
   // Modo Debug é lido uma vez no arranque; a aba Debug relê no `loadDebugAudit`
   // ao abrir. Antes o efeito dependia de `activeArea` e repetia o IPC a cada
@@ -1298,7 +1300,7 @@ function MainApp({
 
             {activeArea === "Rede e segurança" && (
               <Suspense fallback={<PulseLoading compact />}>
-                <NetworkSecurity />
+                <NetworkSecurity isForeground={isWindowForeground} />
               </Suspense>
             )}
 

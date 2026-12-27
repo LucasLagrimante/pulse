@@ -109,7 +109,11 @@ const SEVERITY_LABEL: Record<SignalSeverity, string> = {
 /* Componente                                                          */
 /* ------------------------------------------------------------------ */
 
-export function NetworkSecurity() {
+export function NetworkSecurity({
+  isForeground = null,
+}: {
+  isForeground?: boolean | null;
+} = {}) {
   const pc = usePlatformCopy();
   const [network, setNetwork] = useState<NetworkSnapshot | null>(null);
   const [posture, setPosture] = useState<SecurityPosture | null>(null);
@@ -140,11 +144,19 @@ export function NetworkSecurity() {
   }, []);
 
   useEffect(() => {
-    void loadNetwork();
     void loadPosture();
+  }, [loadPosture]);
+
+  // A coleta de conexões enumera sockets e resolve o processo de cada conexão (o cache do
+  // backend dura 2 s, menos que o intervalo de 3 s): rodando em segundo plano, mantém o
+  // WebView ocupado e segura o `TrySuspend` da janela oculta (issue #136). Fora do primeiro
+  // plano o poll para; `null`/`undefined` (testes, preview) mantém o comportamento antigo.
+  useEffect(() => {
+    if (isForeground === false) return;
+    void loadNetwork();
     const timer = window.setInterval(() => void loadNetwork(), CONNECTIONS_REFRESH_MS);
     return () => window.clearInterval(timer);
-  }, [loadNetwork, loadPosture]);
+  }, [isForeground, loadNetwork]);
 
   const processes = useMemo(() => {
     if (!network) return [];
