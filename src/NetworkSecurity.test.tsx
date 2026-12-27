@@ -313,4 +313,19 @@ describe("NetworkSecurity", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/protegido pelo Windows/)).not.toBeInTheDocument();
   });
+
+  it("pausa a coleta de conexões fora do primeiro plano e retoma ao voltar", async () => {
+    const { rerender } = render(<NetworkSecurity isForeground={false} />);
+
+    // Postura é uma coleta só (cache de 2 min no backend); a rede nem é pedida.
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("get_security_posture", { forceRefresh: false });
+    });
+    expect(invoke).not.toHaveBeenCalledWith("get_network_connections");
+
+    rerender(<NetworkSecurity isForeground={true} />);
+
+    expect(await screen.findByText("agente.exe")).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("get_network_connections");
+  });
 });
