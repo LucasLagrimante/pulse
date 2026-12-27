@@ -144,6 +144,10 @@ fn set_state(state: DictationState) {
         }
         guard.state = state.clone();
     }
+    // O ditado usa o processo de voz do assistente: cada transição mantém os
+    // modelos marcados como carregados e reinicia a contagem de ociosidade
+    // (sem isso o host ficava com o modelo residente até o app fechar).
+    super::session::note_host_activity();
     emit_state(&state);
 }
 

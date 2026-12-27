@@ -468,6 +468,10 @@ pub fn init(handle: AppHandle) {
                 overlay::set_pill(true);
                 overlay::show(app, overlay::SHORT_SIZE.0, overlay::SHORT_SIZE.1);
             }
+            // Ditado usa o mesmo processo de voz sem passar por `reset_state`:
+            // sem consultar o estado dele, a sessão ociosa descarregaria o host
+            // no meio da gravação.
+            let dictation_active = super::dictation::is_active();
             let (hide, unload) = with(|s| {
                 let hide = s.hide_at.is_some_and(|t| Instant::now() >= t);
                 if hide {
@@ -475,7 +479,7 @@ pub fn init(handle: AppHandle) {
                 }
                 let idle = s.last_activity.elapsed();
                 let unload =
-                    !s.unloaded && s.state.phase == "idle" && idle > Duration::from_secs(90);
+                    should_unload_voice(s.unloaded, &s.state.phase, idle, dictation_active);
                 if unload {
                     s.unloaded = true;
                 }
@@ -505,6 +509,36 @@ pub fn init(handle: AppHandle) {
 static CURATING: AtomicBool = AtomicBool::new(false);
 /// Conversa parada há tanto tempo: a curadoria automática pode rodar.
 const CURATE_AFTER_IDLE: Duration = Duration::from_secs(10 * 60);
+
+/// Sessão de voz parada há tanto tempo: os modelos saem da memória.
+const VOICE_IDLE_UNLOAD: Duration = Duration::from_secs(90);
+
+/// Decide se os modelos do processo de voz podem sair da memória agora.
+///
+/// `unloaded` nasce verdadeiro e volta a falso em `reset_state` e em
+/// `note_host_activity` (ditado). O ditado carrega o mesmo processo de voz sem
+/// passar por `reset_state`; sem essa marca o host ficava residente com o
+/// modelo até o app fechar (1,2 GB privados medidos no repouso, issue #136), e
+/// `dictation_active` impede que a ociosidade do overlay derrube o host no meio
+/// de uma gravação.
+pub fn should_unload_voice(
+    unloaded: bool,
+    phase: &str,
+    idle: Duration,
+    dictation_active: bool,
+) -> bool {
+    !unloaded && !dictation_active && phase == "idle" && idle > VOICE_IDLE_UNLOAD
+}
+
+/// Registra uso do processo de voz por um caminho externo ao overlay do
+/// assistente (ditado): marca os modelos como carregados e reinicia a
+/// contagem de ociosidade a partir de agora.
+pub fn note_host_activity() {
+    with(|s| {
+        s.unloaded = false;
+        s.last_activity = Instant::now();
+    });
+}
 
 /// Trocas desta execução ainda não lidas pela curadoria.
 pub fn pending_curation() -> usize {
@@ -1680,6 +1714,38 @@ pub fn ask_text(text: String) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn ocioso_so_descarrega_o_voz_fora_do_ditado() {
+        use super::should_unload_voice;
+        use std::time::Duration;
+        let longe = Duration::from_secs(120);
+        assert!(should_unload_voice(false, "idle", longe, false));
+        // Controle negativo: cada condição sozinha segura o descarregamento.
+        assert!(!should_unload_voice(true, "idle", longe, false));
+        assert!(!should_unload_voice(false, "answer", longe, false));
+        assert!(!should_unload_voice(
+            false,
+            "idle",
+            Duration::from_secs(89),
+            false
+        ));
+        assert!(!should_unload_voice(false, "idle", longe, true));
+    }
+
+    #[test]
+    fn ditado_marca_os_modelos_como_carregados() {
+        use super::{note_host_activity, with};
+        use std::time::Duration;
+        with(|s| {
+            s.unloaded = true;
+            s.last_activity = std::time::Instant::now() - Duration::from_secs(600);
+        });
+        note_host_activity();
+        let (unloaded, ocioso) = with(|s| (s.unloaded, s.last_activity.elapsed()));
+        assert!(!unloaded);
+        assert!(ocioso < Duration::from_secs(1));
+    }
+
     #[test]
     fn interrupted_question_is_merged_with_the_complement() {
         use super::merge_interrupted;
