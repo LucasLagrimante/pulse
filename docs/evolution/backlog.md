@@ -379,6 +379,17 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   oculto, não o critério da issue: o ciclo pós-`show()` da `main` em 1.16.7 segue sem dados (o log
   de debug de hoje não tem `main_window_show` nem `system_overview`). Coluna por módulo segue
   pendente: exige UI dirigida, sessão manual.
+  **Progresso (2026-12-27, o salto de 1,68 GB privados é o host do ditado):** amostra nova às 14:05
+  BRT (sessão de 10:09, `main` nunca exibida; o log só tem `dictation_start`): 15 processos, WorkingSet
+  127 MB, **privada 1648 MB**, 1,2% de um núcleo. A atribuição por PID achou o que o WorkingSet
+  escondia: `pulse-assistant-host` com 1240 MB privados (WS 3,9 MB), nascido às 11:57:10 com o primeiro
+  ditado do dia e vivo duas horas depois. Causa: o `unloaded` do overlay nasce verdadeiro e só
+  `reset_state` o zera; o ditado usa o mesmo processo de voz sem passar por `reset_state`, então o
+  descarregamento por ociosidade nunca mais roda. Corrigido com
+  `should_unload_voice(unloaded, phase, idle, dictation_active)` puro (ditado ativo também segura o
+  descarregamento) e `session::note_host_activity()` em `dictation::set_state`. Descoberta em
+  `discoveries/2026-12-27-ditado-carrega-host-de-voz-sem-marca-de-carregado.md`. Coluna por módulo
+  segue pendente: exige UI dirigida, sessão manual.
 
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
