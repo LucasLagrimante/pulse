@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef } from "react";
+import { shouldAnimateFlow } from "./diskFlowLoop";
 import type {
   DiskFlowGraph,
   FlowLink,
@@ -19,6 +20,12 @@ type DiskFlowCanvasProps = {
   hoveredSourceId: FlowSourceId | null;
   hoveredTargetId: FlowTargetId | null;
   isScanning: boolean;
+  /**
+   * Janela em primeiro plano. `false` para o laço de `requestAnimationFrame`:
+   * com a janela visível atrás de outra o canvas repintava 60x/s sem ninguém
+   * olhando. Ausente ou `null` mantém o comportamento antigo.
+   */
+  isForeground?: boolean | null;
 };
 
 type Rgb = [number, number, number];
@@ -166,11 +173,14 @@ export const DiskFlowCanvas = memo(function DiskFlowCanvas({
   hoveredSourceId,
   hoveredTargetId,
   isScanning,
+  isForeground = null,
 }: DiskFlowCanvasProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particlesRef = useRef<Particle[]>([]);
   const paletteRef = useRef<Palette>(readThemePalette());
+  const syncLoopRef = useRef<(() => void) | null>(null);
+  const isForegroundRef = useRef<boolean | null>(isForeground);
   const propsRef = useRef({
     graph,
     sourceAnchors,
@@ -180,6 +190,7 @@ export const DiskFlowCanvas = memo(function DiskFlowCanvas({
     isScanning,
   });
 
+  isForegroundRef.current = isForeground;
   propsRef.current = {
     graph,
     sourceAnchors,
@@ -238,6 +249,14 @@ export const DiskFlowCanvas = memo(function DiskFlowCanvas({
 
     let rafId = 0;
     let lastTimestamp = performance.now();
+    let running = false;
+
+    const shouldAnimate = () =>
+      shouldAnimateFlow({
+        reducedMotion,
+        documentHidden: document.hidden,
+        isForeground: isForegroundRef.current,
+      });
 
     const drawFrame = (dtSeconds: number) => {
       const {
@@ -361,31 +380,48 @@ export const DiskFlowCanvas = memo(function DiskFlowCanvas({
     };
 
     const tick = (now: number) => {
-      if (document.hidden) {
-        lastTimestamp = now;
-        rafId = window.requestAnimationFrame(tick);
+      if (!shouldAnimate()) {
+        running = false;
+        rafId = 0;
         return;
       }
       const dt = Math.min(0.05, Math.max(0, (now - lastTimestamp) / 1000));
       lastTimestamp = now;
       drawFrame(dt);
-      if (!reducedMotion) {
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    const syncLoop = () => {
+      if (shouldAnimate()) {
+        if (running) return;
+        running = true;
+        lastTimestamp = performance.now();
         rafId = window.requestAnimationFrame(tick);
+        return;
       }
+      running = false;
+      if (rafId) window.cancelAnimationFrame(rafId);
+      rafId = 0;
     };
 
     paletteRef.current = readThemePalette();
     drawFrame(0);
-    if (!reducedMotion) {
-      rafId = window.requestAnimationFrame(tick);
-    }
+    syncLoopRef.current = syncLoop;
+    document.addEventListener("visibilitychange", syncLoop);
+    syncLoop();
 
     return () => {
+      syncLoopRef.current = null;
+      document.removeEventListener("visibilitychange", syncLoop);
       if (rafId) window.cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
       themeObserver?.disconnect();
     };
   }, []);
+
+  useEffect(() => {
+    syncLoopRef.current?.();
+  }, [isForeground]);
 
   return (
     <div className="disk-flow-canvas-host" ref={containerRef} aria-hidden="true">
