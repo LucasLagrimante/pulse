@@ -758,4 +758,100 @@ describe("TrayFlyout standalone component", () => {
     expect(screen.getByText("api-worker")).toBeInTheDocument();
     expect(toggle).toHaveTextContent("1 ATIVO");
   });
+
+  it("abre no modo do último widget quando o evento flyout-mode se perde na abertura", async () => {
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_popup_mode") return Promise.resolve("cpu") as never;
+      if (command === "get_system_overview") {
+        return Promise.resolve({
+          cpuPercent: 20,
+          memoryUsedGb: 6,
+          memoryTotalGb: 16,
+          diskUsedGb: 100,
+          diskTotalGb: 500,
+          startupItemCount: 1,
+          topProcesses: [],
+        }) as never;
+      }
+      if (command === "get_resource_processes") {
+        return Promise.resolve({
+          kind: "cpu",
+          processes: [
+            {
+              name: "code.exe",
+              id: 101,
+              processIds: [101],
+              processCount: 1,
+              displayName: "Visual Studio Code",
+              cpuPercent: 24.5,
+              memoryMb: 900,
+            },
+          ],
+          unavailableReason: null,
+          measuring: false,
+          collectedAtUnixMs: Date.now(),
+        }) as never;
+      }
+      return Promise.resolve() as never;
+    });
+
+    render(<TrayFlyout onOpenMain={vi.fn()} />);
+
+    expect(await screen.findByRole("region", { name: "Aplicativos por CPU" })).toBeInTheDocument();
+    expect(screen.queryByText("PAINEL RÁPIDO")).not.toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("get_shell_popup_mode");
+  });
+
+  it("relê o modo quando a janela volta a ficar visível (reabertura)", async () => {
+    let currentMode = "full";
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_shell_popup_mode") return Promise.resolve(currentMode) as never;
+      if (command === "get_resource_processes") {
+        return Promise.resolve({
+          kind: "cpu",
+          processes: [
+            {
+              name: "code.exe",
+              id: 101,
+              processIds: [101],
+              processCount: 1,
+              displayName: "Visual Studio Code",
+              cpuPercent: 24.5,
+              memoryMb: 900,
+            },
+          ],
+          unavailableReason: null,
+          measuring: false,
+          collectedAtUnixMs: Date.now(),
+        }) as never;
+      }
+      return Promise.resolve() as never;
+    });
+
+    render(<TrayFlyout onOpenMain={vi.fn()} />);
+    await act(async () => {});
+    expect(screen.getByText("PAINEL RÁPIDO")).toBeInTheDocument();
+
+    // Próxima abertura: o backend grava o modo do widget antes do show().
+    currentMode = "cpu";
+    await act(async () => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+
+    expect(await screen.findByRole("region", { name: "Aplicativos por CPU" })).toBeInTheDocument();
+  });
+
+  it("permanece no Painel rápido quando o modo lido é full ou desconhecido", async () => {
+    for (const mode of ["full", "invalido", undefined]) {
+      vi.mocked(invoke).mockImplementation((command: string) => {
+        if (command === "get_shell_popup_mode") return Promise.resolve(mode) as never;
+        return Promise.resolve() as never;
+      });
+
+      const { unmount } = render(<TrayFlyout onOpenMain={vi.fn()} />);
+      await act(async () => {});
+      expect(screen.getByText("PAINEL RÁPIDO")).toBeInTheDocument();
+      unmount();
+    }
+  });
 });

@@ -233,33 +233,36 @@ export function TrayFlyout({
     };
   }, [isForeground, flyoutMode, mixerOpen, mixer, subscriptionProviders.length, peripheralSnapshot]);
 
+  const applyFlyoutMode = useCallback((mode: unknown) => {
+    if (
+      mode === "audio" ||
+      mode === "media" ||
+      mode === "quotas" ||
+      mode === "clock" ||
+      mode === "peripherals" ||
+      mode === "cpu" ||
+      mode === "ram" ||
+      mode === "gpu" ||
+      mode === "network" ||
+      mode === "brightness" ||
+      mode === "transcripts" ||
+      mode === "github" ||
+      mode === "full"
+    ) {
+      setFlyoutMode(mode);
+      if (mode === "audio") {
+        setMixerOpen(true);
+        setDevPortsOpen(false);
+      }
+    }
+  }, []);
+
   useEffect(() => {
     let disposed = false;
     let unlistenMode: (() => void) | undefined;
     listen<string>("pulse://flyout-mode", event => {
       if (disposed) return;
-      const mode = event.payload;
-      if (
-        mode === "audio" ||
-        mode === "media" ||
-        mode === "quotas" ||
-        mode === "clock" ||
-        mode === "peripherals" ||
-        mode === "cpu" ||
-        mode === "ram" ||
-        mode === "gpu" ||
-        mode === "network" ||
-        mode === "brightness" ||
-        mode === "transcripts" ||
-        mode === "github" ||
-        mode === "full"
-      ) {
-        setFlyoutMode(mode);
-        if (mode === "audio") {
-          setMixerOpen(true);
-          setDevPortsOpen(false);
-        }
-      }
+      applyFlyoutMode(event.payload);
     })
       .then(cleanup => {
         if (disposed) cleanup();
@@ -270,7 +273,33 @@ export function TrayFlyout({
       disposed = true;
       if (unlistenMode) unlistenMode();
     };
-  }, []);
+  }, [applyFlyoutMode]);
+
+  // O evento `pulse://flyout-mode` é emitido antes do `show()`: na primeira
+  // abertura (WebView2 ainda subindo) ou ao voltar do `TrySuspend`, o listener
+  // pode não existir/estar congelado e o painel abria no modo padrão (Painel
+  // rápido). Reler o modo no backend ao montar, ao voltar a ficar visível
+  // (`visibilitychange`, sem depender de IPC) e ao ganhar primeiro plano fecha
+  // esse buraco.
+  useEffect(() => {
+    let disposed = false;
+    const syncPopupMode = () => {
+      void Promise.resolve(invoke<string>("get_shell_popup_mode"))
+        .then(mode => {
+          if (!disposed) applyFlyoutMode(mode);
+        })
+        .catch(() => undefined);
+    };
+    if (isForeground !== false) syncPopupMode();
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") syncPopupMode();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => {
+      disposed = true;
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [isForeground, applyFlyoutMode]);
 
   useEffect(() => {
     let disposed = false;
