@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -925,6 +925,50 @@ describe("FileExplorer network locations", () => {
     fireEvent(window, new MouseEvent("mouseup", { button: 3, bubbles: true, cancelable: true }));
     expect(vi.mocked(invoke).mock.calls.length).toBe(callsBefore);
     expect(screen.getByText("main.rs")).toBeInTheDocument();
+  });
+
+  it("atende o Voltar disparado no mesmo tique em que a pasta nova é pintada", async () => {
+    // Regressão: o listener global do histórico era registrado por useEffect e re-registrado a
+    // cada navegação, porque handleBack/handleForward fecham sobre history/historyIndex. Entre a
+    // pintura da pasta nova e o flush dos efeitos passivos o handler vigente ainda era o antigo
+    // (historyIndex 0), então o Voltar era engolido e o teste de Mouse 4/5 falhava esporádico no
+    // runner do Windows. useLayoutEffect fecha essa janela antes da pintura.
+    const listings = makeListings();
+    vi.mocked(invoke).mockImplementation((command: string, args?: unknown) => {
+      if (command === "explorer_get_quick_access") {
+        return Promise.resolve(makeQuickAccess()) as never;
+      }
+      if (command === "explorer_list_directory") {
+        const { path } = args as { path: string };
+        return Promise.resolve(listings[path] ?? listings["C:\\Users\\dev"]) as never;
+      }
+      return Promise.resolve(null) as never;
+    });
+
+    render(<FileExplorer />);
+    await screen.findByText("notas.md");
+
+    let voltarDisparado = false;
+    const observer = new MutationObserver(() => {
+      if (voltarDisparado || !screen.queryByText("main.rs")) return;
+      voltarDisparado = true;
+      // dispatch cru (sem fireEvent): o fireEvent do RTL já envolve em act, que flusharia os
+      // efeitos passivos antes de despachar e a corrida não seria exercitada.
+      act(() => {
+        window.dispatchEvent(
+          new MouseEvent("mouseup", { button: 3, bubbles: true, cancelable: true }),
+        );
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+
+    try {
+      fireEvent.doubleClick(screen.getByText("Projetos"));
+      await waitFor(() => expect(voltarDisparado).toBe(true));
+      await waitFor(() => expect(screen.getByText("notas.md")).toBeInTheDocument());
+    } finally {
+      observer.disconnect();
+    }
   });
 });
 
