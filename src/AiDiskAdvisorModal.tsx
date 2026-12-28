@@ -82,6 +82,8 @@ export type AiDiskAdvisorModalProps = {
   cachedScan: CachedDiskScan | null;
   /** Provedor pré-selecionado ao abrir (o que o botão estava mostrando). */
   initialProvider?: SupportedAiProvider;
+  /** Modal aberto com a janela na bandeja: `false` pausa o poll do plano de IA. */
+  isForeground?: boolean | null;
 };
 
 /**
@@ -98,6 +100,7 @@ function AiDiskAdvisorDialog({
   onClose,
   cachedScan,
   initialProvider = "antigravity",
+  isForeground = null,
 }: AiDiskAdvisorModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
@@ -129,7 +132,7 @@ function AiDiskAdvisorDialog({
 
   // A IA grava o plano no próprio ritmo: checa ao abrir e periodicamente
   useEffect(() => {
-    if (!isOpen || !cachedScan) return;
+    if (!isOpen || !cachedScan || isForeground === false) return;
 
     let isMounted = true;
     const refresh = () => {
@@ -147,7 +150,7 @@ function AiDiskAdvisorDialog({
       isMounted = false;
       window.clearInterval(timer);
     };
-  }, [isOpen, cachedScan]);
+  }, [isOpen, cachedScan, isForeground]);
 
   // Cada abertura começa no provedor que o botão estava exibindo
   useEffect(() => {

@@ -10,6 +10,7 @@ export type StorageViewProps = {
   overview: SystemOverview | undefined;
   storageSubTab: StorageSubTab;
   setStorageSubTab: (value: StorageSubTab) => void;
+  isForeground?: boolean | null;
 };
 
 export function StorageView({
@@ -17,6 +18,7 @@ export function StorageView({
   overview,
   storageSubTab,
   setStorageSubTab,
+  isForeground = null,
 }: StorageViewProps) {
   return (
     <>
@@ -58,6 +60,7 @@ export function StorageView({
                 <DiskAnalyzer
                   overviewDiskUsedGb={overview?.diskUsedGb}
                   overviewDiskTotalGb={overview?.diskTotalGb}
+                  isForeground={isForeground}
                 />
               </Suspense>
             </div>

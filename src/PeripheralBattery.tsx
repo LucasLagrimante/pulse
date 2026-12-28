@@ -122,7 +122,20 @@ function PeripheralKindIcon({ kind, size = 16 }: { kind: PeripheralKind; size?: 
   }
 }
 
-export function PeripheralBattery({ compact = false }: { compact?: boolean }) {
+export function PeripheralBattery({
+  compact = false,
+  isForeground = null,
+}: {
+  compact?: boolean;
+  /**
+   * Janela em primeiro plano. `false` suspende a leitura e o timer de 30 s: a
+   * seção segue montada (aba Beta e painel do flyout sobrevivem ao `hide`), e
+   * `get_peripheral_batteries` enumera HID pelo backend — em segundo plano
+   * isso mantém o WebView ocupado e impede o `TrySuspend`. Ausente ou `null`
+   * mantém o comportamento antigo.
+   */
+  isForeground?: boolean | null;
+}) {
   const [snapshot, setSnapshot] = useState<PeripheralBatterySnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -151,12 +164,13 @@ export function PeripheralBattery({ compact = false }: { compact?: boolean }) {
   }, []);
 
   useEffect(() => {
+    if (isForeground === false) return undefined;
     void load(false);
     const id = window.setInterval(() => {
       void load(false);
     }, POLL_INTERVAL_MS);
     return () => window.clearInterval(id);
-  }, [load]);
+  }, [isForeground, load]);
 
   const startRename = (device: PeripheralBatteryDevice) => {
     setEditingId(device.id);

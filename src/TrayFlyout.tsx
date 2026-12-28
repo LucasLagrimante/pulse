@@ -1236,7 +1236,7 @@ export function TrayFlyout({
         {showPeripheralsSection && flyoutMode === "peripherals" && (
           <section className="flyout-peripherals flyout-peripherals-dedicated" aria-label="Periféricos">
             <Suspense fallback={<PulseLoading />}>
-              <PeripheralBattery compact />
+              <PeripheralBattery compact isForeground={isForeground} />
             </Suspense>
           </section>
         )}

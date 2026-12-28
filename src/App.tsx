@@ -1269,6 +1269,7 @@ function MainApp({
               overview={overview}
               storageSubTab={storageSubTab}
               setStorageSubTab={setStorageSubTab}
+              isForeground={isWindowForeground}
             />
 
             {activeArea === "Desinstalar programas" && (
@@ -1306,7 +1307,7 @@ function MainApp({
 
             {activeArea === "Serviços e atualizações" && (
               <Suspense fallback={<PulseLoading compact />}>
-                <ServicesHub />
+                <ServicesHub isForeground={isWindowForeground} />
               </Suspense>
             )}
 
@@ -1330,7 +1331,7 @@ function MainApp({
 
             {activeArea === "Recursos Beta" && (
               <Suspense fallback={<PulseLoading compact />}>
-                <BetaHub config={betaFeatures} onConfigChange={setBetaFeatures} />
+                <BetaHub config={betaFeatures} onConfigChange={setBetaFeatures} isForeground={isWindowForeground} />
               </Suspense>
             )}
 
