@@ -327,6 +327,46 @@ fn popup_mode_slot() -> &'static Mutex<String> {
     LAST_POPUP_MODE.get_or_init(|| Mutex::new(String::new()))
 }
 
+/// Modo do último popup pedido (`full` = Painel rápido; vazio = nenhum ainda).
+#[cfg(any(windows, target_os = "linux"))]
+fn current_popup_mode() -> String {
+    popup_mode_slot()
+        .lock()
+        .map(|mode| mode.clone())
+        .unwrap_or_default()
+}
+
+/// Grava o modo do popup que vai abrir. O ícone da bandeja abre o Painel
+/// rápido (`full`), então ele também grava aqui: o front lê o modo por
+/// comando e não pode receber o modo anterior (de um widget da Dock/Barra).
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn set_popup_mode(mode: &str) {
+    if let Ok(mut slot) = popup_mode_slot().lock() {
+        *slot = mode.to_owned();
+    }
+}
+
+/// Modo vigente do popup do Shell / Painel rápido. O front consulta ao montar
+/// e ao voltar ao primeiro plano: o evento `pulse://flyout-mode` sai antes do
+/// `show()` e se perde quando o WebView2 da bandeja ainda está subindo ou
+/// voltando do `TrySuspend`; sem esta leitura o painel caía no modo padrão.
+#[tauri::command]
+pub fn get_shell_popup_mode() -> String {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        let mode = current_popup_mode();
+        if mode.is_empty() {
+            "full".to_owned()
+        } else {
+            mode
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        "full".to_owned()
+    }
+}
+
 /// Âncora do último popup aberto pelo Shell (Barra Superior ou Dock), usada por
 /// `resize_tray_flyout` para manter o popup acima da Dock (ou abaixo da barra)
 /// quando o conteúdo muda de altura após a abertura.
@@ -549,6 +589,12 @@ fn toggle_shell_popup(
         let _ = flyout.show();
         let _ = flyout.set_focus();
         let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", true);
+        crate::debug::record_message(
+            "shell_popup",
+            0,
+            "ok",
+            &format!("modo={mode} reexibicao={was_visible}"),
+        );
     });
 }
 
@@ -1468,5 +1514,25 @@ mod popup_anchor_tests {
         let y = popup_y_for_anchor(anchor, 560.0, 1.0);
         assert_eq!(y, 40);
         assert_eq!(popup_max_logical_height(anchor, 1.0), 740.0);
+    }
+
+    /// O front lê o modo por comando quando o evento `pulse://flyout-mode` se
+    /// perde na abertura (WebView2 subindo/suspenso). O comando tem de devolver
+    /// o último modo pedido e nunca vazio — Painel rápido (`full`) é o padrão.
+    #[test]
+    fn get_shell_popup_mode_devolve_o_ultimo_modo_pedido() {
+        set_popup_mode("cpu");
+        assert_eq!(current_popup_mode(), "cpu");
+        assert_eq!(get_shell_popup_mode(), "cpu");
+
+        // Caminho do ícone da bandeja: sobrescreve o modo do widget anterior.
+        set_popup_mode("full");
+        assert_eq!(get_shell_popup_mode(), "full");
+
+        // Sem popup aberto desde o arranque (slot vazio) o padrão é `full`.
+        if let Ok(mut slot) = popup_mode_slot().lock() {
+            slot.clear();
+        }
+        assert_eq!(get_shell_popup_mode(), "full");
     }
 }

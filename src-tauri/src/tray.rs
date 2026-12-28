@@ -913,6 +913,8 @@ fn toggle_flyout_internal(app: &AppHandle) -> Result<(), String> {
         } else {
             crate::webview_memory::on_window_shown(&flyout);
             // Posiciona a janela no canto inferior direito próximo à barra de tarefas
+            #[cfg(any(windows, target_os = "linux"))]
+            crate::custom_dock::set_popup_mode("full");
             let _ = app.emit_to("tray-flyout", "pulse://flyout-mode", "full");
             let custom_dock_on = crate::beta_features::load().custom_dock;
             let flyout_h = if custom_dock_on { 560.0 } else { 740.0 };
@@ -941,6 +943,7 @@ fn toggle_flyout_internal(app: &AppHandle) -> Result<(), String> {
             flyout.show().map_err(|e| e.to_string())?;
             flyout.set_focus().map_err(|e| e.to_string())?;
             let _ = app.emit_to("tray-flyout", "pulse://foreground-changed", true);
+            crate::debug::record_message("shell_popup", 0, "ok", "modo=full origem=bandeja");
         }
     }
     Ok(())

@@ -443,6 +443,7 @@ pub fn run() {
             custom_dock::restore_windows_taskbar,
             custom_dock::list_dock_candidates,
             custom_dock::get_shell_topbar_snapshot,
+            custom_dock::get_shell_popup_mode,
             custom_dock::shell_topbar_toggle_popup,
             custom_dock::shell_topbar_hide_popup,
             custom_dock::get_shell_dock_snapshot,
