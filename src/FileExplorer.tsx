@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 
 import "./FileExplorer.css";
@@ -226,7 +226,9 @@ export function FileExplorer() {
   }, []);
 
   // Ctrl + "+" / "−" / "0": mesmo zoom da roda do mouse, pelo teclado.
-  useEffect(() => {
+  // Layout effect pelo mesmo motivo do histórico: zoomView/setViewLevel fecham sobre a pasta
+  // ativa, e o efeito passivo deixa a tecla cair no handler do render anterior.
+  useLayoutEffect(() => {
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
       if (e.key === "+" || e.key === "=") zoomView(1);
@@ -240,7 +242,10 @@ export function FileExplorer() {
   }, [zoomView, setViewLevel]);
 
   // Botões laterais do mouse (Mouse 4 = Voltar, Mouse 5 = Avançar) e atalhos nativos de histórico.
-  useEffect(() => {
+  // Layout effect de propósito: os handlers fecham sobre o histórico da aba, e um efeito passivo
+  // deixa uma janela entre a pintura da pasta nova e o re-registro em que o Voltar/Avançar cai
+  // no handler antigo (histórico ainda sem a entrada nova) e é engolido.
+  useLayoutEffect(() => {
     const modalOpen = authRequest !== null || dialogs.dialog !== null;
 
     const onMouseDown = (e: globalThis.MouseEvent) => {
@@ -310,7 +315,9 @@ export function FileExplorer() {
   }, [editingPath]);
 
   // Fecha menu de contexto ao clicar fora ou pressionar Escape
-  useEffect(() => {
+  // Também em layout effect: o listener só existe enquanto o menu está aberto, então tem de
+  // estar de pé antes de o menu aparecer na tela.
+  useLayoutEffect(() => {
     if (!contextMenu) return;
     const close = () => setContextMenu(null);
     const onKeyDown = (e: globalThis.KeyboardEvent) => {
