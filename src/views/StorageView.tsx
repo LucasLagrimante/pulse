@@ -49,6 +49,7 @@ export function StorageView({
                   overviewDiskUsedGb={overview?.diskUsedGb}
                   overviewDiskTotalGb={overview?.diskTotalGb}
                   onOpenTreeView={() => setStorageSubTab("analyzer")}
+                  isForeground={isForeground}
                 />
               </Suspense>
             </div>

@@ -58,6 +58,12 @@ type DiskFlowProps = {
   overviewDiskUsedGb?: number | null;
   overviewDiskTotalGb?: number | null;
   onOpenTreeView?: () => void;
+  /**
+   * Janela em primeiro plano. `false` para o laço do canvas Sankey (o laço
+   * some quando a janela está atrás de outra). Ausente ou `null` mantém o
+   * comportamento antigo.
+   */
+  isForeground?: boolean | null;
 };
 
 const SOURCE_LABELS: Record<FlowSourceId, string> = {
@@ -127,6 +133,7 @@ export function DiskFlow({
   overviewDiskUsedGb,
   overviewDiskTotalGb,
   onOpenTreeView,
+  isForeground = null,
 }: DiskFlowProps) {
   const pc = usePlatformCopy();
   const standardUser = useIsStandardUser();
@@ -856,6 +863,7 @@ export function DiskFlow({
           hoveredSourceId={hoveredSourceId}
           hoveredTargetId={hoveredTargetId}
           isScanning={analyzer.isScanning}
+          isForeground={isForeground}
         />
 
         <div
