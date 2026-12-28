@@ -85,6 +85,11 @@ fn main() {
         return;
     }
 
+    // Antes de criar qualquer thread. Só na versão instalada: em `tauri dev` o PATH
+    // do terminal é o que dá acesso às ferramentas do projeto.
+    #[cfg(all(windows, not(debug_assertions)))]
+    pulse_windows_lib::launch_env::restore_logon_environment();
+
     #[cfg(any(windows, unix))]
     let Ok(_instance_guard) = acquire_instance() else {
         return;
