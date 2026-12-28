@@ -2169,11 +2169,26 @@ impl DockState {
         }
     }
 
-    /// Cursor fora do hot corner (a borda inferior do monitor). Só é consultado
-    /// com a Dock oculta: aí a faixa dela NÃO conta — a janela escondida mantém
-    /// o rect e a faixa revelava a Dock bem antes de o cursor chegar ao fundo.
+    /// Cursor fora do hot corner: última linha do monitor **na largura da Dock**
+    /// (rect da janela com a folga lateral). Só é consultado com a Dock oculta:
+    /// aí a faixa vertical dela NÃO conta — a janela escondida mantém o rect e a
+    /// faixa revelava a Dock bem antes de o cursor chegar ao fundo. O resto da
+    /// borda inferior não revela: ali a Dock abria no tick de entrada e fechava
+    /// no seguinte, porque `cursor_over_dock_band` é limitada à largura dela —
+    /// mouse parado no rodapé, Dock piscando sem parar.
     fn cursor_leaves_hot_corner(&self, cursor: POINT) -> bool {
-        !at_bottom_edge(cursor, self.monitor, HOT_CORNER_ENTER_PX)
+        let mut rect = RECT::default();
+        if unsafe { GetWindowRect(self.hwnd, &mut rect) }.is_err() {
+            return true;
+        }
+        let pad = HOT_CORNER_EXIT_PX;
+        !at_hot_corner(
+            cursor,
+            self.monitor,
+            HOT_CORNER_ENTER_PX,
+            rect.left - pad,
+            rect.right + pad,
+        )
     }
 
     /// Cursor dentro da faixa ocupada pela Dock: da parte VISÍVEL (pílula ou topo
@@ -2563,6 +2578,33 @@ mod tests {
         assert!(!at_bottom_edge(POINT { x: 1700, y: 1350 }, mon, edge));
         // Fora da largura do monitor principal: não revela.
         assert!(!at_bottom_edge(POINT { x: 3500, y: 1439 }, mon, edge));
+    }
+
+    #[test]
+    fn hot_corner_so_revela_na_largura_da_dock() {
+        // Dock centralizada de 600 px (1420..2020) com a folga de saída: a faixa
+        // que revela é a mesma que segura a Dock aberta. Fora dela o tick de
+        // entrada mostrava e o de saída escondia — piscava sem parar.
+        let mon = RECT {
+            left: 0,
+            top: 0,
+            right: 3440,
+            bottom: 1440,
+        };
+        let edge = HOT_CORNER_ENTER_PX;
+        let pad = HOT_CORNER_EXIT_PX;
+        let (left, right) = (1420 - pad, 2020 + pad);
+        let hot = |x: i32, y: i32| at_hot_corner(POINT { x, y }, mon, edge, left, right);
+        // Última linha dentro da faixa: revela (bordas incluídas/excluídas).
+        assert!(hot(1720, 1439));
+        assert!(hot(left, 1439));
+        assert!(hot(right - 1, 1439));
+        // Última linha fora da largura da Dock: não revela.
+        assert!(!hot(800, 1439));
+        assert!(!hot(left - 1, 1439));
+        assert!(!hot(right, 1439));
+        // Dentro da largura, mas acima da última linha: não revela.
+        assert!(!hot(1720, 1436));
     }
 
     #[test]

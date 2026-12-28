@@ -13,6 +13,23 @@ pub(in crate::custom_dock::dock_window) fn at_bottom_edge(
         && cursor.x < monitor.right
 }
 
+/// Cursor no hot corner: última linha do monitor **e** dentro da faixa
+/// horizontal da Dock (`band_left..band_right`, já com folga).
+///
+/// A borda inferior inteira não pode revelar: a permanência é medida por
+/// `cursor_over_dock_band`, limitada à largura da Dock. Com o cursor parado na
+/// última linha fora dessa faixa, o tick de entrada mostrava a Dock e o
+/// seguinte (ela aberta, fora da banda) escondia — piscando sem parar.
+pub(in crate::custom_dock::dock_window) fn at_hot_corner(
+    cursor: POINT,
+    monitor: RECT,
+    edge_px: i32,
+    band_left: i32,
+    band_right: i32,
+) -> bool {
+    at_bottom_edge(cursor, monitor, edge_px) && cursor.x >= band_left && cursor.x < band_right
+}
+
 /// Rect contém o ponto (rect vazio — `right <= left` — nunca contém).
 pub(in crate::custom_dock::dock_window) fn rect_contains(rect: D2D_RECT_F, x: f32, y: f32) -> bool {
     rect.right > rect.left
