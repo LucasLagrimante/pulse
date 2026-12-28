@@ -192,7 +192,7 @@ VERSION="$(node -p 'require("./src-tauri/tauri.conf.json").version')"
 SETUP="Pulse_${VERSION}_x64-setup.exe"
 rm -f "$TARGET_DIR"/release/bundle/nsis/*-setup.exe
 
-(cd "$STAGING" && "$CMD_EXE" /c run-build.bat < /dev/null)
+(cd "$STAGING" && "$CMD_EXE" /c ".\run-build.bat" < /dev/null)
 
 echo "==> 4/5  copiando artefatos de volta para o WSL"
 mkdir -p src-tauri/target/release/bundle/nsis
