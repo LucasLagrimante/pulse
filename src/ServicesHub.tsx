@@ -305,7 +305,7 @@ export function formatElapsed(ms: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
-export function ServicesHub() {
+export function ServicesHub({ isForeground = null }: { isForeground?: boolean | null } = {}) {
   const pc = usePlatformCopy();
   // Atualizações abre primeiro: é a informação acionável (o que está
   // desatualizado) e não depende de privilégio administrativo para aparecer.
@@ -358,9 +358,10 @@ export function ServicesHub() {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (runningCount === 0 && !busyAll) return;
+    if (isForeground === false) return;
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [runningCount, busyAll]);
+  }, [runningCount, busyAll, isForeground]);
 
   // Um job que não está mais na lista de pendências já cumpriu seu papel.
   useEffect(() => {
@@ -656,6 +657,7 @@ export function ServicesHub() {
                 available={availableAiProviders}
                 prefix="REVISAR SEGURANÇA COM"
                 purpose="para revisar os serviços em execução em busca de keylogger, spyware ou acesso indevido"
+                isForeground={isForeground}
                 onOpen={openAiModal}
               />
             )}
@@ -1067,6 +1069,7 @@ export function ServicesHub() {
         isOpen={showAiModal}
         onClose={() => setShowAiModal(false)}
         initialProvider={aiModalProvider}
+        isForeground={isForeground}
       />
     </section>
   );

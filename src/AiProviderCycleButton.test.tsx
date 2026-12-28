@@ -48,6 +48,38 @@ describe("AiProviderCycleButton", () => {
     expect(activeName()).toBe("ANTIGRAVITY");
   });
 
+  it("pausa o ciclo fora do primeiro plano e retoma ao voltar", () => {
+    const { rerender } = render(
+      <AiProviderCycleButton
+        className="x"
+        available={null}
+        prefix="ANALISAR COM"
+        isForeground={false}
+        onOpen={vi.fn()}
+      />,
+    );
+    expect(activeName()).toBe("ANTIGRAVITY");
+
+    act(() => {
+      vi.advanceTimersByTime(AI_PROVIDER_CYCLE_MS * 3);
+    });
+    expect(activeName()).toBe("ANTIGRAVITY");
+
+    rerender(
+      <AiProviderCycleButton
+        className="x"
+        available={null}
+        prefix="ANALISAR COM"
+        isForeground={true}
+        onOpen={vi.fn()}
+      />,
+    );
+    act(() => {
+      vi.advanceTimersByTime(AI_PROVIDER_CYCLE_MS);
+    });
+    expect(activeName()).toBe("CLAUDE CODE");
+  });
+
   it("não alterna nem mostra indicadores com um único provedor", () => {
     render(<AiProviderCycleButton className="x" available={["codex"]} prefix="ANALISAR COM" onOpen={vi.fn()} />);
     act(() => {

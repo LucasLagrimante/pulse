@@ -45,6 +45,8 @@ export type AiServicesAdvisorModalProps = {
   onClose: () => void;
   /** Provedor pré-selecionado ao abrir (o que o botão estava mostrando). */
   initialProvider?: SupportedAiProvider;
+  /** Modal aberto com a janela na bandeja: `false` pausa o poll da revisão. */
+  isForeground?: boolean | null;
 };
 
 const errorText = (err: unknown, fallback: string) => (typeof err === "string" ? err : fallback);
@@ -66,6 +68,7 @@ function AiServicesAdvisorDialog({
   isOpen,
   onClose,
   initialProvider = "antigravity",
+  isForeground = null,
 }: AiServicesAdvisorModalProps) {
   const pc = usePlatformCopy();
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -90,7 +93,7 @@ function AiServicesAdvisorDialog({
 
   // A IA grava o parecer no próprio ritmo: checa ao abrir e periodicamente
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isForeground === false) return;
     let isMounted = true;
     const refresh = () => {
       invoke<AiCleanupPlanStatus>("get_ai_services_review_status")
@@ -107,7 +110,7 @@ function AiServicesAdvisorDialog({
       isMounted = false;
       window.clearInterval(timer);
     };
-  }, [isOpen]);
+  }, [isOpen, isForeground]);
 
   // Cada abertura começa no provedor que o botão estava exibindo
   useEffect(() => {

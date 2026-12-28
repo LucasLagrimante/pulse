@@ -278,9 +278,12 @@ const BETA_TABS: { id: BetaTabId; label: string; fullLabel: string; Icon: Lucide
 export function BetaHub({
   config,
   onConfigChange,
+  isForeground = null,
 }: {
   config: BetaFeaturesConfig;
   onConfigChange: (next: BetaFeaturesConfig) => void;
+  /** Repassado ao `PeripheralBattery`: a aba segue montada quando a janela vai para a bandeja. */
+  isForeground?: boolean | null;
 }) {
   const [activeTab, setActiveTab] = useState<BetaTabId>("peripheral");
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -909,7 +912,7 @@ export function BetaHub({
 
             {config.peripheralBattery && (
               <div className="beta-card-body">
-                <PeripheralBattery />
+                <PeripheralBattery isForeground={isForeground} />
               </div>
             )}
           </article>

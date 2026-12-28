@@ -203,9 +203,12 @@ export function getFileExtension(path: string): string {
 export function DiskAnalyzer({
   overviewDiskUsedGb,
   overviewDiskTotalGb,
+  isForeground = null,
 }: {
   overviewDiskUsedGb?: number | null;
   overviewDiskTotalGb?: number | null;
+  /** Timers da aba (relógio de 60 s e ciclo do botão de IA) param fora do primeiro plano. */
+  isForeground?: boolean | null;
 } = {}) {
   const shared = useSyncExternalStore(subscribeDiskAnalyzer, getDiskAnalyzerState);
   const {
@@ -304,9 +307,10 @@ export function DiskAnalyzer({
   }, []);
 
   useEffect(() => {
+    if (isForeground === false) return;
     const timer = window.setInterval(() => setNowMs(Date.now()), 60_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [isForeground]);
 
   // Reconcilia a navegação local sempre que o resultado compartilhado muda
   // (cache restaurado, snapshots parciais ou varredura concluída).
@@ -835,6 +839,7 @@ export function DiskAnalyzer({
               available={availableAiProviders}
               prefix="ANALISAR COM"
               suffix="NO TERMINAL"
+              isForeground={isForeground}
               onOpen={openAiModal}
             />
           </div>
@@ -1194,6 +1199,7 @@ export function DiskAnalyzer({
         onClose={() => setShowAiModal(false)}
         cachedScan={cachedScan}
         initialProvider={aiModalProvider}
+        isForeground={isForeground}
       />
     </div>
   );

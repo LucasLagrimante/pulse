@@ -301,3 +301,24 @@ describe("TrayFlyout peripheral battery strip", () => {
     expect(invoke).not.toHaveBeenCalledWith("get_peripheral_batteries");
   });
 });
+
+describe("PeripheralBattery primeiro plano", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("não lê a bateria fora do primeiro plano e retoma ao voltar", async () => {
+    vi.mocked(invoke).mockResolvedValue(makeSnapshot([]));
+    const { rerender } = render(<PeripheralBattery isForeground={false} />);
+
+    await waitFor(() => {
+      expect(invoke).not.toHaveBeenCalledWith("get_peripheral_batteries");
+    });
+
+    rerender(<PeripheralBattery isForeground={true} />);
+
+    await waitFor(() => {
+      expect(invoke).toHaveBeenCalledWith("get_peripheral_batteries");
+    });
+  });
+});

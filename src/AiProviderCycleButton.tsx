@@ -15,6 +15,13 @@ export type AiProviderCycleButtonProps = {
   className: string;
   /** Finalidade exibida no tooltip, ex.: "para analisar as maiores pastas e liberar espaço". */
   purpose?: string;
+  /**
+   * Janela em primeiro plano. `false` pausa o ciclo: a aba continua montada
+   * quando a janela vai para a bandeja e um timer de 2,4 s mantém o WebView
+   * ocupado (o `TrySuspend` da janela oculta depende dele parado). Ausente ou
+   * `null` mantém o comportamento antigo.
+   */
+  isForeground?: boolean | null;
   onOpen: (provider: SupportedAiProvider) => void;
 };
 
@@ -29,6 +36,7 @@ export function AiProviderCycleButton({
   suffix,
   className,
   purpose = "para analisar as maiores pastas e liberar espaço",
+  isForeground = null,
   onOpen,
 }: AiProviderCycleButtonProps) {
   const providers = available?.length
@@ -39,10 +47,10 @@ export function AiProviderCycleButton({
   const current = providers[index % providers.length];
 
   useEffect(() => {
-    if (paused || providers.length < 2) return;
+    if (paused || isForeground === false || providers.length < 2) return;
     const timer = window.setInterval(() => setIndex(i => (i + 1) % providers.length), AI_PROVIDER_CYCLE_MS);
     return () => window.clearInterval(timer);
-  }, [paused, providers.length]);
+  }, [isForeground, paused, providers.length]);
 
   const names = providers.map(p => p.name);
   const choices = names.length > 1
