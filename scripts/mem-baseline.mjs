@@ -13,6 +13,7 @@
  * Uso:
  *   node scripts/mem-baseline.mjs --seconds 30 --label idle
  *   node scripts/mem-baseline.mjs --seconds 15 --label desempenho --append
+ *   node scripts/mem-baseline.mjs --seconds 30 --per-pid   # quem gastou a CPU
  *
  * Regras (as mesmas do backlog):
  *   - medir com **uma** instância do app aberta e **sem elevação**;
@@ -53,7 +54,7 @@ try {
   throw error;
 }
 
-const { processName, seconds, intervalMs, label, note, json, append } = options;
+const { processName, seconds, intervalMs, label, note, json, append, perPid } = options;
 const samples = sampleCount(seconds, intervalMs);
 
 function powershell() {
@@ -88,11 +89,13 @@ $interval = ${intervalMs}
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $cores = [Environment]::ProcessorCount
 function Get-AppTree([string]$exeName) {
-  $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name -ErrorAction SilentlyContinue)
+  $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine -ErrorAction SilentlyContinue)
   $seen = New-Object System.Collections.Generic.HashSet[int]
   $queue = New-Object System.Collections.Generic.Queue[int]
+  $meta = @{}
   $roots = 0
   foreach ($item in $all) {
+    $meta[[int]$item.ProcessId] = $item
     if ([string]::Equals($item.Name, $exeName, [StringComparison]::OrdinalIgnoreCase) -and $seen.Add([int]$item.ProcessId)) {
       $roots++
       $queue.Enqueue([int]$item.ProcessId)
@@ -109,11 +112,28 @@ function Get-AppTree([string]$exeName) {
       }
     }
   }
-  return @{ Ids = @($seen); Roots = $roots }
+  $kinds = @{}
+  foreach ($procId in $seen) {
+    $info = $meta[[int]$procId]
+    $kind = 'app'
+    if ($null -ne $info) {
+      $cmd = [string]$info.CommandLine
+      if ([string]::Equals($info.Name, 'msedgewebview2.exe', [StringComparison]::OrdinalIgnoreCase)) {
+        if ($cmd -match '--type=([a-z-]+)') { $kind = $Matches[1] } else { $kind = 'browser' }
+      } elseif ([string]::Equals($info.Name, 'pulse-assistant-host.exe', [StringComparison]::OrdinalIgnoreCase)) {
+        $kind = 'voice-host'
+      } elseif ($cmd -match '--(win-key-hook|hotkey-hook|dock-watchdog)') {
+        $kind = $Matches[1]
+      }
+    }
+    $kinds[[int]$procId] = $kind
+  }
+  return @{ Ids = @($seen); Roots = $roots; Kinds = $kinds }
 }
 for ($i = 0; $i -lt $count; $i++) {
   $tree = Get-AppTree $exe
   $ws = 0; $priv = 0; $cpu = 0.0; $alive = 0
+  $detail = @()
   foreach ($procId in $tree.Ids) {
     $p = Get-Process -Id $procId -ErrorAction SilentlyContinue
     if ($null -eq $p) { continue }
@@ -121,6 +141,13 @@ for ($i = 0; $i -lt $count; $i++) {
     $ws += $p.WorkingSet64
     $priv += $p.PrivateMemorySize64
     $cpu += $p.TotalProcessorTime.TotalSeconds
+    $detail += [pscustomobject]@{
+      pid  = [int]$procId
+      name = [string]$p.ProcessName
+      kind = [string]$tree.Kinds[[int]$procId]
+      cpu  = [math]::Round($p.TotalProcessorTime.TotalSeconds, 2)
+      ws   = [math]::Round($p.WorkingSet64 / 1MB, 1)
+    }
   }
   $line = [pscustomobject]@{
     t        = (Get-Date).ToUniversalTime().ToString('o')
@@ -131,8 +158,9 @@ for ($i = 0; $i -lt $count; $i++) {
     cpu      = [math]::Round($cpu, 2)
     elevated = $isAdmin
     cores    = $cores
+    detail   = $detail
   }
-  ConvertTo-Json -InputObject $line -Compress
+  ConvertTo-Json -InputObject $line -Compress -Depth 4
   if ($i -lt ($count - 1)) { Start-Sleep -Milliseconds $interval }
 }
 `;
@@ -162,7 +190,7 @@ try {
 
 let result;
 try {
-  result = summarize(parseRows(raw), { label, processName, note });
+  result = summarize(parseRows(raw), { label, processName, note, perPid });
 } catch (error) {
   if (error instanceof BenchError) {
     console.error(error.message);
