@@ -52,6 +52,7 @@ export function parseArgs(argv = []) {
     note: String(flag("note", "")),
     json: has("json"),
     append: has("append"),
+    perPid: has("per-pid"),
   };
 }
 
@@ -101,11 +102,57 @@ function stat(rows, key) {
   return { min: Math.min(...values), avg: sum / values.length, max: Math.max(...values) };
 }
 
+/** Limiar de ruído da atribuição: abaixo de meio por cento de um núcleo o
+ * delta de CPU é ruído de amostragem (o counter tem resolução de 15,6 ms). */
+const PER_PID_MIN = 0.5;
+const PER_PID_LIMIT = 4;
+
+/**
+ * Quem gastou a CPU dentro da família entre a primeira e a última amostra.
+ *
+ * A soma da árvore (`cpu_pct_one_core`) não diz qual janela/processo puxa o
+ * custo: numa amostra de repouso o problema pode ser o renderer de uma janela
+ * específica, o `gpu-process` compartilhado ou o próprio `pulse-windows`. Sem
+ * isso cada rodada reescreve uma sonda ad hoc para responder "quem gasta".
+ *
+ * Processo que nasceu **durante** a janela fica fora: o delta dele é tempo de
+ * vida inteiro, não consumo da janela (comparar com o `cpu` da amostra
+ * anterior daria percentual absurdo).
+ */
+export function cpuByProcess(first, last, elapsed, limit = PER_PID_LIMIT) {
+  const antes = new Map(
+    (Array.isArray(first?.detail) ? first.detail : []).map((item) => [item.pid, item]),
+  );
+  if (!Array.isArray(last?.detail) || !(elapsed > 0)) return [];
+
+  const out = [];
+  for (const item of last.detail) {
+    const prev = antes.get(item.pid);
+    if (!prev) continue;
+    const delta = item.cpu - prev.cpu;
+    if (!(delta > 0)) continue;
+    out.push({
+      pid: item.pid,
+      name: item.name,
+      kind: item.kind,
+      cpu_pct_one_core: round((delta / elapsed) * 100, 1),
+      ws_mb: round(item.ws ?? 0, 1),
+    });
+  }
+  return out
+    .filter((item) => item.cpu_pct_one_core >= PER_PID_MIN)
+    .sort((a, b) => b.cpu_pct_one_core - a.cpu_pct_one_core)
+    .slice(0, limit);
+}
+
 /**
  * Resume as amostras do PowerShell. Mede a árvore inteira do app (o`procs` de
  * cada amostra já vem com raízes + descendentes), não só o executável.
  */
-export function summarize(rows, { label = "idle", processName = "pulse-windows", note = "" } = {}) {
+export function summarize(
+  rows,
+  { label = "idle", processName = "pulse-windows", note = "", perPid = false } = {},
+) {
   if (!Array.isArray(rows) || rows.length < 2) {
     throw new BenchError(`Amostras insuficientes (${rows?.length ?? 0}). O app está aberto?`);
   }
@@ -150,6 +197,7 @@ export function summarize(rows, { label = "idle", processName = "pulse-windows",
     private_mb: { min: round(priv.min), avg: round(priv.avg), max: round(priv.max) },
     cpu_pct_all_cores: restarted || elapsed <= 0 ? null : round((cpuDelta / (elapsed * cores)) * 100, 2),
     cpu_pct_one_core: restarted || elapsed <= 0 ? null : round((cpuDelta / elapsed) * 100, 1),
+    cpu_by_process: perPid && !restarted ? cpuByProcess(first, last, elapsed) : undefined,
     restarted: restarted || undefined,
     elevated: false,
     note: note || undefined,
@@ -178,6 +226,15 @@ export function describe(result) {
     );
     if (result.cpu_pct_all_cores > 5) {
       lines.push("Aviso: CPU alta para repouso — confira se há animação, varredura ou módulo carregando.");
+    }
+  }
+
+  if (result.cpu_by_process?.length) {
+    lines.push("Por processo (delta da janela):");
+    for (const item of result.cpu_by_process) {
+      lines.push(
+        `  ${pt(item.cpu_pct_one_core)}% de 1 núcleo · pid ${item.pid} · ${item.kind} · ${pt(item.ws_mb)} MB`,
+      );
     }
   }
 

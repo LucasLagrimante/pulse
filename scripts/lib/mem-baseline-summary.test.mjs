@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MIN_INTERVAL_MS,
   BenchError,
+  describe as describeSummary,
   familyNames,
   parseArgs,
   parseRows,
@@ -84,6 +85,53 @@ describe("mem-baseline-summary", () => {
     expect(result.restarted).toBe(true);
     expect(result.cpu_pct_all_cores).toBeNull();
     expect(result.cpu_pct_one_core).toBeNull();
+  });
+
+  it("atribui a CPU por processo na janela e ignora quem nasceu nela", () => {
+    const primeira = row(0, {
+      detail: [
+        { pid: 15964, name: "msedgewebview2", kind: "renderer", cpu: 10, ws: 110.9 },
+        { pid: 16076, name: "msedgewebview2", kind: "gpu-process", cpu: 8, ws: 54.5 },
+        { pid: 18176, name: "pulse-windows", kind: "app", cpu: 4, ws: 60.2 },
+      ],
+    });
+    const ultima = row(2, {
+      detail: [
+        { pid: 15964, name: "msedgewebview2", kind: "renderer", cpu: 13, ws: 117.3 },
+        { pid: 16076, name: "msedgewebview2", kind: "gpu-process", cpu: 8.4, ws: 46.2 },
+        { pid: 18176, name: "pulse-windows", kind: "app", cpu: 5.2, ws: 62.6 },
+        // nasceu no meio da janela: sem par na primeira amostra o delta é a
+        // vida inteira do processo e viraria um percentual absurdo.
+        { pid: 99999, name: "msedgewebview2", kind: "renderer", cpu: 100, ws: 90 },
+      ],
+    });
+    const result = summarize([primeira, ultima], { label: "idle", perPid: true });
+    expect(result.cpu_by_process.map((item) => item.pid)).toEqual([15964, 18176, 16076]);
+    expect(result.cpu_by_process[0].cpu_pct_one_core).toBe(37.5);
+    expect(result.cpu_by_process[0].kind).toBe("renderer");
+    expect(result.cpu_by_process.some((item) => item.pid === 99999)).toBe(false);
+  });
+
+  it("atribuição é opcional e delta abaixo do limiar é ruído (controle negativo)", () => {
+    const amostra = row(0, { detail: [{ pid: 1, name: "msedgewebview2", kind: "renderer", cpu: 1, ws: 10 }] });
+    const ruido = row(1, { detail: [{ pid: 1, name: "msedgewebview2", kind: "renderer", cpu: 1.01, ws: 10 }] });
+    expect(summarize([amostra, ruido], { label: "idle" }).cpu_by_process).toBeUndefined();
+    // 0,01 s em 4 s = 0,25% de um núcleo: abaixo do limiar de 0,5%.
+    expect(summarize([amostra, ruido], { label: "idle", perPid: true }).cpu_by_process).toEqual([]);
+    expect(parseArgs(["--per-pid"]).perPid).toBe(true);
+    expect(parseArgs([]).perPid).toBe(false);
+  });
+
+  it("descreve a atribuição por processo quando existe", () => {
+    const base = summarize([row(0), row(1)], { label: "idle" });
+    const linhas = describeSummary({
+      ...base,
+      cpu_by_process: [
+        { pid: 15964, name: "msedgewebview2", kind: "renderer", cpu_pct_one_core: 10.7, ws_mb: 117.3 },
+      ],
+    }).join("\n");
+    expect(linhas).toContain("Por processo");
+    expect(linhas).toContain("10,7% de 1 núcleo · pid 15964 · renderer");
   });
 
   it("recusa sessão elevada e medição sem o app", () => {
