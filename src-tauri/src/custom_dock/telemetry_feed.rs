@@ -423,8 +423,10 @@ fn sample_ram_status() -> (Option<f64>, Option<String>) {
 }
 
 fn sample_gpu_percent() -> Option<f64> {
-    let hw = crate::hardware_telemetry::collect_hardware_telemetry_sync();
-    if let Some(pct) = hw.gpu.usage_percent.filter(|v| v.is_finite()) {
+    // Caminho leve: só a fonte de GPU. Montar o snapshot completo de hardware aqui
+    // custa ~60 ms de parede a cada 2 s (nvidia-smi e sensores WMI) por um número.
+    if let Some(pct) = crate::hardware_telemetry::gpu_usage_percent_only().filter(|v| v.is_finite())
+    {
         return Some(pct.clamp(0.0, 100.0));
     }
     crate::process_usage::gpu_usage()
@@ -545,5 +547,43 @@ pub fn format_rate_compact(bytes_per_sec: f64) -> String {
         format!("{:.0}K", bytes_per_sec / 1024.0)
     } else {
         format!("{:.0}B", bytes_per_sec)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Bloco de uma `fn` do fonte: da assinatura até o `}` da coluna zero.
+    fn bloco_da_fn<'a>(fonte: &'a str, assinatura: &str) -> &'a str {
+        let ini = fonte
+            .find(assinatura)
+            .unwrap_or_else(|| panic!("função {assinatura} sumiu do fonte"));
+        let fim = fonte[ini..]
+            .find("\n}\n")
+            .map(|i| ini + i + 3)
+            .unwrap_or(fonte.len());
+        &fonte[ini..fim]
+    }
+
+    /// O widget de GPU da barra não pode voltar a montar o snapshot completo de
+    /// hardware a cada 2 s: o snapshot traz CPU, RAM, discos, catálogo de métricas
+    /// e sensores WMI (consulta de ~360 ms a cada 5 s) para entregar um número só.
+    fn monta_snapshot_completo(fonte: &str) -> bool {
+        bloco_da_fn(fonte, "fn sample_gpu_percent").contains("collect_hardware_telemetry_sync")
+    }
+
+    #[test]
+    fn gpu_da_barra_nao_monta_snapshot_completo_de_hardware() {
+        let fonte = include_str!("telemetry_feed.rs");
+        assert!(
+            !monta_snapshot_completo(fonte),
+            "sample_gpu_percent voltou a chamar collect_hardware_telemetry_sync"
+        );
+        assert!(bloco_da_fn(fonte, "fn sample_gpu_percent").contains("gpu_usage_percent_only"));
+    }
+
+    #[test]
+    fn invariante_do_sampler_de_gpu_pega_a_forma_antiga() {
+        let antigo = "fn sample_gpu_percent() -> Option<f64> {\n    let hw = crate::hardware_telemetry::collect_hardware_telemetry_sync();\n    hw.gpu.usage_percent\n}\n";
+        assert!(monta_snapshot_completo(antigo));
     }
 }
