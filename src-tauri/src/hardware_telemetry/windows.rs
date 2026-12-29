@@ -609,6 +609,14 @@ fn read_nvidia_extended_cached() -> Option<NvidiaExtendedSample> {
     parsed
 }
 
+/// Uso de GPU (%) para widgets de barra: lê só a fonte de GPU (nvidia-smi em cache
+/// de 4 s), sem montar o snapshot de hardware — CPU, RAM, discos, catálogo de
+/// métricas e sensores WMI (consulta de ~360 ms a cada 5 s) são do módulo
+/// Desempenho. `None` quando não há nvidia, e quem chama cai no PDH de processos.
+pub fn gpu_usage_percent_cached() -> Option<f64> {
+    read_nvidia_extended_cached().and_then(|n| n.utilization_percent)
+}
+
 // ============================================================================
 // HWiNFO Shared Memory (Global + Local) + WMI estático (1x/sessão) + LHM/OHM
 // ============================================================================

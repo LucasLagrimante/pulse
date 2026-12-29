@@ -1110,6 +1110,17 @@ pub fn collect_hardware_telemetry_sync() -> HardwareTelemetrySnapshot {
     snapshot
 }
 
+/// Uso de GPU (%) sem montar o snapshot completo — caminho dos widgets da barra.
+///
+/// O snapshot coleta CPU, RAM, discos, catálogo de métricas e sensores WMI; para
+/// exibir um número só (`gpu.usage_percent`) isso custa ~60 ms de parede a cada
+/// 2 s, com `nvidia-smi` a cada 4 s e consulta WMI a cada 5 s. `None` quando a
+/// fonte de GPU não responde: quem chama decide o fallback (PDH de processos).
+#[cfg(windows)]
+pub fn gpu_usage_percent_only() -> Option<f64> {
+    windows::gpu_usage_percent_cached()
+}
+
 fn collect_platform_snapshot() -> HardwareTelemetrySnapshot {
     #[cfg(windows)]
     {
