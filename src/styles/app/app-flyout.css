@@ -395,6 +395,13 @@
   gap: 6px;
 }
 
+/* Cabeçalho de cotas aceita quebra: com o selo de desatualizado o rótulo
+   direito passa da largura da janela estreita (360 px do modo Cotas). */
+.flyout-quotas .flyout-section-title {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
 .flyout-quota-sync {
   display: inline-flex;
   align-items: center;

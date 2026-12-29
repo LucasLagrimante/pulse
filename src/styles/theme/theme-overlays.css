@@ -1755,6 +1755,20 @@ body:has(.tray-flyout-container),
   border: 1px solid color-mix(in srgb, var(--neu-warning) 32%, transparent);
 }
 
+/* Selo de idade da amostra retida: o número na tela não é desta consulta. */
+.flyout-quota-stale {
+  font-size: 0.58rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  padding: 1px 5px;
+  border-radius: 6px;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--neu-warning);
+  background: color-mix(in srgb, var(--neu-warning) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--neu-warning) 32%, transparent);
+}
+
 [data-theme] .flyout-quota-window-label {
   color: var(--neu-text-secondary) !important;
   font-weight: 700 !important;
