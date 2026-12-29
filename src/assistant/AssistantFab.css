@@ -1,14 +1,11 @@
 /* Botão flutuante do assistente na janela principal. Só tokens --neu-*. */
 
-@property --fab-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
+/* O giro do anel é `transform: rotate`, não animação de `--fab-angle`: custom
+   property registrada em gradiente obriga recálculo de estilo e repintura em
+   todo quadro, e o botão fica visível o tempo todo na janela principal. */
 @keyframes assistant-fab-spin {
   to {
-    --fab-angle: 360deg;
+    transform: rotate(360deg);
   }
 }
 
@@ -75,7 +72,7 @@
   inset: 3px;
   border-radius: 50%;
   background: conic-gradient(
-    from var(--fab-angle),
+    from 0deg,
     var(--neu-accent),
     var(--neu-signal-secondary),
     var(--neu-accent-glow),
