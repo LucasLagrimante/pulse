@@ -47,12 +47,6 @@ html[data-os="linux"] .assistant-card {
   border-radius: 18px;
 }
 
-@property --orb-angle {
-  syntax: "<angle>";
-  inherits: false;
-  initial-value: 0deg;
-}
-
 @keyframes assistant-in {
   from {
     opacity: 0;
@@ -66,7 +60,7 @@ html[data-os="linux"] .assistant-card {
 
 @keyframes assistant-spin {
   to {
-    --orb-angle: 360deg;
+    transform: rotate(360deg);
   }
 }
 
@@ -147,7 +141,7 @@ html[data-os="linux"] .assistant-card {
   inset: 2px;
   border-radius: 50%;
   background: conic-gradient(
-    from var(--orb-angle),
+    from 0deg,
     var(--neu-accent),
     var(--neu-signal-secondary),
     var(--neu-accent-glow),

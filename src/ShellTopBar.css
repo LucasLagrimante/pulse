@@ -135,9 +135,11 @@ html[data-window="shell-topbar"] #root {
 .shell-topbar-media-eq i {
   display: block;
   width: 2px;
-  height: 3px;
+  height: 10px;
   border-radius: 2px;
   background: var(--neu-accent);
+  transform-origin: bottom;
+  transform: scaleY(0.3);
 }
 
 .shell-topbar-media-eq i:nth-child(1) {
@@ -187,10 +189,10 @@ html[data-window="shell-topbar"] #root {
 
 @keyframes shell-topbar-eq {
   0% {
-    height: 3px;
+    transform: scaleY(0.3);
   }
   100% {
-    height: 10px;
+    transform: scaleY(1);
   }
 }
 
