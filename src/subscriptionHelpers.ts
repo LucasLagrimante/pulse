@@ -128,6 +128,18 @@ export function hasMeasuredQuota(provider: ProviderUsage): boolean {
   return provider.status === "available" && (hasWindow || measuredNumber(provider.creditsRemaining) != null);
 }
 
+/** Idade (ms) da amostra mais recente entre os provedores informados.
+ *  `null` quando nenhum provedor traz `sampledAtUnixMs` válido — aí a tela não
+ *  tem como afirmar há quanto tempo o número é de agora. */
+export function quotaSampleAgeMs(providers: ProviderUsage[], nowMs: number = Date.now()): number | null {
+  let newest = 0;
+  for (const provider of providers) {
+    const sampledAt = measuredNumber(provider.sampledAtUnixMs);
+    if (sampledAt != null && sampledAt > newest) newest = sampledAt;
+  }
+  return newest > 0 ? Math.max(0, nowMs - newest) : null;
+}
+
 export function keyManagedProvider(provider: ProviderUsage): KeyManagedProvider | null {
   return provider.id === "openrouter" || provider.id === "opencode-go" ? provider.id : null;
 }

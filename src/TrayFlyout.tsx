@@ -13,6 +13,7 @@ import {
   formatCountdown,
   formatUsd,
   hasMeasuredQuota,
+  quotaSampleAgeMs,
   safePercent,
   selectFlyoutQuotaWindows,
   shortQuotaWindowLabel,
@@ -104,6 +105,9 @@ export function TrayFlyout({
     return [];
   });
   const [subscriptionScanStatus, setSubscriptionScanStatus] = useState("idle");
+  // Última consulta de cotas voltou sem nenhuma medida (token expirado, 401,
+  // scan parcial): os cards retidos passam a levar o selo de idade da amostra.
+  const [quotaRefreshMissed, setQuotaRefreshMissed] = useState(false);
   const [legacyAudioError, setLegacyAudioError] = useState("");
   // Volume Mixer: sempre recolhido por padrão; expande sob demanda e mostra
   // os apps com sessão ativa na saída padrão atual.
@@ -370,8 +374,8 @@ export function TrayFlyout({
 
   const updateSubscriptionProviders = (newProviders?: ProviderUsage[], scanStatus?: string) => {
     if (Array.isArray(newProviders) && newProviders.length > 0) {
+      const hasMeasured = newProviders.some(hasMeasuredQuota);
       setSubscriptionProviders(prev => {
-        const hasMeasured = newProviders.some(hasMeasuredQuota);
         if (hasMeasured) {
           try {
             localStorage.setItem("pulse-subscription-providers", JSON.stringify(newProviders));
@@ -383,6 +387,7 @@ export function TrayFlyout({
         }
         return newProviders;
       });
+      setQuotaRefreshMissed(!hasMeasured);
     }
     if (scanStatus) {
       setSubscriptionScanStatus(scanStatus);
@@ -735,6 +740,10 @@ export function TrayFlyout({
   const openrouterCredits = visibleQuotaProviders.find(provider => provider.id === "openrouter")?.creditsRemaining;
   const hasQuotaResult = visibleQuotaProviders.length > 0;
   const isQuotaRefreshing = subscriptionScanStatus === "running";
+  // Cards retidos de uma consulta que não mediu nada: o número na tela é da
+  // amostra anterior, então leva a idade dela em vez de passar por atual.
+  const quotaStale = quotaRefreshMissed && hasQuotaResult;
+  const quotaStaleAgeMs = quotaStale ? quotaSampleAgeMs(visibleQuotaProviders) : null;
 
   const handleClose = async () => {
     try {
@@ -1324,6 +1333,15 @@ export function TrayFlyout({
               {isQuotaRefreshing && (
                 <span className="flyout-quota-sync" role="status" aria-label="Atualizando cotas de IA">
                   <i aria-hidden="true" />ATUALIZANDO…
+                </span>
+              )}
+              {quotaStale && (
+                <span
+                  className="flyout-quota-stale"
+                  role="status"
+                  title="A última consulta não trouxe cota medida; o número exibido é da amostra anterior"
+                >
+                  {quotaStaleAgeMs != null ? `desatualizado há ${formatCompactDuration(quotaStaleAgeMs)}` : "desatualizado"}
                 </span>
               )}
             </small>

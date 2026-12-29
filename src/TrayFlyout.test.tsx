@@ -525,6 +525,49 @@ describe("TrayFlyout standalone component", () => {
     expect(screen.getByText("Claude Code")).toBeInTheDocument();
   });
 
+  it("mostra a idade da amostra retida quando a consulta de cotas nao mede nada", async () => {
+    const sampledAt = Date.now() - (2 * 3_600_000 + 30 * 60_000);
+    const cachedProviders = [
+      {
+        id: "claude",
+        provider: "Claude Code",
+        subtitle: "Assinatura Anthropic",
+        status: "available",
+        windows: [{ id: "session", label: "Sessão", remainingPercent: 78 }],
+        sampledAtUnixMs: sampledAt,
+        source: "Claude Code",
+      },
+    ];
+    localStorage.setItem("pulse-subscription-providers", JSON.stringify(cachedProviders));
+
+    vi.mocked(invoke).mockImplementation((command: string) => {
+      if (command === "get_subscription_usage") {
+        return Promise.resolve({ providers: cachedProviders, scanStatus: "ready" }) as never;
+      }
+      return Promise.resolve() as never;
+    });
+
+    render(<TrayFlyout onOpenMain={vi.fn()} />);
+
+    expect(await screen.findByText("Claude Code")).toBeInTheDocument();
+    expect(screen.queryByText(/desatualizado há/)).not.toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(registeredEventListeners["pulse://subscription-usage-updated"]).toBeDefined();
+    });
+    act(() => {
+      registeredEventListeners["pulse://subscription-usage-updated"]?.({
+        payload: {
+          providers: [{ ...cachedProviders[0], status: "unavailable", windows: [] }],
+          scanStatus: "ready",
+        },
+      });
+    });
+
+    expect(await screen.findByText("desatualizado há 2h30")).toBeInTheDocument();
+    expect(screen.getByText("Claude Code")).toBeInTheDocument();
+  });
+
   it("hides disabled AI providers from the tray flyout", async () => {
     const providers = [
       {
