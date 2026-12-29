@@ -390,6 +390,14 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   descarregamento) e `session::note_host_activity()` em `dictation::set_state`. Descoberta em
   `discoveries/2026-12-27-ditado-carrega-host-de-voz-sem-marca-de-carregado.md`. Coluna por módulo
   segue pendente: exige UI dirigida, sessão manual.
+  **Progresso (2026-12-29, v1.16.15):** o loop da barra (`pulse-shell-telemetry`, 2 s) montava o
+  snapshot completo de hardware só para ler `gpu.usage_percent` — 2,29 s de parede na primeira
+  passada (PDH, DXGI, WMI, sensores externos) e 60–74 ms a cada 2 s depois, medidos com sonda no
+  espelho NTFS (`GetProcessTimes`). `gpu_usage_percent_only()` lê só a fonte de GPU: 12 iterações
+  de 2,05 s caem de 2,65 s para 0,46 s de trabalho e a primeira passada de 2,29 s para 82 ms. O que
+  sobra nos picos é o `nvidia-smi` a cada 4 s. CPU do loop segue abaixo do tick de 15,6 ms — o
+  repouso de ~1,7% de um núcleo não vem dele. Descoberta em
+  `discoveries/2026-12-29-loop-da-barra-montava-o-snapshot-completo-por-um-numero.md`.
 
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.
