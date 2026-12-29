@@ -79,14 +79,15 @@
     var(--neu-accent)
   );
   opacity: 0.85;
-  animation: assistant-fab-spin 6s linear infinite;
 }
 
+/* Giro só em estado ativo: animação infinita em repouso mantém o compositor
+   produzindo quadros durante toda a vida da janela visível (#136). */
 .assistant-fab.is-listening .assistant-fab-ring,
 .assistant-fab.is-thinking .assistant-fab-ring,
 .assistant-fab.is-transcribing .assistant-fab-ring {
   opacity: 1;
-  animation-duration: 1s;
+  animation: assistant-fab-spin 1s linear infinite;
 }
 
 .assistant-fab.is-listening::after {
