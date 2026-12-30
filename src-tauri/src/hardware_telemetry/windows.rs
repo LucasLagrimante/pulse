@@ -29,7 +29,11 @@ use std::time::{Duration, Instant};
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 const MIB: f64 = 1024.0 * 1024.0;
-const NVIDIA_CACHE_TTL: Duration = Duration::from_secs(4);
+pub(super) const NVIDIA_CACHE_TTL: Duration = Duration::from_secs(4);
+/// Widget da barra superior: cada leitura é um processo `nvidia-smi` (~60 ms de
+/// parede no processo do app), então o número de % não precisa da frescura do
+/// módulo Desempenho — 10 s cai o custo de repouso em ~2,5x.
+pub(super) const NVIDIA_WIDGET_CACHE_TTL: Duration = Duration::from_secs(10);
 const EXTERNAL_WMI_ACTIVE_TTL: Duration = Duration::from_secs(5);
 const EXTERNAL_WMI_NEGATIVE_TTL: Duration = Duration::from_secs(60);
 
@@ -569,14 +573,24 @@ fn read_dxgi_gpu() -> DxgiGpuSample {
 static NVIDIA_CACHE: Mutex<Option<(Instant, Option<NvidiaExtendedSample>)>> = Mutex::new(None);
 static NVIDIA_SMI_MISSING: AtomicBool = AtomicBool::new(false);
 
+/// `Some(idade)` é a idade da amostra em cache; `None` quando ainda não houve
+/// leitura. Separada da leitura para o teste travar o TTL do widget.
+pub(super) fn nvidia_cache_fresh(age: Option<Duration>, ttl: Duration) -> bool {
+    age.is_some_and(|age| age < ttl)
+}
+
 fn read_nvidia_extended_cached() -> Option<NvidiaExtendedSample> {
+    read_nvidia_extended_cached_ttl(NVIDIA_CACHE_TTL)
+}
+
+fn read_nvidia_extended_cached_ttl(ttl: Duration) -> Option<NvidiaExtendedSample> {
     if NVIDIA_SMI_MISSING.load(Ordering::Relaxed) {
         return None;
     }
 
     if let Ok(guard) = NVIDIA_CACHE.lock() {
         if let Some((at, cached)) = guard.as_ref() {
-            if at.elapsed() < NVIDIA_CACHE_TTL {
+            if nvidia_cache_fresh(Some(at.elapsed()), ttl) {
                 return cached.clone();
             }
         }
@@ -610,11 +624,11 @@ fn read_nvidia_extended_cached() -> Option<NvidiaExtendedSample> {
 }
 
 /// Uso de GPU (%) para widgets de barra: lê só a fonte de GPU (nvidia-smi em cache
-/// de 4 s), sem montar o snapshot de hardware — CPU, RAM, discos, catálogo de
+/// de 10 s), sem montar o snapshot de hardware — CPU, RAM, discos, catálogo de
 /// métricas e sensores WMI (consulta de ~360 ms a cada 5 s) são do módulo
 /// Desempenho. `None` quando não há nvidia, e quem chama cai no PDH de processos.
 pub fn gpu_usage_percent_cached() -> Option<f64> {
-    read_nvidia_extended_cached().and_then(|n| n.utilization_percent)
+    read_nvidia_extended_cached_ttl(NVIDIA_WIDGET_CACHE_TTL).and_then(|n| n.utilization_percent)
 }
 
 // ============================================================================
