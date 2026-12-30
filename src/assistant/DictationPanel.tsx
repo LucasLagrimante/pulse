@@ -19,7 +19,7 @@ import {
 } from "./assistantApi";
 import { BookOpenCheck, ClipboardPaste, Keyboard, Sparkles } from "lucide-react";
 import { usePlatform } from "../platform";
-import { HotkeyEditor, Keycaps, SettingsCard, SplitLayout, Toggle, hotkeyIsUsable, hotkeyParts } from "./AssistantUi";
+import { HotkeyEditor, Keycaps, LoadError, SettingsCard, SplitLayout, Toggle, hotkeyIsUsable, hotkeyParts } from "./AssistantUi";
 import { LearnedWords } from "./LearnedWords";
 import "./DictationMeeting.css";
 
@@ -59,6 +59,9 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
     postProcessed: false,
   });
   const [history, setHistory] = useState<DictationEntry[]>([]);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<number | null>(null);
   const [reprocessingId, setReprocessingId] = useState<number | null>(null);
@@ -96,27 +99,42 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
     setModelDraft(dictCfg.postProcessModel);
   }, [dictCfg.postProcessModel]);
 
-  useEffect(() => {
+  const loadModels = useCallback(() => {
     void assistantApi
       .listModels()
-      .then(cat => setCatalogIds((cat.models ?? []).map(m => m.id).slice(0, 120)))
-      .catch(() => {});
+      .then(cat => {
+        setCatalogIds((cat.models ?? []).map(m => m.id).slice(0, 120));
+        setCatalogError(null);
+      })
+      .catch(err => setCatalogError(errorText(err, "Não foi possível listar os modelos do OpenRouter.")));
   }, []);
+
+  useEffect(() => {
+    loadModels();
+  }, [loadModels]);
 
   const loadHistory = useCallback(async () => {
     try {
       const items = await assistantApi.dictationHistory(50);
       setHistory(Array.isArray(items) ? items : []);
-    } catch {
-      // Silencioso no carregamento inicial
+      setHistoryError(null);
+    } catch (err) {
+      setHistoryError(errorText(err, "Não foi possível carregar o histórico de ditados."));
     }
   }, []);
 
-  useEffect(() => {
+  const loadState = useCallback(() => {
     void assistantApi
       .dictationState()
-      .then(s => setState(s))
-      .catch(() => {});
+      .then(s => {
+        setState(s);
+        setStatusError(null);
+      })
+      .catch(err => setStatusError(errorText(err, "Não foi possível ler o estado do ditado.")));
+  }, []);
+
+  useEffect(() => {
+    loadState();
     void loadHistory();
 
     let unState: (() => void) | null = null;
@@ -139,7 +157,7 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
       unState?.();
       unChanged?.();
     };
-  }, [loadHistory]);
+  }, [loadHistory, loadState]);
 
   const patchDictation = (patch: Partial<DictationConfig>) => {
     void onSaveConfig({ dictation: { ...dictCfg, ...patch } });
@@ -341,6 +359,7 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
             {error ?? state.lastError}
           </p>
         )}
+        {statusError && <LoadError message={statusError} onRetry={loadState} />}
       </section>
 
       <section className="dm-card" aria-label="Vocabulário">
@@ -409,7 +428,7 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
       </section>
       <section className="dm-card" aria-label="Histórico de ditados">
         <div className="dm-row-between">
-          <h4>Histórico ({history.length})</h4>
+          <h4>{historyError ? "Histórico" : `Histórico (${history.length})`}</h4>
           <div className="dm-actions">
             <button
               type="button"
@@ -430,7 +449,9 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
           </div>
         </div>
 
-        {history.length === 0 ? (
+        {historyError ? (
+          <LoadError message={historyError} onRetry={() => void loadHistory()} />
+        ) : history.length === 0 ? (
           <p className="dm-muted">Nenhum ditado registrado ainda.</p>
         ) : (
           <div className="dm-history-list">
@@ -659,6 +680,7 @@ export function DictationPanel({ status, onSaveConfig }: Props) {
                 </button>
               )}
             </div>
+            {catalogError && <LoadError message={catalogError} onRetry={loadModels} />}
           </div>
 
           <div className="dm-field">

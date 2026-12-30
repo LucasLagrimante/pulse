@@ -8,6 +8,7 @@ import { setPlatformForTests } from "../platform";
 import { AssistantHub, hotkeyIsUsable, recommendedVoicePack } from "./AssistantHub";
 import { AssistantFab } from "./AssistantFab";
 import { DictationPanel } from "./DictationPanel";
+import { MeetingPanel } from "./MeetingPanel";
 import { AssistantOverlay, liveTail, overlayShowsCard, smoothLevel } from "./AssistantOverlay";
 import {
   CONTEXT_LIMIT,
@@ -15,6 +16,7 @@ import {
   formatContext,
   formatCost,
   parseList,
+  type MeetingInfo,
   sanitizeHistory,
   sanitizeOverlayState,
   sanitizeUsageSummary,
@@ -452,6 +454,120 @@ describe("DictationPanel", () => {
     render(<DictationPanel status={baseStatus()} onSaveConfig={async () => {}} />);
     await waitFor(() => expect(invoke).toHaveBeenCalledWith("dictation_paste_support"));
     expect(screen.queryByText("Colagem automática desativada.")).not.toBeInTheDocument();
+  });
+
+  it("mostra falha com nova tentativa quando o histórico não carrega, em vez do estado vazio", async () => {
+    let fail = true;
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "dictation_list_history") {
+        if (fail) return Promise.reject("permissão negada ao ler os ditados");
+        return Promise.resolve([
+          {
+            id: 1,
+            createdAtMs: 1_700_000_000_000,
+            rawText: "olá",
+            finalText: "Olá mundo",
+            postProcessed: false,
+            promptName: null,
+            model: null,
+            audioMs: 1200,
+            sttMs: 300,
+            pasted: false,
+          },
+        ]);
+      }
+      if (cmd === "dictation_get_state") return Promise.resolve({ phase: "idle", lastText: "" });
+      if (cmd === "dictation_paste_support") {
+        return Promise.resolve({ autoPaste: true, clipboard: true, missing: [], installCommand: null, session: "x11" });
+      }
+      return Promise.resolve({ models: [] });
+    });
+    render(<DictationPanel status={baseStatus()} onSaveConfig={async () => {}} />);
+
+    expect(await screen.findByText("permissão negada ao ler os ditados")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhum ditado registrado ainda.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Histórico \(/)).not.toBeInTheDocument();
+
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+
+    expect(await screen.findByText("Olá mundo")).toBeInTheDocument();
+    expect(screen.getByText("Histórico (1)")).toBeInTheDocument();
+    expect(screen.queryByText("permissão negada ao ler os ditados")).not.toBeInTheDocument();
+  });
+
+  it("mostra falha quando o estado do ditado ou a lista de modelos não carregam", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "dictation_get_state") return Promise.reject("microfone sem permissão");
+      if (cmd === "assistant_list_models") return Promise.reject(new Error("catálogo fora do ar"));
+      if (cmd === "dictation_list_history") return Promise.resolve([]);
+      if (cmd === "dictation_paste_support") {
+        return Promise.resolve({ autoPaste: true, clipboard: true, missing: [], installCommand: null, session: "x11" });
+      }
+      return Promise.resolve({ models: [] });
+    });
+    render(<DictationPanel status={baseStatus()} onSaveConfig={async () => {}} />);
+
+    expect(await screen.findByText("microfone sem permissão")).toBeInTheDocument();
+    expect(await screen.findByText("catálogo fora do ar")).toBeInTheDocument();
+    expect(screen.getByText("Nenhum ditado registrado ainda.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Tentar de novo" })).toHaveLength(2);
+  });
+});
+
+describe("MeetingPanel", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const meeting: MeetingInfo = {
+    name: "2026-12-30-09-00",
+    timestampMs: 1_700_000_000_000,
+    durationSecs: 600,
+    speakers: ["Lucas"],
+    lines: 4,
+    preview: "Falamos do ciclo",
+    state: "transcribed",
+    files: [],
+    participants: ["Lucas"],
+  };
+
+  it("mostra falha com nova tentativa quando o histórico de reuniões não carrega", async () => {
+    let fail = true;
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "meeting_list") {
+        if (fail) return Promise.reject("pasta de reuniões inacessível");
+        return Promise.resolve([meeting]);
+      }
+      if (cmd === "meeting_get_status") return Promise.resolve({ phase: "idle", elapsedSecs: 0, lines: 0, lastError: null });
+      if (cmd === "meeting_get_participants") return Promise.resolve([]);
+      return Promise.resolve({ models: [] });
+    });
+    render(<MeetingPanel status={baseStatus()} onSaveConfig={async () => {}} />);
+
+    expect(await screen.findByText("pasta de reuniões inacessível")).toBeInTheDocument();
+    expect(screen.queryByText("Nenhuma reunião gravada ainda.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Histórico de reuniões \(/)).not.toBeInTheDocument();
+
+    fail = false;
+    fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+
+    expect(await screen.findByText("· 4 falas")).toBeInTheDocument();
+    expect(screen.getByText("Histórico de reuniões (1)")).toBeInTheDocument();
+    expect(screen.queryByText("pasta de reuniões inacessível")).not.toBeInTheDocument();
+  });
+
+  it("mostra falha quando o estado da gravação ou a lista de modelos não carregam", async () => {
+    vi.mocked(invoke).mockImplementation((cmd: string) => {
+      if (cmd === "meeting_get_status") return Promise.reject("serviço de reunião caído");
+      if (cmd === "assistant_list_models") return Promise.reject("catálogo fora do ar");
+      if (cmd === "meeting_list") return Promise.resolve([]);
+      return Promise.resolve({ models: [] });
+    });
+    render(<MeetingPanel status={baseStatus()} onSaveConfig={async () => {}} />);
+
+    expect(await screen.findByText("serviço de reunião caído")).toBeInTheDocument();
+    expect(await screen.findByText("catálogo fora do ar")).toBeInTheDocument();
+    expect(screen.getByText("Nenhuma reunião gravada ainda.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Tentar de novo" })).toHaveLength(2);
   });
 });
 
