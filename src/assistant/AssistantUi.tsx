@@ -171,6 +171,21 @@ export function SplitLayout({ main, aside, asideLabel }: { main: ReactNode; asid
   );
 }
 
+/**
+ * Falha de leitura (IPC/permissão) de um painel: erro visível com nova tentativa.
+ * Existe para que "não consegui ler" nunca seja exibido como "não há nada aqui".
+ */
+export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <p className="dm-error" role="alert">
+      {message}{" "}
+      <button type="button" className="dm-btn dm-btn-sm" onClick={onRetry}>
+        Tentar de novo
+      </button>
+    </p>
+  );
+}
+
 /** Cabeçalho de um ajuste recolhível: ícone, nome e o valor atual em uma linha. */
 export function SettingsSummary({ icon, title, hint }: { icon: ReactNode; title: string; hint?: string }) {
   return (
