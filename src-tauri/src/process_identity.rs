@@ -395,6 +395,13 @@ pub fn image_path_lower(pid: u32) -> Option<String> {
     image_path(pid).map(|path| path.to_ascii_lowercase())
 }
 
+/// `(FileDescription, CompanyName)` do recurso de versão do executável;
+/// `(None, None)` quando o arquivo não tem o recurso ou não pode ser lido.
+/// No Linux/macOS executáveis ELF/Mach-O não têm esse recurso.
+pub fn version_strings(path: &str) -> (Option<String>, Option<String>) {
+    native::version_strings(path)
+}
+
 #[cfg(target_os = "linux")]
 mod linux;
 
