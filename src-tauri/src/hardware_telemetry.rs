@@ -1170,6 +1170,33 @@ pub async fn get_hardware_telemetry() -> HardwareTelemetrySnapshot {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn widget_gpu_cache_uses_longer_ttl_than_panel() {
+        use super::windows::{nvidia_cache_fresh, NVIDIA_CACHE_TTL, NVIDIA_WIDGET_CACHE_TTL};
+        // Sem amostra em cache sempre expira.
+        assert!(!nvidia_cache_fresh(None, NVIDIA_WIDGET_CACHE_TTL));
+        // O painel (4 s) renova antes do widget (10 s): 5 s de idade ainda serve ao
+        // widget e já expirou para o painel — é isso que poupa o `nvidia-smi`.
+        assert!(!nvidia_cache_fresh(
+            Some(Duration::from_secs(5)),
+            NVIDIA_CACHE_TTL
+        ));
+        assert!(nvidia_cache_fresh(
+            Some(Duration::from_secs(5)),
+            NVIDIA_WIDGET_CACHE_TTL
+        ));
+        assert!(nvidia_cache_fresh(
+            Some(Duration::from_secs(3)),
+            NVIDIA_CACHE_TTL
+        ));
+        assert!(!nvidia_cache_fresh(
+            Some(Duration::from_secs(11)),
+            NVIDIA_WIDGET_CACHE_TTL
+        ));
+        assert!(NVIDIA_WIDGET_CACHE_TTL > NVIDIA_CACHE_TTL);
+    }
+
     #[test]
     fn parses_nvidia_extended_csv_with_missing_fields() {
         let csv = "0, NVIDIA GeForce RTX 4070 SUPER, 62, 48, 2475, 10501, 142.35, 220.00, 4096, 12288, 73\n\
