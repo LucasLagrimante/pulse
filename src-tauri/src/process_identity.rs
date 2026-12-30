@@ -395,6 +395,13 @@ pub fn image_path_lower(pid: u32) -> Option<String> {
     image_path(pid).map(|path| path.to_ascii_lowercase())
 }
 
+/// `(FileDescription, CompanyName)` do recurso de versão do executável;
+/// `(None, None)` quando o arquivo não tem o recurso ou não pode ser lido.
+/// No Linux/macOS executáveis ELF/Mach-O não têm esse recurso.
+pub fn version_strings(path: &str) -> (Option<String>, Option<String>) {
+    native::version_strings(path)
+}
+
 #[cfg(target_os = "linux")]
 mod linux;
 
@@ -523,23 +530,39 @@ mod win32 {
                     "\\StringFileInfo\\{language:04x}{codepage:04x}\\{field}"
                 ));
                 let mut value: *mut c_void = std::ptr::null_mut();
-                let mut chars = 0u32;
+                let mut count = 0u32;
                 let found = VerQueryValueW(
                     block.as_ptr() as *const c_void,
                     PCWSTR(key.as_ptr()),
                     &mut value,
-                    &mut chars,
+                    &mut count,
                 )
                 .as_bool();
-                if !found || value.is_null() || chars == 0 {
+                if !found || value.is_null() || count == 0 {
                     return None;
                 }
-                let text = std::slice::from_raw_parts(value as *const u16, chars as usize);
-                let text = String::from_utf16_lossy(text);
-                let text = text.trim_end_matches('\0').trim();
-                (!text.is_empty()).then(|| text.to_owned())
+                // `puLen` vem em caracteres (com o NUL) para o par Unicode e em
+                // bytes para o par ANSI (1 byte/caractere) — 2× menos em u16;
+                // por isso o fim do bloco também limita a leitura.
+                let block_end = block.as_ptr() as usize + block.len();
+                let remaining = block_end.saturating_sub(value as usize) / 2;
+                let len = (count as usize).min(remaining);
+                if len == 0 {
+                    return None;
+                }
+                let wide = std::slice::from_raw_parts(value as *const u16, len);
+                version_text(wide)
             })
         }
+    }
+
+    /// Texto de um campo do recurso de versão. O bloco guarda várias chaves em
+    /// sequência, então o campo termina no primeiro NUL — `trim_end_matches`
+    /// deixava a chave seguinte colada (`NVIDIA App\0\0 8\u{18}\u{1}FileVer`).
+    fn version_text(wide: &[u16]) -> Option<String> {
+        let text = String::from_utf16_lossy(wide);
+        let text = text.split('\0').next().unwrap_or("").trim();
+        (!text.is_empty()).then(|| text.to_owned())
     }
 
     /// Campo arbitrário do recurso de versão (`ProductName`, `FileDescription`…).
@@ -596,6 +619,38 @@ mod win32 {
                 path_from_buffer(&curto, 9_999).as_deref(),
                 Some("C:\\Windows\\notepad.exe")
             );
+        }
+
+        /// O campo tem que parar no primeiro NUL: o bloco traz a chave seguinte
+        /// colada depois dele (`NVIDIA App\0\0 8\u{18}\u{1}FileVer`).
+        #[test]
+        fn texto_do_campo_de_versao_para_no_primeiro_nul() {
+            let cru: Vec<u16> = "NVIDIA App\0\0 8\u{18}\u{1}FileVer"
+                .encode_utf16()
+                .collect();
+            assert_eq!(version_text(&cru).as_deref(), Some("NVIDIA App"));
+            let vazio: Vec<u16> = "\0\0".encode_utf16().collect();
+            assert_eq!(version_text(&vazio), None);
+        }
+
+        /// Recurso de versão real: nada de NUL nem caractere de controle no
+        /// displayName/publisher (era o que a chave seguinte colava).
+        #[test]
+        fn version_strings_do_explorer_sem_caractere_de_controle() {
+            let root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_owned());
+            let path = format!("{root}\\explorer.exe");
+            let (description, company) = version_strings(&path);
+            let description = description.expect("FileDescription do explorer.exe");
+            assert!(
+                !description.chars().any(char::is_control),
+                "description com controle: {description:?}"
+            );
+            if let Some(company) = company {
+                assert!(
+                    !company.chars().any(char::is_control),
+                    "company com controle: {company:?}"
+                );
+            }
         }
     }
 }

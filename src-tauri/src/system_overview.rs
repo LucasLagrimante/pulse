@@ -6,6 +6,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 #[cfg(unix)]
 mod unix;
+#[cfg(windows)]
+mod win32_processes;
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -59,101 +61,6 @@ pub struct SystemOverview {
     pub sampled_at_unix_ms: u64,
     pub source: String,
 }
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct RawSystemOverview {
-    cpu_percent: Option<f64>,
-    memory_used_gb: Option<f64>,
-    memory_total_gb: Option<f64>,
-    disk_used_gb: Option<f64>,
-    disk_total_gb: Option<f64>,
-    startup_item_count: u32,
-    top_processes: Vec<TopProcess>,
-}
-
-#[cfg(any(windows, test))]
-const OVERVIEW_SCRIPT: &str = r#"
-$all = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.WorkingSet64 -ge 0 })
-$processById = @{}
-$all | ForEach-Object { $processById[[int]$_.Id] = $_ }
-$parentById = @{}
-Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | ForEach-Object {
-  $parentById[[int]$_.ProcessId] = [int]$_.ParentProcessId
-}
-
-# WebView2 é um runtime compartilhado: o nome do executável identifica o
-# runtime, não o aplicativo que o está usando. Suba pela cadeia de pais até
-# encontrar o primeiro processo que não seja outro WebView2 e use-o como dono.
-$records = @($all | ForEach-Object {
-  $groupKey = $_.ProcessName.ToLowerInvariant()
-  if ($groupKey -eq "msedgewebview2") {
-    $ownerId = $parentById[[int]$_.Id]
-    while ($ownerId -and $processById.ContainsKey($ownerId) -and
-      $processById[$ownerId].ProcessName.ToLowerInvariant() -eq "msedgewebview2") {
-      $ownerId = $parentById[$ownerId]
-    }
-    if ($ownerId -and $processById.ContainsKey($ownerId)) {
-      $groupKey = $processById[$ownerId].ProcessName.ToLowerInvariant()
-    }
-  }
-  [pscustomobject]@{
-    groupKey = $groupKey
-    process = $_
-  }
-})
-$processes = @($records | Group-Object groupKey | ForEach-Object {
-  $group = @($_.Group | ForEach-Object { $_.process } | Sort-Object WorkingSet64 -Descending)
-  $representative = @($group | Where-Object {
-    $_.ProcessName.ToLowerInvariant() -ne "msedgewebview2"
-  })[0]
-  if (-not $representative) { $representative = $group[0] }
-  [pscustomobject]@{
-    name = $representative.ProcessName
-    id = $representative.Id
-    processIds = @($group | ForEach-Object { $_.Id })
-    processCount = $group.Count
-    memoryMb = [math]::Round((($group | Measure-Object WorkingSet64 -Sum).Sum / 1MB), 1)
-  }
-} | Sort-Object memoryMb -Descending | Select-Object -First 25)
-$enrichedProcesses = @($processes | ForEach-Object {
-  $displayName = [string]$_.name
-  $publisher = $null
-  $procPath = $null
-  try {
-    $nativeProcess = Get-Process -Id ([int]$_.id) -ErrorAction Stop
-    $path = $nativeProcess.Path
-    if ($path) {
-      $procPath = [string]$path
-      $versionInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($path)
-      if ($versionInfo.FileDescription) { $displayName = [string]$versionInfo.FileDescription }
-      if ($versionInfo.CompanyName) { $publisher = [string]$versionInfo.CompanyName }
-    }
-  } catch {}
-  [pscustomobject]@{
-    name = $_.name
-    id = $_.id
-    processIds = $_.processIds
-    processCount = $_.processCount
-    memoryMb = $_.memoryMb
-    displayName = $displayName
-    publisher = $publisher
-    path = $procPath
-  }
-})
-@{
-  # A CPU vem da leitura Win32 de delta (`GetSystemTimes`) em Rust. Consultar
-  # `Win32_Processor.LoadPercentage` por CIM aqui custava ~1 s em cada coleta
-  # (metade do script) para um número que era descartado logo em seguida.
-  cpuPercent = $null
-  memoryUsedGb = $null
-  memoryTotalGb = $null
-  diskUsedGb = $null
-  diskTotalGb = $null
-  startupItemCount = 0
-  topProcesses = $enrichedProcesses
-} | ConvertTo-Json -Compress -Depth 3
-"#;
 
 struct OverviewCache {
     data: SystemOverview,
@@ -289,62 +196,6 @@ fn aggregate_usage(
         cpu_measured.then(|| crate::process_usage::round_usage(cpu_total)),
         gpu.map(|_| crate::process_usage::round_usage(gpu_total)),
     )
-}
-
-pub fn parse_overview(payload: &str, sampled_at_unix_ms: u64) -> Result<SystemOverview, String> {
-    parse_overview_detailed(payload, sampled_at_unix_ms).map_err(|failure| {
-        format!(
-            "{}: {}",
-            failure.message,
-            failure.detail.unwrap_or_default()
-        )
-    })
-}
-
-/// Igual a `parse_overview`, mas a falha carrega o erro do serde e o trecho do
-/// JSON onde ele ocorreu, para o log de auditoria apontar o dado culpado.
-fn parse_overview_detailed(
-    payload: &str,
-    sampled_at_unix_ms: u64,
-) -> Result<SystemOverview, crate::debug::Failure> {
-    // O ConvertTo-Json do Windows PowerShell 5.1 não escapa todos os
-    // caracteres de controle: metadados de executável (ex.: FileDescription do
-    // Battle.net com BEL 0x07) saem crus e o serde rejeita o JSON inteiro,
-    // derrubando a telemetria. Espaço é válido dentro e fora de strings JSON.
-    let sanitized: String = payload
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let raw: RawSystemOverview = serde_json::from_str(&sanitized).map_err(|e| {
-        let offset = byte_offset_of(&sanitized, e.line(), e.column());
-        crate::debug::Failure::new("Não foi possível interpretar o resumo do Windows")
-            .stage("parse")
-            .detail(format!("{e} (payload com {} bytes)", payload.len()))
-            .context(crate::debug::context_window(&sanitized, offset, 80))
-    })?;
-    Ok(SystemOverview {
-        cpu_percent: raw.cpu_percent,
-        gpu_percent: None,
-        memory_used_gb: raw.memory_used_gb,
-        memory_total_gb: raw.memory_total_gb,
-        disk_used_gb: raw.disk_used_gb,
-        disk_total_gb: raw.disk_total_gb,
-        startup_item_count: raw.startup_item_count,
-        top_processes: raw.top_processes.into_iter().take(25).collect(),
-        sampled_at_unix_ms,
-        source: "Windows CIM + Process API".to_owned(),
-    })
-}
-
-/// Converte a posição (linha, coluna) do serde_json — ambas a partir de 1 —
-/// em deslocamento de bytes no texto.
-fn byte_offset_of(text: &str, line: usize, column: usize) -> usize {
-    let line_start: usize = text
-        .split_inclusive('\n')
-        .take(line.saturating_sub(1))
-        .map(str::len)
-        .sum();
-    (line_start + column.saturating_sub(1)).min(text.len())
 }
 
 #[cfg(windows)]
@@ -628,34 +479,25 @@ pub fn get_system_overview_sync() -> Result<SystemOverview, String> {
         #[cfg(windows)]
         {
             use crate::debug::Failure;
-            let output = crate::process::hidden_command("powershell.exe")
-                .args(["-NoProfile", "-NonInteractive", "-Command", OVERVIEW_SCRIPT])
-                .output()
-                .map_err(|e| {
-                    Failure::new("Não foi possível iniciar a coleta do Windows")
-                        .stage("spawn")
-                        .detail(e.to_string())
-                })?;
-
-            if !output.status.success() {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                return Err(Failure::new("A coleta do Windows falhou")
-                    .stage("exit_status")
-                    .detail(format!("PowerShell saiu com {}", output.status))
-                    .context(stderr.trim().to_owned()));
-            }
-
-            let stdout = std::str::from_utf8(&output.stdout).map_err(|e| {
-                Failure::new("A coleta retornou texto inválido")
-                    .stage("utf8")
-                    .detail(e.to_string())
-            })?;
             let sampled_at = now_unix_ms().map_err(|e| {
                 Failure::new("Relógio do sistema inválido")
                     .stage("clock")
                     .detail(e)
             })?;
-            let mut overview = parse_overview_detailed(stdout.trim(), sampled_at)?;
+            // Enumeração nativa (Toolhelp32 + GetProcessMemoryInfo): sem o
+            // `powershell.exe` de ~1 s de arranque por coleta fria (#136).
+            let mut overview = SystemOverview {
+                cpu_percent: None,
+                gpu_percent: None,
+                memory_used_gb: None,
+                memory_total_gb: None,
+                disk_used_gb: None,
+                disk_total_gb: None,
+                startup_item_count: 0,
+                top_processes: win32_processes::collect_top_processes(),
+                sampled_at_unix_ms: sampled_at,
+                source: WINDOWS_SOURCE.to_owned(),
+            };
 
             // Aplica leituras Win32 de precisão instantânea para CPU, RAM e Disco se disponíveis
             if let Some(cpu) = win32::read_cpu_percent() {
@@ -948,6 +790,8 @@ fn terminate_process_sync(id: u32) -> Result<(), String> {
     ))
 }
 
+#[cfg(windows)]
+const WINDOWS_SOURCE: &str = "Windows Toolhelp + Process API";
 #[cfg(target_os = "linux")]
 const UNIX_SOURCE: &str = "Linux /proc + sysinfo";
 #[cfg(all(unix, not(target_os = "linux")))]
@@ -1038,9 +882,9 @@ fn command_failure_detail(output: &std::process::Output, fallback: &str) -> Stri
 #[cfg(test)]
 mod tests {
     use super::{
-        aggregate_usage, is_wsl_host_process, parse_overview, prepare_overview, process_icons_sync,
+        aggregate_usage, is_wsl_host_process, prepare_overview, process_icons_sync,
         requires_forced_termination, terminate_process_sync, SystemOverview, TopProcess,
-        MAX_ICON_PATHS, OVERVIEW_SCRIPT,
+        MAX_ICON_PATHS,
     };
     use std::collections::HashMap;
 
@@ -1173,71 +1017,6 @@ mod tests {
     }
 
     #[test]
-    fn overview_is_capped_at_twenty_five_processes() {
-        let processes = (0..26)
-            .map(|i| format!(r#"{{"name":"p{i}","id":{i},"memoryMb":1.0}}"#))
-            .collect::<Vec<_>>()
-            .join(",");
-        let payload = format!(
-            r#"{{"cpuPercent":1,"memoryUsedGb":1,"memoryTotalGb":2,"diskUsedGb":3,"diskTotalGb":4,"startupItemCount":0,"topProcesses":[{processes}]}}"#
-        );
-        assert_eq!(
-            parse_overview(&payload, 123).unwrap().top_processes.len(),
-            25
-        );
-    }
-
-    #[test]
-    fn parse_failure_points_to_the_offending_payload() {
-        let payload = r#"{"cpuPercent":1,"startupItemCount":0,"topProcesses":[{"name":"x","id":"nao-numero","memoryMb":1}]}"#;
-        let failure = super::parse_overview_detailed(payload, 1).unwrap_err();
-        assert_eq!(failure.stage.as_deref(), Some("parse"));
-        assert!(failure.detail.unwrap().contains("column"));
-        assert!(failure.context.unwrap().contains("nao-numero"));
-    }
-
-    #[test]
-    fn overview_tolerates_raw_control_characters_in_metadata() {
-        // Reproduz a saída real do PowerShell 5.1 com BEL cru no FileDescription.
-        let payload = "{\"cpuPercent\":1,\"startupItemCount\":0,\"topProcesses\":[{\"name\":\"Battle.net\",\"id\":8784,\"memoryMb\":149.4,\"displayName\":\"Battle\u{7}net\",\"publisher\":\"Blizzard\tEntertainment\"}]}";
-        let process = &parse_overview(payload, 123).unwrap().top_processes[0];
-        assert_eq!(process.display_name.as_deref(), Some("Battle net"));
-        assert_eq!(process.publisher.as_deref(), Some("Blizzard Entertainment"));
-    }
-
-    #[test]
-    fn overview_preserves_optional_process_identity() {
-        let payload = r#"{"cpuPercent":1,"memoryUsedGb":1,"memoryTotalGb":2,"diskUsedGb":3,"diskTotalGb":4,"startupItemCount":2,"topProcesses":[{"name":"code","id":42,"memoryMb":512.0,"displayName":"Visual Studio Code","publisher":"Microsoft Corporation"}]}"#;
-        let process = &parse_overview(payload, 123).unwrap().top_processes[0];
-        assert_eq!(process.display_name.as_deref(), Some("Visual Studio Code"));
-        assert_eq!(process.publisher.as_deref(), Some("Microsoft Corporation"));
-    }
-
-    #[test]
-    fn overview_preserves_grouped_process_members() {
-        let payload = r#"{"cpuPercent":1,"memoryUsedGb":1,"memoryTotalGb":2,"diskUsedGb":3,"diskTotalGb":4,"startupItemCount":0,"topProcesses":[{"name":"codex","id":42,"processIds":[42,43,44],"processCount":3,"memoryMb":1200.0}]}"#;
-        let process = &parse_overview(payload, 123).unwrap().top_processes[0];
-        assert_eq!(process.process_ids, vec![42, 43, 44]);
-        assert_eq!(process.process_count, 3);
-    }
-
-    #[test]
-    fn overview_preserves_group_usage_metrics() {
-        let payload = r#"{"cpuPercent":1,"memoryUsedGb":1,"memoryTotalGb":2,"diskUsedGb":3,"diskTotalGb":4,"startupItemCount":0,"topProcesses":[{"name":"chrome","id":42,"processIds":[42,43],"processCount":2,"memoryMb":900.0,"cpuPercent":12.5,"gpuPercent":3.2}]}"#;
-        let process = &parse_overview(payload, 123).unwrap().top_processes[0];
-        assert_eq!(process.cpu_percent, Some(12.5));
-        assert_eq!(process.gpu_percent, Some(3.2));
-    }
-
-    #[test]
-    fn overview_marks_missing_group_usage_as_unavailable() {
-        let payload = r#"{"cpuPercent":1,"memoryUsedGb":1,"memoryTotalGb":2,"diskUsedGb":3,"diskTotalGb":4,"startupItemCount":0,"topProcesses":[{"name":"chrome","id":42,"memoryMb":900.0}]}"#;
-        let process = &parse_overview(payload, 123).unwrap().top_processes[0];
-        assert_eq!(process.cpu_percent, None);
-        assert_eq!(process.gpu_percent, None);
-    }
-
-    #[test]
     fn aggregates_usage_across_group_members() {
         let mut cpu = HashMap::new();
         cpu.insert(1u32, 4.25);
@@ -1267,38 +1046,8 @@ mod tests {
     }
 
     #[test]
-    fn overview_script_nao_consulta_cim_do_processador() {
-        // `Win32_Processor.LoadPercentage` custava ~1 s em cada coleta (~metade
-        // do script) e era descartado pela leitura Win32 de delta em Rust (#136).
-        assert!(!OVERVIEW_SCRIPT.contains("Get-CimInstance Win32_Processor"));
-        // Guarda contra falso limpo: o CIM dos processos continua sendo usado
-        // (é ele que dá o ParentProcessId do agrupamento WebView2).
-        assert!(OVERVIEW_SCRIPT.contains("Get-CimInstance Win32_Process"));
-    }
-
-    #[test]
-    fn overview_attributes_webview2_to_its_owner_process() {
-        assert!(OVERVIEW_SCRIPT.contains("$parentById"));
-        assert!(OVERVIEW_SCRIPT.contains("msedgewebview2"));
-        assert!(OVERVIEW_SCRIPT.contains("$groupKey = $processById[$ownerId].ProcessName"));
-        assert!(
-            OVERVIEW_SCRIPT.contains("$_.ProcessName.ToLowerInvariant() -ne \"msedgewebview2\"")
-        );
-        assert!(!OVERVIEW_SCRIPT.contains("Group-Object { $_.ProcessName.ToLowerInvariant() }"));
-    }
-
-    #[test]
-    fn overview_preserves_optional_process_icon_and_path() {
-        let payload = r#"{"cpuPercent":1,"memoryUsedGb":1,"memoryTotalGb":2,"diskUsedGb":3,"diskTotalGb":4,"startupItemCount":0,"topProcesses":[{"name":"app","id":42,"memoryMb":100.0,"path":"C:\\app.exe","icon":"data:image/png;base64,abc"}]}"#;
-        let process = &parse_overview(payload, 123).unwrap().top_processes[0];
-        assert_eq!(process.path.as_deref(), Some("C:\\app.exe"));
-        assert_eq!(process.icon.as_deref(), Some("data:image/png;base64,abc"));
-    }
-
-    #[test]
     fn user_field_is_omitted_when_absent() {
-        let payload = r#"{"cpuPercent":1,"startupItemCount":0,"topProcesses":[{"name":"app","id":42,"memoryMb":1.0}]}"#;
-        let overview = parse_overview(payload, 1).unwrap();
+        let overview = overview_de_teste(1);
         let json = serde_json::to_string(&overview).unwrap();
         assert!(!json.contains("\"user\""));
     }
