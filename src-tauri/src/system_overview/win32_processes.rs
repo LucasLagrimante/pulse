@@ -2,18 +2,19 @@
 //!
 //! Substitui o script PowerShell (`Get-Process` + `Get-CimInstance Win32_Process`):
 //! só o arranque do `powershell.exe` custava ~1 s em cada coleta fria (#136).
-//! Toolhelp32 entrega pid, pai e nome; `GetProcessMemoryInfo` entrega o working
-//! set; caminho e metadados do executável continuam em `process_identity`, dono
-//! único da resolução do caminho do processo e do recurso de versão.
+//! Toolhelp32 entrega pid, pai e nome; `NtQuerySystemInformation` entrega o
+//! working set de todo processo (inclusive protegido, que `OpenProcess` não
+//! abre); caminho e metadados do executável continuam em `process_identity`,
+//! dono único da resolução do caminho do processo e do recurso de versão.
 
 use std::collections::{HashMap, HashSet};
 
+use windows::Wdk::System::SystemInformation::{NtQuerySystemInformation, SystemProcessInformation};
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
-use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+use windows::Win32::System::WindowsProgramming::SYSTEM_PROCESS_INFORMATION;
 
 use super::TopProcess;
 use crate::process_identity;
@@ -121,27 +122,99 @@ pub fn group_entries(entries: &[ProcessEntry]) -> Vec<TopProcess> {
     processes
 }
 
-/// Working set em bytes; `None` para processo protegido, encerrado ou PID 0.
-fn working_set_bytes(pid: u32) -> Option<u64> {
-    if pid == 0 {
-        return None;
-    }
-    // SAFETY: handle próprio, fechado antes de sair; saída zerada com `cb`.
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut counters = PROCESS_MEMORY_COUNTERS {
-            cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
-            ..Default::default()
-        };
-        let ok = GetProcessMemoryInfo(handle, &mut counters, counters.cb).is_ok();
-        let _ = CloseHandle(handle);
-        ok.then_some(counters.WorkingSetSize as u64)
-    }
+/// Working set de um processo na lista do `NtQuerySystemInformation`.
+struct SystemEntry {
+    pid: u32,
+    /// Só os testes leem o nome: o Toolhelp32 já entrega `exe_name`. Serve de
+    /// âncora para `System`/`Memory Compression` (sem exe no Toolhelp32).
+    #[cfg_attr(not(test), allow(dead_code))]
+    image_name: String,
+    working_set_bytes: u64,
 }
 
-/// Fotografia do Toolhelp32 com o working set de cada processo. Processo
-/// protegido ou já encerrado entra com `0` — o PowerShell também mostrava 0.
+/// `STATUS_INFO_LENGTH_MISMATCH`: o buffer é menor que a lista atual.
+const STATUS_INFO_LENGTH_MISMATCH: i32 = 0xC000_0004u32 as i32;
+
+/// Lista `SystemProcessInformation` inteira. O working set vem aqui, sem abrir
+/// handle: `OpenProcess` falha em processo protegido (serviço, PPL) e
+/// `GetProcessMemoryInfo` devolvia 0 para 151 de 390 processos — `vmmemWSL`,
+/// `Memory Compression` e `MsMpEng` sumiam da lista do resumo.
+fn system_entries() -> Vec<SystemEntry> {
+    let mut size = 256 * 1024usize;
+    for _ in 0..8 {
+        // `Vec<u64>` mantém o buffer alinhado como a API espera.
+        let mut buffer: Vec<u64> = vec![0u64; size / std::mem::size_of::<u64>()];
+        let bytes = std::mem::size_of_val(buffer.as_slice()) as u32;
+        let mut needed = 0u32;
+        // SAFETY: buffer próprio do tamanho declarado; a API escreve nele e
+        // devolve o tamanho necessário quando não cabe.
+        let status = unsafe {
+            NtQuerySystemInformation(
+                SystemProcessInformation,
+                buffer.as_mut_ptr() as *mut std::ffi::c_void,
+                bytes,
+                &mut needed,
+            )
+        };
+        if status.0 >= 0 {
+            return parse_system_entries(&buffer);
+        }
+        if status.0 != STATUS_INFO_LENGTH_MISMATCH || needed == 0 {
+            return Vec::new();
+        }
+        size = (needed as usize).max(size * 2);
+    }
+    Vec::new()
+}
+
+/// Percorre a lista encadeada por `NextEntryOffset` (bytes a partir do início
+/// da entrada). Leitura desalinhada: o próximo registro começa onde a API
+/// decidiu, não em fronteira de `SYSTEM_PROCESS_INFORMATION`; a lista termina
+/// no primeiro `NextEntryOffset` zero, então o resto do buffer não é lido.
+fn parse_system_entries(buffer: &[u64]) -> Vec<SystemEntry> {
+    let mut entries = Vec::new();
+    let mut offset = 0usize;
+    let raw = buffer.as_ptr() as *const u8;
+    let limit = std::mem::size_of_val(buffer);
+    while offset + std::mem::size_of::<SYSTEM_PROCESS_INFORMATION>() <= limit {
+        // SAFETY: limites conferidos acima; entrada começa em `offset` da
+        // lista que a API preencheu neste mesmo buffer.
+        let entry = unsafe {
+            std::ptr::read_unaligned(raw.add(offset) as *const SYSTEM_PROCESS_INFORMATION)
+        };
+        entries.push(SystemEntry {
+            pid: entry.UniqueProcessId.0 as u32,
+            image_name: image_name(&entry),
+            working_set_bytes: entry.WorkingSetSize as u64,
+        });
+        if entry.NextEntryOffset == 0 {
+            break;
+        }
+        offset += entry.NextEntryOffset as usize;
+    }
+    entries
+}
+
+/// `ImageName` do registro (`UNICODE_STRING` com `Length` em bytes).
+fn image_name(entry: &SYSTEM_PROCESS_INFORMATION) -> String {
+    let name = &entry.ImageName;
+    if name.Buffer.is_null() || name.Length < 2 {
+        return String::new();
+    }
+    let len = (name.Length / 2) as usize;
+    // SAFETY: `Buffer` aponta para `Length` bytes da lista que a API preencheu.
+    let wide = unsafe { std::slice::from_raw_parts(name.Buffer.0, len) };
+    String::from_utf16_lossy(wide)
+}
+
+/// Fotografia do Toolhelp32 com o working set de cada processo (o que o
+/// `NtQuerySystemInformation` não tem: nome do exe e pai). Processo fora da
+/// lista nativa entra com `0`, como o PowerShell mostrava.
 fn snapshot_entries() -> Vec<ProcessEntry> {
+    let working_sets: HashMap<u32, u64> = system_entries()
+        .into_iter()
+        .map(|entry| (entry.pid, entry.working_set_bytes))
+        .collect();
     let mut entries = Vec::new();
     // SAFETY: snapshot próprio, fechado no fim; `entry` com dwSize preenchido.
     unsafe {
@@ -164,7 +237,7 @@ fn snapshot_entries() -> Vec<ProcessEntry> {
                 pid: entry.th32ProcessID,
                 parent_pid: entry.th32ParentProcessID,
                 exe_name,
-                working_set_bytes: working_set_bytes(entry.th32ProcessID).unwrap_or(0),
+                working_set_bytes: working_sets.get(&entry.th32ProcessID).copied().unwrap_or(0),
             });
             ok = Process32NextW(snapshot, &mut entry).is_ok();
         }
@@ -315,6 +388,45 @@ mod tests {
     }
 
     #[test]
+    fn coleta_real_le_working_set_de_processo_protegido() {
+        let entries = super::system_entries();
+        assert!(
+            entries.len() > 20,
+            "lista do NtQuerySystemInformation devolveu {} processos",
+            entries.len()
+        );
+        let system = entries
+            .iter()
+            .find(|entry| entry.pid == 4)
+            .expect("processo System (pid 4) na lista nativa");
+        assert_eq!(system.image_name, "System");
+        assert!(
+            system.working_set_bytes > 0,
+            "working set do System zerado: a coleta voltou a abrir handle"
+        );
+        // `Memory Compression` é protegido e some se o working set depender de
+        // `OpenProcess` — era o caso dos 151 zeros da coleta anterior.
+        let compression = entries
+            .iter()
+            .find(|entry| entry.image_name == "Memory Compression")
+            .expect("Memory Compression na lista nativa");
+        assert!(
+            compression.working_set_bytes > 0,
+            "working set do Memory Compression zerado"
+        );
+        let zeros = entries
+            .iter()
+            .filter(|entry| entry.working_set_bytes == 0)
+            .count();
+        assert!(
+            zeros * 10 < entries.len(),
+            "{} de {} processos com working set zero",
+            zeros,
+            entries.len()
+        );
+    }
+
+    #[test]
     fn coleta_real_preenche_caminho_e_nome_dos_processos_visiveis() {
         let processes = collect_top_processes();
         assert!(
@@ -322,7 +434,17 @@ mod tests {
             "nenhum processo com caminho legível"
         );
         for process in processes.iter().filter(|process| process.path.is_some()) {
-            assert!(process.display_name.is_some());
+            let display = process.display_name.as_deref().unwrap_or("");
+            assert!(
+                !display.chars().any(char::is_control),
+                "displayName com caractere de controle: {display:?}"
+            );
+            if let Some(publisher) = process.publisher.as_deref() {
+                assert!(
+                    !publisher.chars().any(char::is_control),
+                    "publisher com caractere de controle: {publisher:?}"
+                );
+            }
         }
     }
 }
