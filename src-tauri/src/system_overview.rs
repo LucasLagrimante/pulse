@@ -201,6 +201,7 @@ fn aggregate_usage(
 #[cfg(windows)]
 mod win32 {
     use std::sync::Mutex;
+    use std::time::Duration;
 
     #[repr(C)]
     struct MemoryStatusEx {
@@ -248,6 +249,10 @@ mod win32 {
     }
 
     static LAST_CPU: Mutex<Option<CpuTimes>> = Mutex::new(None);
+    /// Intervalo entre as duas amostras da primeira leitura de CPU (ver
+    /// `read_cpu_percent`). Curto o bastante para não pesar na coleta e longo
+    /// o bastante para o delta não zerar.
+    const PRIME_SAMPLE_MS: u64 = 120;
 
     fn read_cpu_times() -> Option<CpuTimes> {
         let mut idle = FileTime {
@@ -280,25 +285,36 @@ mod win32 {
     }
 
     pub fn read_cpu_percent() -> Option<f64> {
-        let current = read_cpu_times()?;
         let mut guard = LAST_CPU.lock().ok()?;
-        if let Some(ref prev) = *guard {
-            let idle_diff = current.idle.saturating_sub(prev.idle);
-            let kernel_diff = current.kernel.saturating_sub(prev.kernel);
-            let user_diff = current.user.saturating_sub(prev.user);
-            let total = kernel_diff + user_diff;
-
-            *guard = Some(current);
-
-            if total > 0 {
-                let busy = total.saturating_sub(idle_diff);
-                let pct = (busy as f64 / total as f64) * 100.0;
-                return Some((pct * 10.0).round() / 10.0);
-            }
-        } else {
-            *guard = Some(current);
+        if guard.is_none() {
+            // Primeira leitura do processo: semeia a amostra e espera um
+            // intervalo curto para devolver um delta real. Antes o script do
+            // PowerShell trazia `Win32_Processor.LoadPercentage` só para este
+            // primeiro número, ao custo de ~1 s em toda coleta (#136).
+            *guard = Some(read_cpu_times()?);
+            std::thread::sleep(Duration::from_millis(PRIME_SAMPLE_MS));
         }
-        None
+        let current = read_cpu_times()?;
+        let prev = guard.as_ref()?;
+        let pct = cpu_percent_between(prev, &current);
+        *guard = Some(current);
+        pct
+    }
+
+    /// Uso de CPU (0–100 %) entre duas amostras de `GetSystemTimes`. O tempo de
+    /// kernel já inclui o ocioso, então o total é kernel + user. `None` quando
+    /// não correu tempo de CPU entre as amostras.
+    fn cpu_percent_between(prev: &CpuTimes, current: &CpuTimes) -> Option<f64> {
+        let idle_diff = current.idle.saturating_sub(prev.idle);
+        let kernel_diff = current.kernel.saturating_sub(prev.kernel);
+        let user_diff = current.user.saturating_sub(prev.user);
+        let total = kernel_diff + user_diff;
+        if total == 0 {
+            return None;
+        }
+        let busy = total.saturating_sub(idle_diff);
+        let pct = (busy as f64 / total as f64) * 100.0;
+        Some((pct * 10.0).round() / 10.0)
     }
 
     pub fn read_memory_gb() -> Option<(f64, f64)> {
@@ -350,6 +366,46 @@ mod win32 {
         let total = (total_bytes as f64 / gb * 10.0).round() / 10.0;
         let used = (total_bytes.saturating_sub(total_free) as f64 / gb * 10.0).round() / 10.0;
         Some((used, total))
+    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        fn times(idle: u64, kernel: u64, user: u64) -> CpuTimes {
+            CpuTimes { idle, kernel, user }
+        }
+
+        #[test]
+        fn delta_de_cpu_ignora_amostras_sem_tempo_corrido() {
+            // Sem tempo de CPU entre as amostras não há leitura honesta.
+            assert_eq!(
+                cpu_percent_between(&times(10, 20, 30), &times(10, 20, 30)),
+                None
+            );
+        }
+
+        #[test]
+        fn delta_de_cpu_desconta_o_ocioso_do_total() {
+            // kernel + user = 200, ocioso = 100 → 50 % de uso.
+            assert_eq!(
+                cpu_percent_between(&times(0, 0, 0), &times(100, 100, 100)),
+                Some(50.0)
+            );
+            // Máquina parada: 100 % ocioso vira 0 %, não None.
+            assert_eq!(
+                cpu_percent_between(&times(0, 0, 0), &times(100, 100, 0)),
+                Some(0.0)
+            );
+        }
+
+        #[test]
+        fn primeira_leitura_devolve_amostra_em_vez_de_none() {
+            // Regressão do #136: a primeira leitura devolvia None e o script do
+            // PowerShell consultava `Win32_Processor.LoadPercentage` (~1 s por
+            // coleta) só para cobrir esse primeiro número.
+            let pct = read_cpu_percent().expect("amostra de CPU");
+            assert!((0.0..=100.0).contains(&pct), "{pct}");
+        }
     }
 }
 

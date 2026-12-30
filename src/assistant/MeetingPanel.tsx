@@ -18,7 +18,7 @@ import {
 } from "./assistantApi";
 import { BookOpenCheck, Keyboard, PhoneCall, Sparkles } from "lucide-react";
 import { usePlatform } from "../platform";
-import { HotkeyEditor, Keycaps, SettingsCard, SplitLayout, Toggle, hotkeyIsUsable, hotkeyParts } from "./AssistantUi";
+import { HotkeyEditor, Keycaps, LoadError, SettingsCard, SplitLayout, Toggle, hotkeyIsUsable, hotkeyParts } from "./AssistantUi";
 import { MiniMarkdown } from "./MiniMarkdown";
 import "./DictationMeeting.css";
 
@@ -85,6 +85,9 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
   const isRecording = live.phase === "recording" || live.phase === "stopmenu";
   const isLiveBusy = isRecording || live.phase === "finishing" || live.phase === "summarizing";
   const [meetings, setMeetings] = useState<MeetingInfo[]>([]);
+  const [meetingsError, setMeetingsError] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [participantsDraft, setParticipantsDraft] = useState("");
   const [cardParticipants, setCardParticipants] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -97,27 +100,42 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
     setModelDraft(meetCfg.summaryModel);
   }, [meetCfg.summaryModel]);
 
-  useEffect(() => {
+  const loadModels = useCallback(() => {
     void assistantApi
       .listModels()
-      .then(cat => setCatalogIds((cat.models ?? []).map(m => m.id).slice(0, 120)))
-      .catch(() => {});
+      .then(cat => {
+        setCatalogIds((cat.models ?? []).map(m => m.id).slice(0, 120));
+        setCatalogError(null);
+      })
+      .catch(err => setCatalogError(errorText(err, "Não foi possível listar os modelos do OpenRouter.")));
   }, []);
+
+  useEffect(() => {
+    loadModels();
+  }, [loadModels]);
 
   const loadMeetings = useCallback(async () => {
     try {
       const list = await assistantApi.meetingList();
       setMeetings(Array.isArray(list) ? list : []);
-    } catch {
-      // Silencioso no boot
+      setMeetingsError(null);
+    } catch (err) {
+      setMeetingsError(errorText(err, "Não foi possível carregar o histórico de reuniões."));
     }
   }, []);
 
-  useEffect(() => {
+  const loadStatus = useCallback(() => {
     void assistantApi
       .meetingStatus()
-      .then(s => setLive(s))
-      .catch(() => {});
+      .then(s => {
+        setLive(s);
+        setStatusError(null);
+      })
+      .catch(err => setStatusError(errorText(err, "Não foi possível ler o estado da gravação.")));
+  }, []);
+
+  useEffect(() => {
+    loadStatus();
     void loadMeetings();
 
     let unState: (() => void) | null = null;
@@ -140,7 +158,7 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
       unState?.();
       unChanged?.();
     };
-  }, [loadMeetings]);
+  }, [loadMeetings, loadStatus]);
 
   // Atualiza cronômetro visual durante a gravação.
   useEffect(() => {
@@ -418,6 +436,7 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
             {error ?? live.lastError}
           </p>
         )}
+        {statusError && <LoadError message={statusError} onRetry={loadStatus} />}
       </section>
 
       {viewer && (
@@ -435,9 +454,11 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
       )}
 
       <section className="dm-card" aria-label="Histórico de reuniões">
-        <h4>Histórico de reuniões ({meetings.length})</h4>
+        <h4>{meetingsError ? "Histórico de reuniões" : `Histórico de reuniões (${meetings.length})`}</h4>
 
-        {meetings.length === 0 ? (
+        {meetingsError ? (
+          <LoadError message={meetingsError} onRetry={() => void loadMeetings()} />
+        ) : meetings.length === 0 ? (
           <p className="dm-muted">Nenhuma reunião gravada ainda.</p>
         ) : (
           <div className="dm-history-list">
@@ -688,6 +709,7 @@ export function MeetingPanel({ status, onSaveConfig }: Props) {
               </button>
             )}
           </div>
+          {catalogError && <LoadError message={catalogError} onRetry={loadModels} />}
         </div>
       </SettingsCard>
     </>
