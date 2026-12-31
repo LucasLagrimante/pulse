@@ -398,6 +398,17 @@ Fila única do ciclo diário (skill `pulse-evolution`, worktree `~/projects/puls
   sobra nos picos é o `nvidia-smi` a cada 4 s. CPU do loop segue abaixo do tick de 15,6 ms — o
   repouso de ~1,7% de um núcleo não vem dele. Descoberta em
   `discoveries/2026-12-29-loop-da-barra-montava-o-snapshot-completo-por-um-numero.md`.
+  **Progresso (2026-12-31, Dock oculta deixa de varrer janelas):** amostra do boot de 09:51
+  (v1.16.22, `main` nunca exibida, ~4h): 12 processos (8 WebView2 suspensos), WS 181,9 MB, privada
+  265,0 MB, **0,7 / 1,9 / 1,3% de um núcleo** (29 s, 29 s, 92 s), tudo no processo app — dentro da
+  meta revisada (≤ 2%), mas ainda sem a mostra pós-`show()` (o log de 31/12 não tem
+  `main: retomado por`). O timer de reconciliação da Dock (1,1 s) reconstruía os itens mesmo com a
+  Dock oculta por auto-hide/tela cheia: `enumerate_top_windows` mede **0,51 ms por chamada**
+  (5 janelas, sonda no espelho) e `render` já saía cedo. Agora
+  `reconcile_tick_deve_reconstruir(hidden_by_autohide)` guarda o braço e a revelação
+  (`else if was_hidden`) reconstrói antes de posicionar. Descoberta em
+  `discoveries/2026-12-31-dock-reconcilia-oculta-varre-janelas.md`. Coluna por módulo segue
+  pendente: exige UI dirigida, sessão manual.
 
 - [x] **P2-2 · Tempo até primeiro paint.** (b60fe25)
   Medir boot (instrumentação local, sem telemetria) e reduzir chamadas IPC escalonadas.

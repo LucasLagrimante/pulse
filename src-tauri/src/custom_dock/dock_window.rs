@@ -155,6 +155,15 @@ const PREVIEW_AFTER_REVEAL_DELAY_MS: u32 = 650;
 const HOT_CORNER_ENTER_PX: i32 = 1;
 const HOT_CORNER_EXIT_PX: i32 = 26;
 
+/// O timer de reconciliação (1,1 s) varre todas as janelas top-level e reconstrói
+/// os itens da Dock. Com a Dock oculta por auto-hide (ou em tela cheia) não há
+/// desenho para atualizar: `render` já retorna cedo e a varredura só serviria à
+/// próxima revelação, que reconstrói os itens antes de posicionar
+/// (`update_visibility_state`).
+fn reconcile_tick_deve_reconstruir(hidden_by_autohide: bool) -> bool {
+    !hidden_by_autohide
+}
+
 /// Medidas do painel de janelas (hover), em pixels lógicos.
 const PREVIEW_WIDTH: f32 = 236.0;
 const PREVIEW_ROW_H: f32 = 24.0;
@@ -671,8 +680,13 @@ unsafe extern "system" fn dock_wndproc(
             if !state.menu_open {
                 match wparam.0 {
                     TIMER_RECONCILE_ID => {
-                        state.rebuild_items();
-                        state.render();
+                        // Com a Dock oculta não há o que desenhar: a varredura de
+                        // janelas top-level só serve à próxima revelação, que
+                        // reconstrói os itens antes de posicionar.
+                        if reconcile_tick_deve_reconstruir(state.hidden_by_autohide) {
+                            state.rebuild_items();
+                            state.render();
+                        }
                     }
                     TIMER_AUTOHIDE_ID => {
                         state.update_visibility_state();
@@ -1700,5 +1714,82 @@ mod tests {
             !display_name_from_source_with_title(r"C:\Proj\.venv\Scripts\pythonw.exe", "")
                 .is_empty()
         );
+    }
+
+    /// Braço do timer de reconciliação no `WM_TIMER`, até o timer seguinte.
+    fn bloco_do_timer_reconcile(fonte: &str) -> &str {
+        let ini = fonte
+            .find("TIMER_RECONCILE_ID => {")
+            .expect("braço do timer de reconciliação sumiu do fonte");
+        let fim = fonte[ini..]
+            .find("TIMER_AUTOHIDE_ID => {")
+            .map(|i| ini + i)
+            .unwrap_or(fonte.len());
+        &fonte[ini..fim]
+    }
+
+    /// A varredura de janelas do timer de reconciliação só pode rodar com a Dock
+    /// visível: oculta, ela gasta 0,51 ms por chamada (5 janelas) a cada 1,1 s
+    /// sem nada para desenhar — `render` já retorna cedo.
+    fn reconcile_varre_janelas_com_a_dock_oculta(fonte: &str) -> bool {
+        let braco = bloco_do_timer_reconcile(fonte);
+        braco.contains("state.rebuild_items()")
+            && !braco.contains("reconcile_tick_deve_reconstruir")
+    }
+
+    #[test]
+    fn reconcile_nao_varre_janelas_com_a_dock_oculta() {
+        let fonte = include_str!("dock_window.rs");
+        assert!(
+            !reconcile_varre_janelas_com_a_dock_oculta(fonte),
+            "o timer de reconciliação voltou a reconstruir os itens com a Dock oculta"
+        );
+        let braco = bloco_do_timer_reconcile(fonte);
+        assert!(braco.contains("reconcile_tick_deve_reconstruir(state.hidden_by_autohide)"));
+        assert!(braco.contains("state.render()"));
+    }
+
+    #[test]
+    fn invariante_do_reconcile_pega_a_forma_antiga() {
+        let antigo = "match wparam.0 {\n    TIMER_RECONCILE_ID => {\n        state.rebuild_items();\n        state.render();\n    }\n    TIMER_AUTOHIDE_ID => {\n";
+        assert!(reconcile_varre_janelas_com_a_dock_oculta(antigo));
+    }
+
+    #[test]
+    fn reconcile_tick_ignora_dock_oculta_por_auto_hide() {
+        assert!(!reconcile_tick_deve_reconstruir(true));
+        assert!(reconcile_tick_deve_reconstruir(false));
+    }
+
+    /// A revelação precisa reconstruir os itens que ficaram parados enquanto a Dock
+    /// esteve oculta — sem isso a primeira pintura mostra a janela antiga.
+    fn revelacao_reconstroi_itens(fonte: &str) -> bool {
+        let ini = fonte
+            .find("fn update_visibility_state")
+            .expect("update_visibility_state sumiu do fonte");
+        let fim = fonte[ini..]
+            .find("} else if !self.hidden_by_autohide && forced_visible")
+            .map(|i| ini + i)
+            .unwrap_or(fonte.len());
+        let bloco = &fonte[ini..fim];
+        let Some(pos) = bloco.find("} else if was_hidden {") else {
+            return false;
+        };
+        bloco[pos..].contains("self.rebuild_items();")
+    }
+
+    #[test]
+    fn revelacao_reconstroi_os_itens_da_dock() {
+        let fonte = include_str!("dock_window/state/mod.rs");
+        assert!(
+            revelacao_reconstroi_itens(fonte),
+            "a revelação da Dock deixou de reconstruir os itens (timer de reconciliação não roda oculto)"
+        );
+    }
+
+    #[test]
+    fn invariante_da_revelacao_pega_a_forma_antiga() {
+        let antigo = "fn update_visibility_state(&mut self) {\n    } else if was_hidden {\n        self.reveal_instant = Instant::now();\n    }\n} else if !self.hidden_by_autohide && forced_visible {\n";
+        assert!(!revelacao_reconstroi_itens(antigo));
     }
 }

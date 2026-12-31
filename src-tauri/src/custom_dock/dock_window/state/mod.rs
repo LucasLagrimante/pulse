@@ -2157,6 +2157,10 @@ impl DockState {
             } else if was_hidden {
                 self.reveal_instant = Instant::now();
                 self.revealed_at = Some(self.reveal_instant);
+                // Oculta, a Dock não reconcilia (ver `reconcile_tick_deve_reconstruir`):
+                // os itens e os widgets da barra precisam estar atuais antes do
+                // layout, que `reposition_window` já recalcula logo abaixo.
+                self.rebuild_items();
             }
             self.reposition_window();
             if !self.hidden_by_autohide {
