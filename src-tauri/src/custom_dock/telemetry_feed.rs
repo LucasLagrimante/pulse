@@ -240,6 +240,10 @@ struct NetSample {
 }
 
 fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
+    // O apartamento COM desta thread fica inicializado enquanto o laço existe: o
+    // endpoint do volume é guardado entre as voltas (ver MasterVolumeReader).
+    let com_ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let mut volume_reader = MasterVolumeReader::new();
     let mut prev_cpu: Option<CpuSample> = None;
     let mut prev_net: Option<NetSample> = None;
     let mut last_periph_poll: Option<Instant> = None;
@@ -286,7 +290,7 @@ fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
             (None, None)
         };
 
-        let volume = read_master_volume();
+        let volume = volume_reader.read();
         let battery = read_notebook_battery();
 
         if want_periph {
@@ -370,6 +374,9 @@ fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
             }
             *guard = false;
         }
+    }
+    if com_ready {
+        unsafe { CoUninitialize() };
     }
 }
 
@@ -493,19 +500,83 @@ fn sample_network_bps(prev: &mut Option<NetSample>) -> (Option<f64>, Option<f64>
     out
 }
 
+/// Endpoint do volume master reaproveitado entre as voltas do feed.
+///
+/// Abrir o endpoint a cada leitura custa ~2,8 ms (CoCreateInstance +
+/// GetDefaultAudioEndpoint + Activate a cada 2 s); com o endpoint guardado,
+/// ler volume e mudo cai para ~50 µs. O TTL re-resolve o padrão para acompanhar
+/// a troca de dispositivo (fone, HDMI, dock) e uma leitura que falha derruba o cache.
+const MASTER_VOLUME_ENDPOINT_TTL: Duration = Duration::from_secs(30);
+
+/// Idade do endpoint guardado ainda vale? Separada da leitura para o teste travar o TTL.
+fn volume_endpoint_fresh(age: Option<Duration>, ttl: Duration) -> bool {
+    age.is_some_and(|age| age < ttl)
+}
+
+struct MasterVolumeReader {
+    endpoint: Option<IAudioEndpointVolume>,
+    resolved_at: Option<Instant>,
+}
+
+impl MasterVolumeReader {
+    fn new() -> Self {
+        Self {
+            endpoint: None,
+            resolved_at: None,
+        }
+    }
+
+    fn read(&mut self) -> Option<(f32, bool)> {
+        let fresh = volume_endpoint_fresh(
+            self.resolved_at.map(|at| at.elapsed()),
+            MASTER_VOLUME_ENDPOINT_TTL,
+        );
+        if fresh {
+            if let Some(value) = self.endpoint.as_ref().and_then(read_volume_endpoint) {
+                return Some(value);
+            }
+        }
+        self.endpoint = None;
+        self.resolved_at = None;
+        let endpoint = open_master_volume_endpoint()?;
+        let value = read_volume_endpoint(&endpoint)?;
+        self.endpoint = Some(endpoint);
+        self.resolved_at = Some(Instant::now());
+        Some(value)
+    }
+}
+
+/// Volume e mudo do endpoint já aberto: duas chamadas COM de ~25 µs cada.
+fn read_volume_endpoint(endpoint: &IAudioEndpointVolume) -> Option<(f32, bool)> {
+    let scalar = unsafe { endpoint.GetMasterVolumeLevelScalar() }
+        .ok()?
+        .clamp(0.0, 1.0);
+    let muted = unsafe { endpoint.GetMute() }
+        .map(|mute| mute.as_bool())
+        .unwrap_or(false);
+    Some((scalar, muted))
+}
+
+/// Abre o endpoint padrão de renderização. O apartamento COM precisa estar
+/// inicializado na thread chamadora (o laço do feed inicializa no arranque).
+fn open_master_volume_endpoint() -> Option<IAudioEndpointVolume> {
+    unsafe {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
+        device.Activate(CLSCTX_ALL, None).ok()
+    }
+}
+
+/// Leitura avulsa (`adjust_master_volume_step`/`toggle_master_mute`): inicializa o
+/// COM na thread chamadora e fecha o endpoint ao sair.
 fn read_master_volume() -> Option<(f32, bool)> {
     unsafe {
         let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
         let need_uninit = hr.is_ok();
-        let result = (|| -> Option<(f32, bool)> {
-            let enumerator: IMMDeviceEnumerator =
-                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-            let device = enumerator.GetDefaultAudioEndpoint(eRender, eConsole).ok()?;
-            let endpoint: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
-            let scalar = endpoint.GetMasterVolumeLevelScalar().ok()?.clamp(0.0, 1.0);
-            let muted = endpoint.GetMute().map(|b| b.as_bool()).unwrap_or(false);
-            Some((scalar, muted))
-        })();
+        let result = open_master_volume_endpoint()
+            .as_ref()
+            .and_then(read_volume_endpoint);
         if need_uninit {
             CoUninitialize();
         }
@@ -552,6 +623,9 @@ pub fn format_rate_compact(bytes_per_sec: f64) -> String {
 
 #[cfg(test)]
 mod tests {
+    use super::{volume_endpoint_fresh, MASTER_VOLUME_ENDPOINT_TTL};
+    use std::time::Duration;
+
     /// Bloco de uma `fn` do fonte: da assinatura até o `}` da coluna zero.
     fn bloco_da_fn<'a>(fonte: &'a str, assinatura: &str) -> &'a str {
         let ini = fonte
@@ -585,5 +659,44 @@ mod tests {
     fn invariante_do_sampler_de_gpu_pega_a_forma_antiga() {
         let antigo = "fn sample_gpu_percent() -> Option<f64> {\n    let hw = crate::hardware_telemetry::collect_hardware_telemetry_sync();\n    hw.gpu.usage_percent\n}\n";
         assert!(monta_snapshot_completo(antigo));
+    }
+
+    /// A volta do feed não pode voltar a abrir o endpoint COM do volume: cada
+    /// `read_master_volume()` custa ~2,8 ms de CoCreateInstance +
+    /// GetDefaultAudioEndpoint + Activate por volta (2 s).
+    fn leitura_do_volume_abre_endpoint_por_volta(fonte: &str) -> bool {
+        bloco_da_fn(fonte, "fn run_feed_loop").contains("read_master_volume()")
+    }
+
+    #[test]
+    fn feed_nao_abre_endpoint_de_volume_a_cada_volta() {
+        let fonte = include_str!("telemetry_feed.rs");
+        assert!(
+            !leitura_do_volume_abre_endpoint_por_volta(fonte),
+            "run_feed_loop voltou a chamar read_master_volume() sem cache de endpoint"
+        );
+        let laco = bloco_da_fn(fonte, "fn run_feed_loop");
+        assert!(laco.contains("volume_reader.read()"));
+        assert!(laco.contains("CoInitializeEx"));
+        assert!(laco.contains("CoUninitialize"));
+    }
+
+    #[test]
+    fn invariante_do_leitor_de_volume_pega_a_forma_antiga() {
+        let antigo = "fn run_feed_loop(stop: Arc<AtomicBool>) {\n    let volume = read_master_volume();\n}\n";
+        assert!(leitura_do_volume_abre_endpoint_por_volta(antigo));
+    }
+
+    #[test]
+    fn endpoint_de_volume_vence_depois_do_ttl() {
+        assert!(!volume_endpoint_fresh(None, MASTER_VOLUME_ENDPOINT_TTL));
+        assert!(volume_endpoint_fresh(
+            Some(Duration::from_secs(5)),
+            MASTER_VOLUME_ENDPOINT_TTL
+        ));
+        assert!(!volume_endpoint_fresh(
+            Some(MASTER_VOLUME_ENDPOINT_TTL),
+            MASTER_VOLUME_ENDPOINT_TTL
+        ));
     }
 }
