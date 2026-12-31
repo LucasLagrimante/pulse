@@ -1,7 +1,7 @@
 {
   "name": "pulse-windows",
   "private": true,
-  "version": "1.16.24",
+  "version": "1.16.25",
   "license": "MIT",
   "type": "module",
   "scripts": {
