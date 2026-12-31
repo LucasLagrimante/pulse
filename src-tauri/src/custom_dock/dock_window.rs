@@ -164,6 +164,16 @@ fn reconcile_tick_deve_reconstruir(hidden_by_autohide: bool) -> bool {
     !hidden_by_autohide
 }
 
+/// `WM_APP_REFRESH_ITEMS` é postado por cada evento de janela do sistema que os
+/// hooks da Dock recebem (`EVENT_OBJECT_NAMECHANGE`, `CREATE`, `DESTROY`): na
+/// máquina medida são ~12,6 por segundo (10,4 de nome, 2,0 de criação, 0,15 de
+/// destruição), cada um custando uma `enumerate_top_windows` (0,56 ms com 5
+/// janelas). Oculta por auto-hide ou tela cheia não há desenho, e a revelação
+/// reconstrói os itens (`update_visibility_state`), então o evento some.
+fn refresh_items_deve_reconstruir(hidden_by_autohide: bool) -> bool {
+    !hidden_by_autohide
+}
+
 /// Medidas do painel de janelas (hover), em pixels lógicos.
 const PREVIEW_WIDTH: f32 = 236.0;
 const PREVIEW_ROW_H: f32 = 24.0;
@@ -703,8 +713,12 @@ unsafe extern "system" fn dock_wndproc(
             LRESULT(0)
         }
         WM_APP_REFRESH_ITEMS => {
-            state.rebuild_items();
-            state.render();
+            // Ocultas, a Dock e a barra não desenham: reconstruir a cada evento
+            // de janela do sistema gasta ~0,5% de um núcleo sem nada na tela.
+            if refresh_items_deve_reconstruir(state.hidden_by_autohide) {
+                state.rebuild_items();
+                state.render();
+            }
             LRESULT(0)
         }
         WM_APP_APPLY_CONFIG => {
@@ -1759,6 +1773,51 @@ mod tests {
     fn reconcile_tick_ignora_dock_oculta_por_auto_hide() {
         assert!(!reconcile_tick_deve_reconstruir(true));
         assert!(reconcile_tick_deve_reconstruir(false));
+    }
+
+    /// Braço do `WM_APP_REFRESH_ITEMS` no `wndproc`, até o `WM_APP_APPLY_CONFIG`.
+    fn bloco_do_refresh_items(fonte: &str) -> &str {
+        let ini = fonte
+            .find("WM_APP_REFRESH_ITEMS => {")
+            .expect("braço do WM_APP_REFRESH_ITEMS sumiu do fonte");
+        let fim = fonte[ini..]
+            .find("WM_APP_APPLY_CONFIG => {")
+            .map(|i| ini + i)
+            .unwrap_or(fonte.len());
+        &fonte[ini..fim]
+    }
+
+    /// `WM_APP_REFRESH_ITEMS` é postado ~12,6 vezes por segundo pelos hooks
+    /// (`NAMECHANGE` 10,4/s, `CREATE` 2,0/s, `DESTROY` 0,15/s) e cada
+    /// reconstrução gasta uma `enumerate_top_windows` (0,56 ms com 5 janelas):
+    /// com a Dock oculta o braço não pode reconstruir nem desenhar.
+    fn refresh_items_reconstroi_com_a_dock_oculta(fonte: &str) -> bool {
+        let braco = bloco_do_refresh_items(fonte);
+        braco.contains("state.rebuild_items()") && !braco.contains("refresh_items_deve_reconstruir")
+    }
+
+    #[test]
+    fn refresh_items_nao_reconstroi_com_a_dock_oculta() {
+        let fonte = include_str!("dock_window.rs");
+        assert!(
+            !refresh_items_reconstroi_com_a_dock_oculta(fonte),
+            "WM_APP_REFRESH_ITEMS voltou a reconstruir os itens com a Dock oculta"
+        );
+        let braco = bloco_do_refresh_items(fonte);
+        assert!(braco.contains("refresh_items_deve_reconstruir(state.hidden_by_autohide)"));
+        assert!(braco.contains("state.render()"));
+    }
+
+    #[test]
+    fn invariante_do_refresh_items_pega_a_forma_antiga() {
+        let antigo = "WM_APP_REFRESH_ITEMS => {\n    state.rebuild_items();\n    state.render();\n    LRESULT(0)\n}\nWM_APP_APPLY_CONFIG => {\n";
+        assert!(refresh_items_reconstroi_com_a_dock_oculta(antigo));
+    }
+
+    #[test]
+    fn refresh_items_ignora_dock_oculta_por_auto_hide() {
+        assert!(!refresh_items_deve_reconstruir(true));
+        assert!(refresh_items_deve_reconstruir(false));
     }
 
     /// A revelação precisa reconstruir os itens que ficaram parados enquanto a Dock
