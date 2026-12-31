@@ -72,6 +72,10 @@ use windows::{
 
 const HID_IO_TIMEOUT_MS: u32 = 150;
 const HIDPP_PROBE_TIMEOUT_MS: u32 = 140;
+/// Prazo da sonda nos slots seguintes, quando a coleção já respondeu HID++ uma
+/// vez: slot sem par não responde nada, e cada timeout custa o prazo inteiro
+/// (medido: 6 slots vazios × 145 ms ≈ 0,87 s de espera por coleta).
+const HIDPP_SLOT_PROBE_TIMEOUT_MS: u32 = 40;
 const HIDPP_INTER_FRAME_TIMEOUT_MS: u32 = 60;
 
 struct DevInfoGuard(HDEVINFO);
@@ -657,6 +661,43 @@ fn hidpp_call(
     func_id: u8,
     params: &[u8],
 ) -> Result<Vec<u8>, HidppCallError> {
+    hidpp_call_within(
+        handle,
+        event,
+        caps,
+        dev_idx,
+        feat_idx,
+        func_id,
+        params,
+        HIDPP_PROBE_TIMEOUT_MS,
+    )
+}
+
+/// Prazo da sonda de um slot: enquanto a coleção não respondeu nada, mantém o
+/// prazo longo (periférico que acorda devagar ainda é encontrado); depois de
+/// uma resposta a coleção está acordada e os slots vazios gastam só o prazo
+/// curto, porque um slot sem par não responde nada.
+fn slot_probe_timeout_ms(collection_answered: bool) -> u32 {
+    if collection_answered {
+        HIDPP_SLOT_PROBE_TIMEOUT_MS
+    } else {
+        HIDPP_PROBE_TIMEOUT_MS
+    }
+}
+
+// O wrapper `hidpp_call` existe para os chamadores que usam o prazo padrão; a
+// variante com prazo próprio repassa os mesmos campos do pedido HID++.
+#[allow(clippy::too_many_arguments)]
+fn hidpp_call_within(
+    handle: HANDLE,
+    event: HANDLE,
+    caps: &HIDP_CAPS,
+    dev_idx: u8,
+    feat_idx: u8,
+    func_id: u8,
+    params: &[u8],
+    probe_timeout_ms: u32,
+) -> Result<Vec<u8>, HidppCallError> {
     let Some(req) = build_hidpp_request(
         caps.OutputReportByteLength as usize,
         dev_idx,
@@ -674,7 +715,7 @@ fn hidpp_call(
 
     let read_len = (caps.InputReportByteLength as usize).max(20);
     let mut buf = vec![0u8; read_len];
-    let deadline = Instant::now() + Duration::from_millis(HIDPP_PROBE_TIMEOUT_MS as u64);
+    let deadline = Instant::now() + Duration::from_millis(probe_timeout_ms as u64);
 
     for attempt in 0..8 {
         let now = Instant::now();
@@ -683,7 +724,7 @@ fn hidpp_call(
         }
         let remaining_ms = deadline.saturating_duration_since(now).as_millis() as u32;
         let wait_ms = if attempt == 0 {
-            remaining_ms.clamp(25, HIDPP_PROBE_TIMEOUT_MS)
+            remaining_ms.clamp(25, probe_timeout_ms)
         } else {
             remaining_ms.clamp(20, HIDPP_INTER_FRAME_TIMEOUT_MS)
         };
@@ -885,7 +926,7 @@ fn probe_logitech_collection(
             continue;
         }
         let nonce = 0x41u8.wrapping_add(nonce_idx as u8);
-        let ping_res = hidpp_call(
+        let ping_res = hidpp_call_within(
             handle.0,
             event.0,
             &col.caps,
@@ -893,6 +934,7 @@ fn probe_logitech_collection(
             HIDPP_FEAT_ROOT as u8,
             1,
             &[0x00, 0x00, nonce],
+            slot_probe_timeout_ms(saw_hidpp_reply),
         );
 
         match ping_res {
@@ -1664,5 +1706,41 @@ fn collect_sony_controllers(
                 "Sony HID (DualSense/DualShock 4)",
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slot_probe_timeout_ms;
+
+    /// Bloco de uma `fn` do fonte: da assinatura até o `}` da coluna zero.
+    fn bloco_da_fn<'a>(fonte: &'a str, assinatura: &str) -> &'a str {
+        let ini = fonte
+            .find(assinatura)
+            .unwrap_or_else(|| panic!("função {assinatura} sumiu do fonte"));
+        let fim = fonte[ini..]
+            .find("\n}\n")
+            .map(|i| ini + i + 3)
+            .unwrap_or(fonte.len());
+        &fonte[ini..fim]
+    }
+
+    #[test]
+    fn sonda_curta_so_depois_de_resposta_da_colecao() {
+        // Antes de qualquer resposta, prazo longo: periférico que acorda devagar
+        // ainda é encontrado.
+        assert!(slot_probe_timeout_ms(true) < slot_probe_timeout_ms(false));
+        assert_eq!(slot_probe_timeout_ms(false), 140);
+        assert_eq!(slot_probe_timeout_ms(true), 40);
+    }
+
+    #[test]
+    fn sonda_dos_slots_usa_o_prazo_adaptativo() {
+        let fonte = include_str!("hid_windows.rs");
+        let bloco = bloco_da_fn(fonte, "fn probe_logitech_collection");
+        assert!(
+            bloco.contains("slot_probe_timeout_ms(saw_hidpp_reply)"),
+            "a sonda dos slots voltou a usar o prazo fixo de 140 ms"
+        );
     }
 }
