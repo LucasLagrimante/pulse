@@ -134,6 +134,79 @@ describe("mem-baseline-summary", () => {
     expect(linhas).toContain("10,7% de 1 núcleo · pid 15964 · renderer");
   });
 
+  it("atribui a CPU por thread do processo do app e rotula pela janela dona", () => {
+    const primeira = row(0, {
+      threads: [
+        { pid: 18176, tid: 24644, cpu: 100 },
+        { pid: 18176, tid: 24580, cpu: 50 },
+        { pid: 18176, tid: 999, cpu: 10 },
+      ],
+    });
+    const ultima = row(2, {
+      threads: [
+        // 0,24 s em 8 s = 3% de um núcleo
+        { pid: 18176, tid: 24644, cpu: 100.24 },
+        { pid: 18176, tid: 24580, cpu: 50.08 },
+        // nasceu na janela: sem par na primeira amostra (controle negativo)
+        { pid: 18176, tid: 4242, cpu: 500 },
+      ],
+      windows: [
+        { tid: 24644, cls: "PulseMacDockLayeredClass", title: "Pulse Dock" },
+        // o tooltip do sistema vem antes da janela do app na enumeração: o
+        // rótulo tem de ser a janela Pulse.
+        { tid: 24580, cls: "tooltips_class32", title: "" },
+        { tid: 24580, cls: "PulseTopBarClass", title: "Pulse Top Bar" },
+      ],
+    });
+    const result = summarize([primeira, ultima], { label: "idle", perThread: true });
+    expect(result.cpu_by_thread.map((item) => item.tid)).toEqual([24644, 24580]);
+    expect(result.cpu_by_thread[0].cpu_pct_one_core).toBe(3);
+    expect(result.cpu_by_thread[0].window).toBe("PulseMacDockLayeredClass · Pulse Dock");
+    expect(result.cpu_by_thread[1].window).toBe("PulseTopBarClass · Pulse Top Bar");
+    expect(result.cpu_by_thread.some((item) => item.tid === 4242)).toBe(false);
+    // thread sem janela dona sai só com o tid, sem rótulo inventado
+    expect(result.cpu_by_thread.every((item) => item.window !== undefined)).toBe(true);
+    const semJanela = summarize(
+      [
+        row(0, { threads: [{ pid: 1, tid: 7, cpu: 1 }] }),
+        row(2, { threads: [{ pid: 1, tid: 7, cpu: 1.1 }] }),
+      ],
+      { label: "idle", perThread: true },
+    );
+    expect(semJanela.cpu_by_thread).toEqual([
+      { pid: 1, tid: 7, cpu_pct_one_core: 1.25, window: undefined },
+    ]);
+  });
+
+  it("por thread é opcional e delta abaixo de 0,1% de um núcleo é ruído", () => {
+    const base = row(0, { threads: [{ pid: 1, tid: 1, cpu: 5 }] });
+    // 0,004 s em 8 s = 0,05% de um núcleo: abaixo do limiar.
+    const ruido = row(2, { threads: [{ pid: 1, tid: 1, cpu: 5.004 }] });
+    expect(summarize([base, ruido], { label: "idle" }).cpu_by_thread).toBeUndefined();
+    expect(summarize([base, ruido], { label: "idle", perThread: true }).cpu_by_thread).toEqual([]);
+    expect(parseArgs(["--per-thread"]).perThread).toBe(true);
+    expect(parseArgs([]).perThread).toBe(false);
+  });
+
+  it("descreve a atribuição por thread quando existe", () => {
+    const base = summarize([row(0), row(1)], { label: "idle" });
+    const linhas = describeSummary({
+      ...base,
+      cpu_by_thread: [
+        {
+          pid: 18176,
+          tid: 24644,
+          cpu_pct_one_core: 0.52,
+          window: "PulseMacDockLayeredClass · Pulse Dock",
+        },
+      ],
+    }).join("\n");
+    expect(linhas).toContain("Por thread");
+    expect(linhas).toContain(
+      "0,52% de 1 núcleo · tid 24644 · pid 18176 · PulseMacDockLayeredClass · Pulse Dock",
+    );
+  });
+
   it("recusa sessão elevada e medição sem o app", () => {
     expect(() => summarize([row(0, { elevated: true }), row(1, { elevated: true })])).toThrow(BenchError);
     try {

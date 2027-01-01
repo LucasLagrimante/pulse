@@ -53,6 +53,7 @@ export function parseArgs(argv = []) {
     json: has("json"),
     append: has("append"),
     perPid: has("per-pid"),
+    perThread: has("per-thread"),
   };
 }
 
@@ -107,6 +108,72 @@ function stat(rows, key) {
 const PER_PID_MIN = 0.5;
 const PER_PID_LIMIT = 4;
 
+/** Mesma ideia por thread, com limiar menor: numa thread o delta de 15,6 ms
+ * num minuto já é 0,26% de um núcleo, e é isso que se quer ver. */
+const PER_THREAD_MIN = 0.1;
+const PER_THREAD_LIMIT = 6;
+
+/** Rótulo legível da thread: a janela que ela possui (classe + título), quando
+ * existe. O Windows não dá nome às threads do Rust; o dono da janela é o que
+ * identifica o laço (ex.: `PulseMacDockLayeredClass` é a thread da Dock). */
+function threadLabels(windows) {
+  const labels = new Map();
+  if (!Array.isArray(windows)) return labels;
+  for (const win of windows) {
+    if (!Number.isFinite(win?.tid) || !win.cls) continue;
+    const titulo = win.title ? ` · ${win.title}` : "";
+    const anterior = labels.get(win.tid);
+    // A thread da Barra possui também o tooltip do sistema (`tooltips_class32`)
+    // e a janela IME; a janela do próprio app é o rótulo que identifica o laço.
+    const proprio = win.cls.startsWith("Pulse");
+    if (!anterior || (proprio && !anterior.cls.startsWith("Pulse"))) {
+      labels.set(win.tid, { cls: win.cls, text: `${win.cls}${titulo}` });
+    }
+  }
+  return new Map([...labels].map(([tid, item]) => [tid, item.text]));
+}
+
+/**
+ * Quem gastou a CPU dentro do processo do app, por thread.
+ *
+ * `--per-pid` separa processo (renderer, gpu-process, app); dentro do
+ * `pulse-windows` a CPU é de 3–5 threads e medir só o processo não diz qual
+ * laço está rodando (timer da Dock, hook de eventos, feed da Barra, hooks de
+ * teclado/mouse). A thread dona de uma janela é identificada pela janela que
+ * possui; as demais saem só com o tid.
+ *
+ * Thread que nasceu **durante** a janela fica fora (mesmo critério de
+ * `cpuByProcess`): o delta dela é a vida inteira, não consumo da janela.
+ */
+export function cpuByThread(first, last, elapsed, limit = PER_THREAD_LIMIT) {
+  const antes = new Map(
+    (Array.isArray(first?.threads) ? first.threads : []).map((item) => [
+      `${item.pid}:${item.tid}`,
+      item.cpu,
+    ]),
+  );
+  if (!Array.isArray(last?.threads) || !(elapsed > 0)) return [];
+  const labels = threadLabels(last.windows);
+
+  const out = [];
+  for (const item of last.threads) {
+    if (!Number.isFinite(item?.tid) || !Number.isFinite(item.cpu)) continue;
+    const prev = antes.get(`${item.pid}:${item.tid}`);
+    if (!Number.isFinite(prev)) continue;
+    const delta = item.cpu - prev;
+    if (!(delta > 0)) continue;
+    const pct = round((delta / elapsed) * 100, 2);
+    if (pct < PER_THREAD_MIN) continue;
+    out.push({
+      pid: item.pid,
+      tid: item.tid,
+      cpu_pct_one_core: pct,
+      window: labels.get(item.tid),
+    });
+  }
+  return out.sort((a, b) => b.cpu_pct_one_core - a.cpu_pct_one_core).slice(0, limit);
+}
+
 /**
  * Quem gastou a CPU dentro da família entre a primeira e a última amostra.
  *
@@ -151,7 +218,7 @@ export function cpuByProcess(first, last, elapsed, limit = PER_PID_LIMIT) {
  */
 export function summarize(
   rows,
-  { label = "idle", processName = "pulse-windows", note = "", perPid = false } = {},
+  { label = "idle", processName = "pulse-windows", note = "", perPid = false, perThread = false } = {},
 ) {
   if (!Array.isArray(rows) || rows.length < 2) {
     throw new BenchError(`Amostras insuficientes (${rows?.length ?? 0}). O app está aberto?`);
@@ -198,6 +265,7 @@ export function summarize(
     cpu_pct_all_cores: restarted || elapsed <= 0 ? null : round((cpuDelta / (elapsed * cores)) * 100, 2),
     cpu_pct_one_core: restarted || elapsed <= 0 ? null : round((cpuDelta / elapsed) * 100, 1),
     cpu_by_process: perPid && !restarted ? cpuByProcess(first, last, elapsed) : undefined,
+    cpu_by_thread: perThread && !restarted ? cpuByThread(first, last, elapsed) : undefined,
     restarted: restarted || undefined,
     elevated: false,
     note: note || undefined,
@@ -234,6 +302,16 @@ export function describe(result) {
     for (const item of result.cpu_by_process) {
       lines.push(
         `  ${pt(item.cpu_pct_one_core)}% de 1 núcleo · pid ${item.pid} · ${item.kind} · ${pt(item.ws_mb)} MB`,
+      );
+    }
+  }
+
+  if (result.cpu_by_thread?.length) {
+    lines.push("Por thread (delta da janela):");
+    for (const item of result.cpu_by_thread) {
+      const nome = item.window ? ` · ${item.window}` : "";
+      lines.push(
+        `  ${pt(item.cpu_pct_one_core, 2)}% de 1 núcleo · tid ${item.tid} · pid ${item.pid}${nome}`,
       );
     }
   }

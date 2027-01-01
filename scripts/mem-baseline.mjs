@@ -14,6 +14,7 @@
  *   node scripts/mem-baseline.mjs --seconds 30 --label idle
  *   node scripts/mem-baseline.mjs --seconds 15 --label desempenho --append
  *   node scripts/mem-baseline.mjs --seconds 30 --per-pid   # quem gastou a CPU
+ *   node scripts/mem-baseline.mjs --seconds 30 --per-thread # e dentro de qual thread
  *
  * Regras (as mesmas do backlog):
  *   - medir com **uma** instância do app aberta e **sem elevação**;
@@ -54,7 +55,7 @@ try {
   throw error;
 }
 
-const { processName, seconds, intervalMs, label, note, json, append, perPid } = options;
+const { processName, seconds, intervalMs, label, note, json, append, perPid, perThread } = options;
 const samples = sampleCount(seconds, intervalMs);
 
 function powershell() {
@@ -88,6 +89,16 @@ $count = ${samples}
 $interval = ${intervalMs}
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
 $cores = [Environment]::ProcessorCount
+$withThreads = ${perThread ? "$true" : "$false"}
+if ($withThreads) {
+  Add-Type -Namespace PulseBench -Name Win -MemberDefinition @'
+public delegate bool EnumProc(IntPtr h, IntPtr l);
+[DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder sb, int n);
+[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder sb, int n);
+'@
+}
 function Get-AppTree([string]$exeName) {
   $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine -ErrorAction SilentlyContinue)
   $seen = New-Object System.Collections.Generic.HashSet[int]
@@ -160,6 +171,41 @@ for ($i = 0; $i -lt $count; $i++) {
     cores    = $cores
     detail   = $detail
   }
+  if ($withThreads) {
+    $threads = @()
+    foreach ($d in $detail) {
+      if ($d.kind -ne 'app') { continue }
+      $tp = Get-Process -Id $d.pid -ErrorAction SilentlyContinue
+      if ($null -eq $tp) { continue }
+      foreach ($th in $tp.Threads) {
+        $threads += [pscustomobject]@{
+          pid = [int]$d.pid
+          tid = [int]$th.Id
+          cpu = [math]::Round($th.TotalProcessorTime.TotalSeconds, 3)
+        }
+      }
+    }
+    $line | Add-Member -NotePropertyName threads -NotePropertyValue $threads
+    if ($i -eq ($count - 1)) {
+      $wins = New-Object System.Collections.ArrayList
+      $ids = @($tree.Ids)
+      $cb = [PulseBench.Win+EnumProc]{
+        param($h, $l)
+        $p = 0
+        $tid = [PulseBench.Win]::GetWindowThreadProcessId($h, [ref]$p)
+        if ($ids -contains [int]$p) {
+          $c = New-Object System.Text.StringBuilder 128
+          [void][PulseBench.Win]::GetClassName($h, $c, 128)
+          $t = New-Object System.Text.StringBuilder 128
+          [void][PulseBench.Win]::GetWindowText($h, $t, 128)
+          [void]$wins.Add([pscustomobject]@{ tid = [int]$tid; cls = $c.ToString(); title = $t.ToString() })
+        }
+        return $true
+      }
+      [void][PulseBench.Win]::EnumWindows($cb, [IntPtr]::Zero)
+      $line | Add-Member -NotePropertyName windows -NotePropertyValue @($wins)
+    }
+  }
   ConvertTo-Json -InputObject $line -Compress -Depth 4
   if ($i -lt ($count - 1)) { Start-Sleep -Milliseconds $interval }
 }
@@ -190,7 +236,7 @@ try {
 
 let result;
 try {
-  result = summarize(parseRows(raw), { label, processName, note, perPid });
+  result = summarize(parseRows(raw), { label, processName, note, perPid, perThread });
 } catch (error) {
   if (error instanceof BenchError) {
     console.error(error.message);
