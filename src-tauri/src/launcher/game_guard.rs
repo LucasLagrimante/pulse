@@ -87,9 +87,24 @@ where
     })
 }
 
+/// Mesmo casamento de `find_guarded`, mas sobre o nome em UTF-16 do
+/// `PROCESSENTRY32W`: a varredura roda a cada `POLL` sobre todos os processos do
+/// sistema, e converter cada nome para `String` custava ~6 ms de CPU por volta
+/// (~0,23 % de um núcleo em repouso). Nome fora do ASCII não casa.
+pub fn find_guarded_wide(wide: &[u16]) -> Option<&'static str> {
+    GUARDED_PROCESSES.iter().copied().find(|guarded| {
+        let ascii = guarded.as_bytes();
+        wide.len() == ascii.len()
+            && wide
+                .iter()
+                .zip(ascii)
+                .all(|(&c, &b)| c < 128 && (c as u8).eq_ignore_ascii_case(&b))
+    })
+}
+
 #[cfg(windows)]
 mod platform {
-    use super::find_guarded;
+    use super::find_guarded_wide;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, OnceLock};
     use std::time::Duration;
@@ -99,7 +114,13 @@ mod platform {
         TH32CS_SNAPPROCESS,
     };
 
-    const POLL: Duration = Duration::from_secs(3);
+    // `scan()` é um `Process32NextW` por processo do sistema: medido em 5,1–6,6 ms
+    // de CPU (sonda com `GetThreadTimes`), ~0,22 % de um núcleo a cada 3 s, e era
+    // a maior thread do app em repouso na bandeja. A 10 s cai para ~0,06 %; o
+    // preço é o hook da tecla Windows levar até 10 s para pausar depois que um
+    // jogo protegido abre (a alternativa — escanear a cada evento de foco —
+    // custaria mais que a varredura inteira).
+    const POLL: Duration = Duration::from_secs(10);
 
     static STARTED: AtomicBool = AtomicBool::new(false);
     static ACTIVE: OnceLock<Mutex<Option<&'static str>>> = OnceLock::new();
@@ -120,7 +141,7 @@ mod platform {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
             ..Default::default()
         };
-        let mut names = Vec::new();
+        let mut found = None;
         let mut ok = unsafe { Process32FirstW(snapshot, &mut entry) }.is_ok();
         while ok {
             let end = entry
@@ -128,13 +149,16 @@ mod platform {
                 .iter()
                 .position(|&c| c == 0)
                 .unwrap_or(entry.szExeFile.len());
-            names.push(String::from_utf16_lossy(&entry.szExeFile[..end]));
+            if let Some(guarded) = find_guarded_wide(&entry.szExeFile[..end]) {
+                found = Some(guarded);
+                break;
+            }
             ok = unsafe { Process32NextW(snapshot, &mut entry) }.is_ok();
         }
         unsafe {
             let _ = CloseHandle(snapshot);
         }
-        Ok(find_guarded(names.iter().map(String::as_str)))
+        Ok(found)
     }
 
     /// Inicia (uma única vez) a thread de vigilância. `on_change` é chamado
@@ -260,5 +284,22 @@ mod tests {
     fn ignores_unrelated_processes_and_partial_names() {
         assert_eq!(find_guarded(["Marvel.exe", "code.exe", "beservice"]), None);
         assert_eq!(find_guarded(std::iter::empty::<&str>()), None);
+    }
+
+    #[test]
+    fn wide_matches_like_find_guarded_and_rejects_non_ascii() {
+        let wide = |name: &str| -> Vec<u16> { name.encode_utf16().collect() };
+        assert_eq!(
+            find_guarded_wide(&wide("Marvel-Win64-Shipping.exe")),
+            Some("marvel-win64-shipping.exe")
+        );
+        assert_eq!(find_guarded_wide(&wide("explorer.exe")), None);
+        assert_eq!(find_guarded_wide(&[]), None);
+        // O mesmo byte baixo ('c' = 0x63) em um code point acima do ASCII não casa:
+        // sem a guarda de `c < 128` "cod.exe" viraria "ģod.exe".
+        assert_eq!(
+            find_guarded_wide(&[0x0163, 0x6f, 0x64, 0x2e, 0x65, 0x78, 0x65]),
+            None
+        );
     }
 }
