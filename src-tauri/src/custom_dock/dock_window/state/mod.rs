@@ -299,6 +299,10 @@ pub(super) struct DockState {
     pub(super) revealed_at: Option<Instant>,
     /// Intervalo atual do timer do auto-hide (entrada e saída têm ritmos diferentes).
     pub(super) visibility_timer_ms: u32,
+    /// Pedido de reconstrução que chegou dentro do cooldown dos eventos de janela.
+    pub(super) refresh_pending: bool,
+    /// Última reconstrução disparada por evento de janela (base do cooldown).
+    pub(super) last_refresh_at: Option<Instant>,
     pub(super) mouse_x_target: Option<f32>,
     pub(super) mouse_x_smooth: f32,
     pub(super) hover_intensity: f32,
@@ -2035,6 +2039,35 @@ impl DockState {
         }
     }
 
+    /// Milissegundos desde a última reconstrução por evento de janela
+    /// (`None` = nunca houve uma desde o arranque).
+    pub(super) fn last_refresh_ms_ago(&self) -> Option<u64> {
+        self.last_refresh_at
+            .map(|at| at.elapsed().as_millis().min(u64::MAX as u128) as u64)
+    }
+
+    /// Reconstrói e desenha por causa de um evento de janela, marcando o
+    /// cooldown (`REFRESH_MIN_INTERVAL_MS`).
+    pub(super) fn refresh_items_agora(&mut self) {
+        self.rebuild_items();
+        self.render();
+        self.refresh_pending = false;
+        self.last_refresh_at = Some(Instant::now());
+    }
+
+    /// Roda o pedido que caiu no cooldown, no tick do auto-hide (120 ms).
+    /// Oculta, não há o que desenhar: o pedido é descartado lá na revelação
+    /// (`update_visibility_state` já reconstrói antes de posicionar).
+    pub(super) fn flush_pending_refresh(&mut self) {
+        if !self.refresh_pending || self.hidden_by_autohide {
+            return;
+        }
+        if !refresh_items_pode_reconstruir(self.last_refresh_ms_ago()) {
+            return;
+        }
+        self.refresh_items_agora();
+    }
+
     pub(super) fn update_visibility_state(&mut self) {
         let fullscreen = is_foreground_fullscreen_on_primary(self.hwnd);
         let now = Instant::now();
@@ -2161,6 +2194,7 @@ impl DockState {
                 // os itens e os widgets da barra precisam estar atuais antes do
                 // layout, que `reposition_window` já recalcula logo abaixo.
                 self.rebuild_items();
+                self.refresh_pending = false;
             }
             self.reposition_window();
             if !self.hidden_by_autohide {
@@ -2336,6 +2370,8 @@ pub(super) fn run_dock_loop(
         reveal_instant: Instant::now(),
         revealed_at: None,
         visibility_timer_ms: TIMER_AUTOHIDE_MS,
+        refresh_pending: false,
+        last_refresh_at: None,
         mouse_x_target: None,
         mouse_x_smooth: 0.0,
         hover_intensity: 0.0,
