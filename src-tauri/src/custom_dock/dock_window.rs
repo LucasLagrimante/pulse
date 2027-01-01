@@ -174,6 +174,22 @@ fn refresh_items_deve_reconstruir(hidden_by_autohide: bool) -> bool {
     !hidden_by_autohide
 }
 
+/// Intervalo mínimo entre reconstruções disparadas por evento de janela. Os
+/// hooks postam `WM_APP_REFRESH_ITEMS` ~12,6 vezes por segundo e cada
+/// reconstrução com desenho custa ~2,2 ms na thread da Dock (`0,56 ms` de
+/// `enumerate_top_windows` + o `render` completo): sob o cursor parado sobre a
+/// Dock a thread ficava em 2,9% de um núcleo. Com o cooldown o teto é 4
+/// reconstruções por segundo; o pedido que chega dentro do intervalo fica
+/// pendente (`refresh_pending`) e roda no tick do auto-hide (120 ms).
+pub(super) const REFRESH_MIN_INTERVAL_MS: u64 = 250;
+
+pub(super) fn refresh_items_pode_reconstruir(elapsed_ms: Option<u64>) -> bool {
+    match elapsed_ms {
+        None => true,
+        Some(ms) => ms >= REFRESH_MIN_INTERVAL_MS,
+    }
+}
+
 /// Medidas do painel de janelas (hover), em pixels lógicos.
 const PREVIEW_WIDTH: f32 = 236.0;
 const PREVIEW_ROW_H: f32 = 24.0;
@@ -700,6 +716,7 @@ unsafe extern "system" fn dock_wndproc(
                     }
                     TIMER_AUTOHIDE_ID => {
                         state.update_visibility_state();
+                        state.flush_pending_refresh();
                     }
                     TIMER_ANIM_ID => {
                         state.step_animation();
@@ -716,8 +733,14 @@ unsafe extern "system" fn dock_wndproc(
             // Ocultas, a Dock e a barra não desenham: reconstruir a cada evento
             // de janela do sistema gasta ~0,5% de um núcleo sem nada na tela.
             if refresh_items_deve_reconstruir(state.hidden_by_autohide) {
-                state.rebuild_items();
-                state.render();
+                if refresh_items_pode_reconstruir(state.last_refresh_ms_ago()) {
+                    state.refresh_items_agora();
+                } else {
+                    // Rajada de eventos (`NAMECHANGE` ~10,4/s): um render por
+                    // evento deixava a thread em ~2,9% de um núcleo. O pedido
+                    // roda no próximo tick do auto-hide, dentro do cooldown.
+                    state.refresh_pending = true;
+                }
             }
             LRESULT(0)
         }
@@ -1805,7 +1828,7 @@ mod tests {
         );
         let braco = bloco_do_refresh_items(fonte);
         assert!(braco.contains("refresh_items_deve_reconstruir(state.hidden_by_autohide)"));
-        assert!(braco.contains("state.render()"));
+        assert!(braco.contains("state.refresh_items_agora()"));
     }
 
     #[test]
@@ -1818,6 +1841,66 @@ mod tests {
     fn refresh_items_ignora_dock_oculta_por_auto_hide() {
         assert!(!refresh_items_deve_reconstruir(true));
         assert!(refresh_items_deve_reconstruir(false));
+    }
+
+    /// Sem cooldown, cada evento de janela virava `rebuild_items` + `render`:
+    /// ~12,6 por segundo, ~2,2 ms cada = 2,9% de um núcleo com o cursor parado
+    /// sobre a Dock.
+    fn refresh_items_sem_cooldown(fonte: &str) -> bool {
+        let braco = bloco_do_refresh_items(fonte);
+        braco.contains("state.rebuild_items()") && !braco.contains("refresh_items_pode_reconstruir")
+    }
+
+    #[test]
+    fn refresh_items_por_evento_respeita_o_cooldown() {
+        let fonte = include_str!("dock_window.rs");
+        assert!(
+            !refresh_items_sem_cooldown(fonte),
+            "WM_APP_REFRESH_ITEMS voltou a reconstruir a cada evento, sem cooldown"
+        );
+        let braco = bloco_do_refresh_items(fonte);
+        assert!(braco.contains("refresh_items_pode_reconstruir(state.last_refresh_ms_ago())"));
+        assert!(braco.contains("state.refresh_pending = true"));
+    }
+
+    #[test]
+    fn invariante_do_cooldown_pega_a_forma_antiga() {
+        let antigo = "WM_APP_REFRESH_ITEMS => {\n    if refresh_items_deve_reconstruir(state.hidden_by_autohide) {\n        state.rebuild_items();\n        state.render();\n    }\n    LRESULT(0)\n}\nWM_APP_APPLY_CONFIG => {\n";
+        assert!(refresh_items_sem_cooldown(antigo));
+    }
+
+    #[test]
+    fn refresh_items_espera_o_cooldown_entre_eventos() {
+        assert!(refresh_items_pode_reconstruir(None));
+        assert!(!refresh_items_pode_reconstruir(Some(0)));
+        assert!(!refresh_items_pode_reconstruir(Some(
+            REFRESH_MIN_INTERVAL_MS - 1
+        )));
+        assert!(refresh_items_pode_reconstruir(Some(
+            REFRESH_MIN_INTERVAL_MS
+        )));
+    }
+
+    /// O pedido que cai no cooldown precisa de consumidor: sem o flush no tick
+    /// do auto-hide ele nunca viraria reconstrução.
+    #[test]
+    fn tick_do_auto_hide_consome_o_pedido_pendente() {
+        let fonte = include_str!("dock_window.rs");
+        let ini = fonte
+            .find("TIMER_AUTOHIDE_ID => {")
+            .expect("braço do timer do auto-hide sumiu do fonte");
+        let fim = fonte[ini..]
+            .find("TIMER_ANIM_ID => {")
+            .map(|i| ini + i)
+            .unwrap_or(fonte.len());
+        assert!(fonte[ini..fim].contains("state.flush_pending_refresh()"));
+        let estado = include_str!("dock_window/state/mod.rs");
+        let helper = estado
+            .find("fn refresh_items_agora")
+            .map(|i| &estado[i..i + 400])
+            .unwrap_or("");
+        assert!(helper.contains("self.rebuild_items()"));
+        assert!(helper.contains("self.render()"));
     }
 
     /// A revelação precisa reconstruir os itens que ficaram parados enquanto a Dock
