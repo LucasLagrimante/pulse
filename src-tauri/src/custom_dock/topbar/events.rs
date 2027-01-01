@@ -43,12 +43,30 @@ pub(super) unsafe extern "system" fn fg_event_proc(
         }
         return;
     }
+    let foreground = GetForegroundWindow();
+    if !evento_muda_estado_da_barra(event, hwnd.0 as isize, foreground.0 as isize) {
+        return;
+    }
     let _ = PostMessageW(
         Some(HWND(raw as *mut _)),
         WM_APP_FOREGROUND_CHANGED,
         WPARAM(0),
         LPARAM(0),
     );
+}
+
+/// Decide se o evento recebido pelo hook pode mudar o que a Barra Superior mostra.
+///
+/// `EVENT_OBJECT_NAMECHANGE` de janela em segundo plano (aba de navegador, terminal,
+/// título de janela qualquer) não altera o app ativo nem o teclado em foco, mas postava
+/// `WM_APP_FOREGROUND_CHANGED` — e cada post roda `refresh_foreground_app` +
+/// `refresh_keyboard` (`GetForegroundWindow`, `GetWindowThreadProcessId`,
+/// `GetKeyboardLayoutList`, `GetKeyboardLayout`). Só o título da janela em foco importa.
+fn evento_muda_estado_da_barra(event: u32, hwnd: isize, foreground: isize) -> bool {
+    if event != EVENT_OBJECT_NAMECHANGE {
+        return true;
+    }
+    foreground != 0 && hwnd == foreground
 }
 
 pub(super) unsafe extern "system" fn topbar_wndproc(
@@ -225,5 +243,82 @@ pub(super) unsafe extern "system" fn topbar_wndproc(
             LRESULT(0)
         }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn namechange_de_janela_de_fundo_nao_posta_foreground_changed() {
+        assert!(!evento_muda_estado_da_barra(
+            EVENT_OBJECT_NAMECHANGE,
+            0x100,
+            0x200
+        ));
+        assert!(evento_muda_estado_da_barra(
+            EVENT_OBJECT_NAMECHANGE,
+            0x200,
+            0x200
+        ));
+    }
+
+    #[test]
+    fn foreground_e_show_continuam_postando() {
+        assert!(evento_muda_estado_da_barra(
+            EVENT_SYSTEM_FOREGROUND,
+            0x100,
+            0x200
+        ));
+        assert!(evento_muda_estado_da_barra(EVENT_OBJECT_SHOW, 0x100, 0x200));
+        // Sem janela em foco (0) `NAMECHANGE` não tem alvo: não posta.
+        assert!(!evento_muda_estado_da_barra(
+            EVENT_OBJECT_NAMECHANGE,
+            0x100,
+            0
+        ));
+    }
+
+    /// O hook da Barra recebe `NAMECHANGE` de toda janela do sistema; o braço tem que
+    /// filtrar antes de postar (`WM_APP_FOREGROUND_CHANGED` roda
+    /// `refresh_foreground_app` + `refresh_keyboard` inteiros a cada post).
+    fn bloco_do_hook(fonte: &str) -> &str {
+        let ini = fonte
+            .find("fn fg_event_proc")
+            .expect("fg_event_proc sumiu do fonte");
+        let resto = &fonte[ini..];
+        // O bloco acaba no próximo item: a definição da regra vem logo depois e
+        // `fn evento_muda_estado_da_barra(` casaria a chamada que se quer achar.
+        let fim = resto
+            .find("\nfn ")
+            .into_iter()
+            .chain(resto.find("\npub(super) "))
+            .chain(resto.find("\n/// "))
+            .min()
+            .unwrap_or(resto.len());
+        &resto[..fim]
+    }
+
+    fn hook_posta_sem_filtrar_namechange(fonte: &str) -> bool {
+        let bloco = bloco_do_hook(fonte);
+        bloco.contains("WM_APP_FOREGROUND_CHANGED")
+            && !bloco.contains("evento_muda_estado_da_barra(event,")
+    }
+
+    #[test]
+    fn hook_filtra_namechange_antes_de_postar() {
+        let fonte = include_str!("events.rs");
+        assert!(
+            !hook_posta_sem_filtrar_namechange(fonte),
+            "hook da Barra voltou a postar WM_APP_FOREGROUND_CHANGED para NAMECHANGE de janela de fundo"
+        );
+        assert!(fonte.contains("evento_muda_estado_da_barra(event, hwnd.0 as isize"));
+    }
+
+    #[test]
+    fn invariante_do_hook_pega_a_forma_antiga() {
+        let antigo = "unsafe extern \"system\" fn fg_event_proc(...) {\n    let _ = PostMessageW(\n        Some(HWND(raw as *mut _)),\n        WM_APP_FOREGROUND_CHANGED,\n        WPARAM(0),\n        LPARAM(0),\n    );\n}\n\npub(super) unsafe extern \"system\" fn topbar_wndproc(\n";
+        assert!(hook_posta_sem_filtrar_namechange(antigo));
     }
 }
