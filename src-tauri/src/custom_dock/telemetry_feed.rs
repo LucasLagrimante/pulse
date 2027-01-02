@@ -18,15 +18,16 @@ use std::{
     time::{Duration, Instant},
 };
 use windows::Win32::{
-    Foundation::{FILETIME, HWND, LPARAM, WPARAM},
+    Foundation::{ERROR_SUCCESS, FILETIME, HWND, LPARAM, WPARAM},
     Media::Audio::{
         eConsole, eRender, Endpoints::IAudioEndpointVolume, IMMDeviceEnumerator, MMDeviceEnumerator,
     },
     NetworkManagement::{
         IpHelper::{
-            FreeMibTable, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_ROW2, MIB_IF_TABLE2,
+            FreeMibTable, GetIfEntry2, GetIfTable2, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_ROW2,
+            MIB_IF_TABLE2,
         },
-        Ndis::IfOperStatusUp,
+        Ndis::{IfOperStatusUp, NET_LUID_LH},
     },
     System::{
         Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED},
@@ -245,7 +246,7 @@ fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
     let com_ready = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     let mut volume_reader = MasterVolumeReader::new();
     let mut prev_cpu: Option<CpuSample> = None;
-    let mut prev_net: Option<NetSample> = None;
+    let mut net_sampler = NetSampler::new();
     let mut last_periph_poll: Option<Instant> = None;
     let mut cached_periph: Vec<PeripheralSummary> = Vec::new();
 
@@ -285,7 +286,7 @@ fn run_feed_loop(stop: Arc<AtomicBool>, wake: Arc<(Mutex<bool>, Condvar)>) {
         let gpu_percent = if want_gpu { sample_gpu_percent() } else { None };
 
         let (net_rx_bps, net_tx_bps) = if want_net {
-            sample_network_bps(&mut prev_net)
+            net_sampler.sample()
         } else {
             (None, None)
         };
@@ -441,63 +442,134 @@ fn sample_gpu_percent() -> Option<f64> {
         .filter(|v| v.is_finite())
 }
 
-fn sample_network_bps(prev: &mut Option<NetSample>) -> (Option<f64>, Option<f64>) {
-    let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
-    if unsafe { GetIfTable2(&mut table) }.is_err() || table.is_null() {
-        return (None, None);
+/// Quanto tempo a lista de LUIDs qualificados vale antes de reler a tabela
+/// inteira. `GetIfTable2` mede **1,35 ms** por chamada com 35 linhas (a cada
+/// 2 s isso é 0,68 ms/s, o maior item do feed); `GetIfEntry2` sobre os LUIDs
+/// guardados custa **0,08 ms** — 16x menos para o mesmo número (sonda no
+/// espelho NTFS, 02/01).
+const NET_INTERFACE_TTL: Duration = Duration::from_secs(30);
+
+/// Interface física entra na conta de rede? Loopback, túnel e interface virtual
+/// (`HardwareInterface` = 0) ficam de fora — o mesmo filtro que a soma linha a
+/// linha aplicava, menos o estado operacional (esse vale a cada amostra).
+fn interface_candidata(row: &MIB_IF_ROW2) -> bool {
+    row.Type != IF_TYPE_SOFTWARE_LOOPBACK
+        && row.Type != IF_TYPE_TUNNEL_CONST
+        && row.InterfaceAndOperStatusFlags._bitfield & 0x01 != 0
+}
+
+/// Linha conta para o total de bytes? Candidata e com enlace up.
+fn interface_conta_para_rede(row: &MIB_IF_ROW2) -> bool {
+    interface_candidata(row) && row.OperStatus == IfOperStatusUp
+}
+
+/// A lista de LUIDs guardada venceu? Separada da leitura para o teste travar o TTL.
+fn net_luids_stale(age: Option<Duration>, ttl: Duration) -> bool {
+    !age.is_some_and(|age| age < ttl)
+}
+
+/// Amostrador de rede do feed: guarda os LUIDs das interfaces físicas e lê cada
+/// uma com `GetIfEntry2` em vez de reler a tabela inteira a cada volta.
+struct NetSampler {
+    prev: Option<NetSample>,
+    luids: Vec<NET_LUID_LH>,
+    luids_at: Option<Instant>,
+}
+
+impl NetSampler {
+    fn new() -> Self {
+        Self {
+            prev: None,
+            luids: Vec::new(),
+            luids_at: None,
+        }
     }
 
-    let mut rx_total = 0u64;
-    let mut tx_total = 0u64;
-    let mut has_up = false;
+    /// Relê a tabela uma vez, anotando o LUID das interfaces físicas (loopback,
+    /// túnel e virtuais ficam fora). `false` = tabela indisponível.
+    fn refresh_luids(&mut self, now: Instant) -> bool {
+        let mut table: *mut MIB_IF_TABLE2 = std::ptr::null_mut();
+        if unsafe { GetIfTable2(&mut table) }.is_err() || table.is_null() {
+            self.luids.clear();
+            self.luids_at = Some(now);
+            return false;
+        }
+        let mut luids = Vec::new();
+        unsafe {
+            let count = (*table).NumEntries as usize;
+            let rows = std::slice::from_raw_parts(
+                std::ptr::addr_of!((*table).Table).cast::<MIB_IF_ROW2>(),
+                count,
+            );
+            for row in rows {
+                if interface_candidata(row) {
+                    luids.push(row.InterfaceLuid);
+                }
+            }
+            FreeMibTable(table.cast());
+        }
+        self.luids = luids;
+        self.luids_at = Some(now);
+        true
+    }
 
-    unsafe {
-        let count = (*table).NumEntries as usize;
-        let rows = std::slice::from_raw_parts(
-            std::ptr::addr_of!((*table).Table).cast::<MIB_IF_ROW2>(),
-            count,
-        );
-        for row in rows {
-            if row.Type == IF_TYPE_SOFTWARE_LOOPBACK || row.Type == IF_TYPE_TUNNEL_CONST {
-                continue;
+    fn sample(&mut self) -> (Option<f64>, Option<f64>) {
+        let now = Instant::now();
+        if net_luids_stale(
+            self.luids_at.map(|at| now.saturating_duration_since(at)),
+            NET_INTERFACE_TTL,
+        ) && !self.refresh_luids(now)
+        {
+            self.prev = None;
+            return (None, None);
+        }
+
+        let mut rx_total = 0u64;
+        let mut tx_total = 0u64;
+        let mut has_up = false;
+        for luid in &self.luids {
+            let mut row = MIB_IF_ROW2 {
+                InterfaceLuid: *luid,
+                ..Default::default()
+            };
+            if unsafe { GetIfEntry2(&mut row) } != ERROR_SUCCESS {
+                // Interface sumiu entre voltas: relê a lista na próxima.
+                self.luids_at = None;
+                self.prev = None;
+                return (None, None);
             }
-            if row.OperStatus != IfOperStatusUp {
-                continue;
-            }
-            if row.InterfaceAndOperStatusFlags._bitfield & 0x01 == 0 {
+            if !interface_conta_para_rede(&row) {
                 continue;
             }
             has_up = true;
             rx_total = rx_total.saturating_add(row.InOctets);
             tx_total = tx_total.saturating_add(row.OutOctets);
         }
-        FreeMibTable(table.cast());
-    }
 
-    if !has_up {
-        *prev = None;
-        return (None, None);
-    }
+        if !has_up {
+            self.prev = None;
+            return (None, None);
+        }
 
-    let now = Instant::now();
-    let out = if let Some(ref p) = *prev {
-        let dt = now.saturating_duration_since(p.at).as_secs_f64();
-        if dt > 0.1 && rx_total >= p.rx && tx_total >= p.tx {
-            let rx_bps = (rx_total - p.rx) as f64 / dt;
-            let tx_bps = (tx_total - p.tx) as f64 / dt;
-            (Some(rx_bps), Some(tx_bps))
+        let out = if let Some(ref p) = self.prev {
+            let dt = now.saturating_duration_since(p.at).as_secs_f64();
+            if dt > 0.1 && rx_total >= p.rx && tx_total >= p.tx {
+                let rx_bps = (rx_total - p.rx) as f64 / dt;
+                let tx_bps = (tx_total - p.tx) as f64 / dt;
+                (Some(rx_bps), Some(tx_bps))
+            } else {
+                (None, None)
+            }
         } else {
             (None, None)
-        }
-    } else {
-        (None, None)
-    };
-    *prev = Some(NetSample {
-        rx: rx_total,
-        tx: tx_total,
-        at: now,
-    });
-    out
+        };
+        self.prev = Some(NetSample {
+            rx: rx_total,
+            tx: tx_total,
+            at: now,
+        });
+        out
+    }
 }
 
 /// Endpoint do volume master reaproveitado entre as voltas do feed.
@@ -623,8 +695,15 @@ pub fn format_rate_compact(bytes_per_sec: f64) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{volume_endpoint_fresh, MASTER_VOLUME_ENDPOINT_TTL};
+    use super::{
+        interface_candidata, interface_conta_para_rede, net_luids_stale, volume_endpoint_fresh,
+        IfOperStatusUp, MASTER_VOLUME_ENDPOINT_TTL, MIB_IF_ROW2, NET_INTERFACE_TTL,
+    };
     use std::time::Duration;
+    use windows::Win32::NetworkManagement::{
+        IpHelper::{IF_TYPE_ETHERNET_CSMACD, IF_TYPE_SOFTWARE_LOOPBACK, MIB_IF_ROW2_0},
+        Ndis::IfOperStatusDown,
+    };
 
     /// Bloco de uma `fn` do fonte: da assinatura até o `}` da coluna zero.
     fn bloco_da_fn<'a>(fonte: &'a str, assinatura: &str) -> &'a str {
@@ -697,6 +776,81 @@ mod tests {
         assert!(!volume_endpoint_fresh(
             Some(MASTER_VOLUME_ENDPOINT_TTL),
             MASTER_VOLUME_ENDPOINT_TTL
+        ));
+    }
+
+    fn linha_de_rede(tipo: u32, up: bool, hardware: u8) -> MIB_IF_ROW2 {
+        MIB_IF_ROW2 {
+            Type: tipo,
+            OperStatus: if up { IfOperStatusUp } else { IfOperStatusDown },
+            InterfaceAndOperStatusFlags: MIB_IF_ROW2_0 {
+                _bitfield: hardware,
+            },
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn interface_conta_para_rede_filtra_loopback_tunel_virtual_e_link_caido() {
+        let ethernet = linha_de_rede(IF_TYPE_ETHERNET_CSMACD, true, 1);
+        assert!(interface_candidata(&ethernet));
+        assert!(interface_conta_para_rede(&ethernet));
+        assert!(!interface_conta_para_rede(&linha_de_rede(
+            IF_TYPE_SOFTWARE_LOOPBACK,
+            true,
+            1
+        )));
+        assert!(!interface_conta_para_rede(&linha_de_rede(
+            super::IF_TYPE_TUNNEL_CONST,
+            true,
+            1
+        )));
+        // virtual (`HardwareInterface` = 0): fica fora mesmo up
+        assert!(!interface_conta_para_rede(&linha_de_rede(
+            IF_TYPE_ETHERNET_CSMACD,
+            true,
+            0
+        )));
+        // física caída: candidata para a lista, mas não soma
+        let caida = linha_de_rede(IF_TYPE_ETHERNET_CSMACD, false, 1);
+        assert!(interface_candidata(&caida));
+        assert!(!interface_conta_para_rede(&caida));
+    }
+
+    #[test]
+    fn lista_de_interfaces_vence_depois_do_ttl() {
+        assert!(net_luids_stale(None, NET_INTERFACE_TTL));
+        assert!(!net_luids_stale(
+            Some(Duration::from_secs(5)),
+            NET_INTERFACE_TTL
+        ));
+        assert!(net_luids_stale(Some(NET_INTERFACE_TTL), NET_INTERFACE_TTL));
+    }
+
+    /// A volta do feed não pode voltar a reler a tabela inteira de interfaces:
+    /// `GetIfTable2` mede 1,35 ms por chamada (35 linhas) contra 0,08 ms de
+    /// `GetIfEntry2` sobre os LUIDs guardados.
+    fn rele_tabela_de_interfaces_por_volta(fonte: &str) -> bool {
+        let laco = bloco_da_fn(fonte, "fn run_feed_loop");
+        laco.contains("GetIfTable2") || laco.contains("sample_network_bps(")
+    }
+
+    #[test]
+    fn feed_nao_rele_a_tabela_de_interfaces_a_cada_volta() {
+        let fonte = include_str!("telemetry_feed.rs");
+        assert!(
+            !rele_tabela_de_interfaces_por_volta(fonte),
+            "run_feed_loop voltou a reler a tabela de interfaces por volta"
+        );
+        assert!(bloco_da_fn(fonte, "fn run_feed_loop").contains("net_sampler.sample()"));
+    }
+
+    #[test]
+    fn invariante_da_rede_pega_a_volta_antiga() {
+        let antigo = "fn run_feed_loop(stop: Arc<AtomicBool>) {\n    let mut prev_net = None;\n    let _ = sample_network_bps(&mut prev_net);\n}\n";
+        assert!(rele_tabela_de_interfaces_por_volta(antigo));
+        assert!(!rele_tabela_de_interfaces_por_volta(
+            "fn run_feed_loop(stop: Arc<AtomicBool>) {\n    let _ = net_sampler.sample();\n}\n"
         ));
     }
 }
