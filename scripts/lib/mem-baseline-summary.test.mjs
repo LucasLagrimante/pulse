@@ -178,6 +178,51 @@ describe("mem-baseline-summary", () => {
     ]);
   });
 
+  it("rotula a thread pelo nome do Rust e mantém a janela dona como contexto", () => {
+    const primeira = row(0, {
+      threads: [
+        { pid: 18176, tid: 24348, cpu: 10 },
+        { pid: 18176, tid: 24644, cpu: 20 },
+      ],
+    });
+    const ultima = row(2, {
+      threads: [
+        // 0,16 s em 8 s = 2% de um núcleo
+        { pid: 18176, tid: 24348, cpu: 10.16 },
+        // 0,08 s em 8 s = 1% de um núcleo
+        { pid: 18176, tid: 24644, cpu: 20.08 },
+      ],
+      windows: [{ tid: 24644, cls: "PulseMacDockLayeredClass", title: "Pulse Dock" }],
+      thread_names: [
+        { tid: 24348, name: "pulse-shell-telemetry" },
+        { tid: 24644, name: "pulse-custom-dock" },
+        { tid: 999, name: "nome-de-thread-que-nao-gastou" },
+      ],
+    });
+    const result = summarize([primeira, ultima], { label: "idle", perThread: true });
+    expect(result.cpu_by_thread.map((item) => [item.tid, item.thread])).toEqual([
+      [24348, "pulse-shell-telemetry"],
+      [24644, "pulse-custom-dock"],
+    ]);
+    // sem janela dona o nome do Rust é o único rótulo; o tid de fora não vira linha
+    expect(result.cpu_by_thread[0].window).toBeUndefined();
+    expect(result.cpu_by_thread.some((item) => item.tid === 999)).toBe(false);
+    const linhas = describeSummary(result).join("\n");
+    expect(linhas).toContain("2,00% de 1 núcleo · tid 24348 · pid 18176 · pulse-shell-telemetry");
+    expect(linhas).toContain(
+      "1,00% de 1 núcleo · tid 24644 · pid 18176 · pulse-custom-dock · PulseMacDockLayeredClass · Pulse Dock",
+    );
+    // nome vazio é ignorado (thread descrita sem nome não inventa rótulo)
+    const semNome = summarize(
+      [
+        row(0, { threads: [{ pid: 1, tid: 7, cpu: 1 }] }),
+        row(2, { threads: [{ pid: 1, tid: 7, cpu: 1.1 }], thread_names: [{ tid: 7, name: "" }] }),
+      ],
+      { label: "idle", perThread: true },
+    );
+    expect(semNome.cpu_by_thread[0].thread).toBeUndefined();
+  });
+
   it("por thread é opcional e delta abaixo de 0,1% de um núcleo é ruído", () => {
     const base = row(0, { threads: [{ pid: 1, tid: 1, cpu: 5 }] });
     // 0,004 s em 8 s = 0,05% de um núcleo: abaixo do limiar.

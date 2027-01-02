@@ -97,7 +97,23 @@ public delegate bool EnumProc(IntPtr h, IntPtr l);
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, System.Text.StringBuilder sb, int n);
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder sb, int n);
+[DllImport("kernel32.dll", SetLastError=true)] public static extern IntPtr OpenThread(uint access, bool inherit, uint tid);
+[DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern int GetThreadDescription(IntPtr h, out string desc);
+[DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
 '@
+}
+# As threads do Rust têm nome (pulse-custom-dock, pulse-top-bar, main): o
+# GetThreadDescription é o único rótulo que identifica o laço sem janela dona.
+# THREAD_QUERY_LIMITED_INFORMATION (0x1000) é recusado por essa API nesta
+# máquina; THREAD_ALL_ACCESS (0x1F03FF) devolve o nome.
+function Get-ThreadName([int]$tid) {
+  $h = [PulseBench.Win]::OpenThread(0x1F03FF, $false, [uint32]$tid)
+  if ($h -eq [IntPtr]::Zero) { return '' }
+  try {
+    $name = ''
+    [void][PulseBench.Win]::GetThreadDescription($h, [ref]$name)
+    return [string]$name
+  } finally { [void][PulseBench.Win]::CloseHandle($h) }
 }
 function Get-AppTree([string]$exeName) {
   $all = @(Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine -ErrorAction SilentlyContinue)
@@ -187,6 +203,12 @@ for ($i = 0; $i -lt $count; $i++) {
     }
     $line | Add-Member -NotePropertyName threads -NotePropertyValue $threads
     if ($i -eq ($count - 1)) {
+      $names = @()
+      foreach ($th in $threads) {
+        $tn = Get-ThreadName ([int]$th.tid)
+        if ($tn) { $names += [pscustomobject]@{ tid = [int]$th.tid; name = $tn } }
+      }
+      $line | Add-Member -NotePropertyName thread_names -NotePropertyValue @($names)
       $wins = New-Object System.Collections.ArrayList
       $ids = @($tree.Ids)
       $cb = [PulseBench.Win+EnumProc]{

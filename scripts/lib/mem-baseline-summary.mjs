@@ -114,8 +114,9 @@ const PER_THREAD_MIN = 0.1;
 const PER_THREAD_LIMIT = 6;
 
 /** Rótulo legível da thread: a janela que ela possui (classe + título), quando
- * existe. O Windows não dá nome às threads do Rust; o dono da janela é o que
- * identifica o laço (ex.: `PulseMacDockLayeredClass` é a thread da Dock). */
+ * existe. O dono da janela identifica o laço de UI (ex.: `PulseMacDockLayeredClass`
+ * é a thread da Dock); as demais threads do app só têm o nome que o Rust deu
+ * (`pulse-custom-dock`, `pulse-top-bar`), lido por `GetThreadDescription`. */
 function threadLabels(windows) {
   const labels = new Map();
   if (!Array.isArray(windows)) return labels;
@@ -133,14 +134,28 @@ function threadLabels(windows) {
   return new Map([...labels].map(([tid, item]) => [tid, item.text]));
 }
 
+/** Nome que o Rust deu à thread (`Get-ThreadDescription`): `pulse-custom-dock`,
+ * `pulse-top-bar`, `pulse-shell-telemetry`. Vem só na última amostra, como as
+ * janelas — o nome não muda durante a janela medida. */
+function threadNames(names) {
+  const out = new Map();
+  if (!Array.isArray(names)) return out;
+  for (const item of names) {
+    if (!Number.isFinite(item?.tid) || !item.name) continue;
+    out.set(item.tid, String(item.name));
+  }
+  return out;
+}
+
 /**
  * Quem gastou a CPU dentro do processo do app, por thread.
  *
  * `--per-pid` separa processo (renderer, gpu-process, app); dentro do
  * `pulse-windows` a CPU é de 3–5 threads e medir só o processo não diz qual
  * laço está rodando (timer da Dock, hook de eventos, feed da Barra, hooks de
- * teclado/mouse). A thread dona de uma janela é identificada pela janela que
- * possui; as demais saem só com o tid.
+ * teclado/mouse). A thread sai com o nome que o Rust deu (`thread`) e, quando
+ * possui janela, também com a janela dona (`window`); sem nenhum dos dois, só
+ * com o tid.
  *
  * Thread que nasceu **durante** a janela fica fora (mesmo critério de
  * `cpuByProcess`): o delta dela é a vida inteira, não consumo da janela.
@@ -154,6 +169,7 @@ export function cpuByThread(first, last, elapsed, limit = PER_THREAD_LIMIT) {
   );
   if (!Array.isArray(last?.threads) || !(elapsed > 0)) return [];
   const labels = threadLabels(last.windows);
+  const names = threadNames(last.thread_names);
 
   const out = [];
   for (const item of last.threads) {
@@ -168,6 +184,7 @@ export function cpuByThread(first, last, elapsed, limit = PER_THREAD_LIMIT) {
       pid: item.pid,
       tid: item.tid,
       cpu_pct_one_core: pct,
+      thread: names.get(item.tid),
       window: labels.get(item.tid),
     });
   }
@@ -309,7 +326,8 @@ export function describe(result) {
   if (result.cpu_by_thread?.length) {
     lines.push("Por thread (delta da janela):");
     for (const item of result.cpu_by_thread) {
-      const nome = item.window ? ` · ${item.window}` : "";
+      const rotulo = [item.thread, item.window].filter(Boolean).join(" · ");
+      const nome = rotulo ? ` · ${rotulo}` : "";
       lines.push(
         `  ${pt(item.cpu_pct_one_core, 2)}% de 1 núcleo · tid ${item.tid} · pid ${item.pid}${nome}`,
       );
